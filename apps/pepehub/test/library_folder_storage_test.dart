@@ -593,7 +593,10 @@ void main() {
     await b.folderStorage.connect(shared.path);
     await rename(a, id, 'Автоматически');
     final deadline = DateTime.now().add(const Duration(seconds: 12));
-    while ((await b.repository.entries())[id]!.item.title != 'Автоматически') {
+    // Wait for the list the screen shows, not only the store: the list is
+    // refreshed after the import commits, and under load that comes later.
+    while ((await b.repository.entries())[id]!.item.title != 'Автоматически' ||
+        b.entries.singleOrNull?.item.title != 'Автоматически') {
       if (DateTime.now().isAfter(deadline)) {
         fail('Automatic folder synchronization timed out');
       }
