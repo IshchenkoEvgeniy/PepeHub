@@ -10,28 +10,150 @@ import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:path/path.dart' as p;
 
 import '../data/library_rows.dart';
-import '../data/repository.dart' show uuid;
+import '../data/repository.dart' show Repository, uuid;
 import '../storage/folder_files.dart';
 import 'activity_store.dart';
 import 'cover_sync.dart';
 import 'library_features.dart';
-import 'library_service.dart';
+import 'library_repository.dart';
 import 'models.dart';
 import 'note_store.dart';
 import 'personal_library.dart';
 import '../diagnostics/user_message.dart';
 
+/// Where the books' catalog keeps the chosen folder; other catalogs follow it.
 const _folderKey = 'library-storage-folder-v1';
-const _baselineKey = 'library-storage-baseline-v1';
 const _layoutKey = 'library-storage-layout-v1';
 
-/// Base of this device's unconfirmed writes: see [LibraryFolderStorage].
-const _chainKey = 'library-storage-chain-v1';
-const _cleanupKey = 'library-storage-cleanup-v1';
-const _prefix = 'PepeHub-library/';
-const _manifestPath = '${_prefix}library.json';
-const _bookFilesPath = '${_prefix}objects/book-files.json';
-const _beforeNamedBooks = '${_prefix}objects/library-before-named-books.json';
+/// Root of every catalog inside the chosen folder.
+const _root = 'PepeHub-library/';
+
+/// What a portable catalog needs from the service that owns its cards.
+abstract interface class LibraryFolderHost {
+  Repository get local;
+  LibraryRepository get repository;
+  ActivityStore? get history;
+  NoteStore? get notes;
+  CoverSync? get covers;
+  String? coverHash(LibraryItem item);
+  String? coverPath(LibraryItem item);
+  Future<void> loadCached();
+}
+
+/// Where one portable catalog lives in the library folder and what it may
+/// hold. [books] is the historical layout of PepeHub-library. Other catalogs
+/// keep a subfolder of their own with their own objects and covers: versions
+/// that predate them never read their cards (which they would reject) and
+/// never clean up their files as unreferenced.
+class LibraryFolderProfile {
+  /// Subfolder of PepeHub-library; empty for the books' catalog.
+  final String subfolder;
+
+  /// The books' catalog chooses and forgets the folder; others follow it.
+  final bool ownsFolder;
+  final String baselineKey, chainKey, cleanupKey;
+
+  /// Change counter table and trigger name stem of this catalog.
+  final String revisionTable, triggerName;
+
+  /// Metadata keys / row stores of the cards and journals.
+  final List<String> stores;
+
+  /// Portable settings: keys with these prefixes and [trashRetentionKey].
+  final List<String> settingPrefixes;
+  final String seriesLengthPrefix, trashRetentionKey;
+
+  /// Reading and listening sessions of linked books count as journal edits.
+  final bool nativeJournals;
+  final Set<String> mediaTypes;
+
+  /// Readable files: the shelf of each media type, the trash, the folder of
+  /// planned works (if any) and the name of an unnamed series.
+  final Map<String, String> shelves;
+  final String trash, seriesFallback, document;
+  final String? plannedShelf;
+  final String readme;
+  final List<String> olderReadmes;
+
+  /// Books only: copy of the catalog before named files and the migration
+  /// flags a folder import settles.
+  final bool bookMigrations;
+  const LibraryFolderProfile({
+    required this.subfolder,
+    required this.ownsFolder,
+    required this.baselineKey,
+    required this.chainKey,
+    required this.cleanupKey,
+    required this.revisionTable,
+    required this.triggerName,
+    required this.stores,
+    required this.settingPrefixes,
+    required this.seriesLengthPrefix,
+    required this.trashRetentionKey,
+    required this.nativeJournals,
+    required this.mediaTypes,
+    required this.shelves,
+    required this.trash,
+    required this.seriesFallback,
+    required this.document,
+    required this.readme,
+    this.plannedShelf,
+    this.olderReadmes = const [],
+    this.bookMigrations = false,
+  });
+
+  static const books = LibraryFolderProfile(
+    subfolder: '',
+    ownsFolder: true,
+    baselineKey: 'library-storage-baseline-v1',
+    chainKey: 'library-storage-chain-v1',
+    cleanupKey: 'library-storage-cleanup-v1',
+    revisionTable: 'library_folder_revision_v1',
+    triggerName: 'library_folder',
+    stores: [
+      personalLibraryKey,
+      'obsidian-activity:personal',
+      'obsidian-notes:personal',
+    ],
+    settingPrefixes: [
+      'library-series-length:',
+      'library-year-goal:personal:',
+      'obsidian-policy:personal:',
+    ],
+    seriesLengthPrefix: 'library-series-length:',
+    trashRetentionKey: 'library-trash-retention-days',
+    nativeJournals: true,
+    mediaTypes: {'book', 'audiobook'},
+    shelves: {'book': 'Книги', 'audiobook': 'Книги'},
+    trash: 'Корзина',
+    seriesFallback: 'Серия',
+    document: 'pepehub-book',
+    readme: _folderReadme,
+    olderReadmes: [
+      _legacyFolderReadme,
+      _previousFolderReadme,
+      _releasedFolderReadme,
+    ],
+    bookMigrations: true,
+  );
+
+  String get prefix => subfolder.isEmpty ? _root : '$_root$subfolder/';
+  String get manifestPath => '${prefix}library.json';
+  String get namedFilesPath => '${prefix}objects/book-files.json';
+  String get beforeNamedPath =>
+      '${prefix}objects/library-before-named-books.json';
+  String objectPath(String hash) =>
+      '${prefix}objects/${hash.substring(0, 2)}/$hash.json';
+  String coverPath(String hash) => '${prefix}covers/$hash.png';
+
+  /// Every key whose value travels in the folder's settings.
+  List<String> get settingQueries => [...settingPrefixes, trashRetentionKey];
+  bool portableSetting(String key) =>
+      key == trashRetentionKey || settingPrefixes.any(key.startsWith);
+
+  /// Top folders of the readable files.
+  Set<String> get namedRoots => {...shelves.values, trash, ?plannedShelf};
+}
 
 /// Digests of earlier catalogs kept in each catalog. A device whose last
 /// write is missing from this list knows that write was lost (for example
@@ -91,15 +213,6 @@ covers/<SHA-256>.png — сохранённые обложки.
 Не удаляйте объекты вручную: они могут понадобиться другим устройствам.
 Перед ручным редактированием или разрешением конфликтов сохраните копию папки.
 ''';
-const _settingsPrefixes = [
-  'library-series-length:',
-  'library-year-goal:personal:',
-  'obsidian-policy:personal:',
-  'library-trash-retention-days',
-];
-bool _portableSetting(String key) =>
-    key == 'library-trash-retention-days' ||
-    _settingsPrefixes.take(3).any(key.startsWith);
 final _uuid = RegExp(
   r'^[a-f0-9]{8}-[a-f0-9]{4}-[1-5][a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$',
   caseSensitive: false,
@@ -116,9 +229,6 @@ dynamic _ordered(dynamic value) => value is Map
     : value;
 String _encode(dynamic value) => jsonEncode(_ordered(value));
 String _digest(String value) => sha256.convert(utf8.encode(value)).toString();
-String _objectPath(String hash) =>
-    '${_prefix}objects/${hash.substring(0, 2)}/$hash.json';
-String _coverPath(String hash) => '${_prefix}covers/$hash.png';
 Future<T> _folderWork<T, P>(T Function(P) task, P input) =>
     Isolate.run(() => task(input));
 Map<String, String> _snapshot(
@@ -159,7 +269,10 @@ String _uniqueName(String base, String suffix, Set<String> used) {
   return name;
 }
 
-Map<String, ({String id, String raw})> _namedBooks(Map<String, dynamic> data) {
+Map<String, ({String id, String raw})> _namedBooks(
+  (Map<String, dynamic>, LibraryFolderProfile) input,
+) {
+  final (data, profile) = input;
   final items = [
     for (final key
         in data.keys.where((key) => key.startsWith('cards/')).toList()..sort())
@@ -172,14 +285,18 @@ Map<String, ({String id, String raw})> _namedBooks(Map<String, dynamic> data) {
   final books = <String, ({String id, String raw})>{};
   for (final item in items) {
     final series = '${item.value('series') ?? ''}'.trim();
-    var directory = isLibraryDeleted(item) ? 'Корзина' : 'Книги';
+    var directory = isLibraryDeleted(item)
+        ? profile.trash
+        : profile.plannedShelf != null && libraryStatus(item) == 'planned'
+        ? profile.plannedShelf!
+        : profile.shelves[item.mediaType] ?? profile.shelves.values.first;
     if (series.isNotEmpty) {
       final key = librarySeriesKey(item);
       final parent = directory;
       final name = seriesNames.putIfAbsent(
         '$parent\u0000$key',
         () => _uniqueName(
-          _fileName(series, 'Серия'),
+          _fileName(series, profile.seriesFallback),
           _digest(key).substring(0, 12),
           usedSeries.putIfAbsent(parent, () => <String>{}),
         ),
@@ -189,7 +306,7 @@ Map<String, ({String id, String raw})> _namedBooks(Map<String, dynamic> data) {
     final title = _fileName(item.title, 'Без названия');
     final path = '${_uniqueName('$directory/$title', item.id, usedPaths)}.json';
     final document = _ordered({
-      'format': 'pepehub-book',
+      'format': profile.document,
       'version': 1,
       'card': data['cards/${item.id}'],
       'history': data['history/${item.id}'] ?? <String, dynamic>{},
@@ -304,7 +421,16 @@ String? mergeLibraryCard(String here, String there, String base) {
     return _cardConflict;
   }
 
-  final merged = merge(jsonDecode(here), jsonDecode(there), jsonDecode(base));
+  final mine = jsonDecode(here), theirs = jsonDecode(there);
+  // Every edit stamps the card: two edits of different fields must not
+  // conflict over the stamp itself. The later one wins.
+  if (mine is Map && theirs is Map) {
+    final a = mine['modifiedAt'], b = theirs['modifiedAt'];
+    if (a is num && b is num && a != b) {
+      mine['modifiedAt'] = theirs['modifiedAt'] = a > b ? a : b;
+    }
+  }
+  final merged = merge(mine, theirs, jsonDecode(base));
   return identical(merged, _cardConflict) ? null : _encode(merged);
 }
 
@@ -458,8 +584,11 @@ class _Chain {
 class _FolderFiles {
   final FolderFileSystem files;
   final bool direct;
-  const _FolderFiles(this.files, {required this.direct});
-  String _path(String path) => direct ? path.substring(_prefix.length) : path;
+
+  /// Subfolder of PepeHub-library holding this catalog; empty for books.
+  final String subfolder;
+  const _FolderFiles(this.files, {required this.direct, this.subfolder = ''});
+  String _path(String path) => direct ? path.substring(_root.length) : path;
   Future<String?> hash(String path) => files.hash(_path(path));
 
   /// Size and modification time without reading; null when unsupported.
@@ -475,13 +604,16 @@ class _FolderFiles {
   Future<void> remove(String path, String expected) =>
       files.remove(_path(path), expected);
 
-  /// PepeHub-library on this computer; null for Android folders, which
-  /// cannot be listed cheaply.
+  /// This catalog's folder on this computer; null for Android folders,
+  /// which cannot be listed cheaply.
   Directory? get localLibrary => switch (files) {
-    final LocalFolderFiles local =>
-      direct
-          ? local.root
-          : Directory(p.join(local.root.path, 'PepeHub-library')),
+    final LocalFolderFiles local => Directory(
+      p.joinAll([
+        local.root.path,
+        if (!direct) 'PepeHub-library',
+        if (subfolder.isNotEmpty) subfolder,
+      ]),
+    ),
     _ => null,
   };
 
@@ -498,12 +630,29 @@ class _LibraryChangedDuringSave implements Exception {}
 /// working cache. Immutable objects are published before the small manifest.
 /// A persisted three-way baseline also protects edits pending after a crash.
 class LibraryFolderStorage extends ChangeNotifier {
-  final LibraryService library;
+  final LibraryFolderHost library;
+  final LibraryFolderProfile profile;
+
+  /// Cards that belong in the folder; the rest stay on this device.
+  final bool Function(LibraryItem) portable;
   final FolderFileSystem Function(String) _fileSystem;
   LibraryFolderStorage(
     this.library, {
+    this.profile = LibraryFolderProfile.books,
+    this.portable = isSeriesCatalogItem,
     FolderFileSystem Function(String)? fileSystem,
   }) : _fileSystem = fileSystem ?? folderFileSystem;
+  String get _prefix => profile.prefix;
+  String get _manifestPath => profile.manifestPath;
+  String get _bookFilesPath => profile.namedFilesPath;
+  String get _beforeNamedBooks => profile.beforeNamedPath;
+  String get _baselineKey => profile.baselineKey;
+  String get _chainKey => profile.chainKey;
+  String get _cleanupKey => profile.cleanupKey;
+  List<String> get _settingsPrefixes => profile.settingQueries;
+  bool _portableSetting(String key) => profile.portableSetting(key);
+  String _objectPath(String hash) => profile.objectPath(hash);
+  String _coverPath(String hash) => profile.coverPath(hash);
   String? folder;
   String? error;
   String? warning;
@@ -611,48 +760,49 @@ class LibraryFolderStorage extends ChangeNotifier {
   /// other Repository instances. Polling an unchanged archive reads one row.
   Future<void> _tracking() async {
     final db = library.local.db;
+    final table = profile.revisionTable, name = profile.triggerName;
     await db.customStatement(
-      'CREATE TABLE IF NOT EXISTS library_folder_revision_v1 '
+      'CREATE TABLE IF NOT EXISTS $table '
       '(id INTEGER PRIMARY KEY,revision INTEGER NOT NULL,native INTEGER NOT NULL)',
     );
-    await db.customStatement(
-      'INSERT OR IGNORE INTO library_folder_revision_v1 VALUES(1,0,0)',
-    );
+    await db.customStatement('INSERT OR IGNORE INTO $table VALUES(1,0,0)');
     for (final event in ['INSERT', 'UPDATE', 'DELETE']) {
       final row = event == 'DELETE' ? 'OLD' : 'NEW';
       final changed = event == 'UPDATE' ? 'AND OLD.value IS NOT NEW.value' : '';
-      final native =
-          "($row.key LIKE 'reading-note:%' OR $row.key LIKE 'reading-session:%')";
+      final native = profile.nativeJournals
+          ? "($row.key LIKE 'reading-note:%' OR $row.key LIKE 'reading-session:%')"
+          : '0';
       final portable = [
-        "$row.key='$personalLibraryKey'",
-        "$row.key='obsidian-activity:personal'",
-        "$row.key='obsidian-notes:personal'",
+        for (final store in profile.stores) "$row.key='$store'",
         for (final prefix in _settingsPrefixes) "$row.key LIKE '$prefix%'",
       ].join(' OR ');
+      final stores = profile.stores.map((store) => "'$store'").join(',');
       await db.customStatement(
-        'CREATE TRIGGER IF NOT EXISTS library_folder_meta_${event.toLowerCase()}_v1 '
+        'CREATE TRIGGER IF NOT EXISTS ${name}_meta_${event.toLowerCase()}_v1 '
         'AFTER $event ON metadata WHEN ($portable OR $native) $changed BEGIN '
-        'UPDATE library_folder_revision_v1 SET revision=revision+1,native=native+CASE WHEN $native THEN 1 ELSE 0 END WHERE id=1; END',
+        'UPDATE $table SET revision=revision+1,native=native+CASE WHEN $native THEN 1 ELSE 0 END WHERE id=1; END',
       );
       // Cards and journal slots stored one row each (schema 9).
       await db.customStatement(
-        'CREATE TRIGGER IF NOT EXISTS library_folder_rows_${event.toLowerCase()}_v1 '
+        'CREATE TRIGGER IF NOT EXISTS ${name}_rows_${event.toLowerCase()}_v1 '
         'AFTER $event ON ${LibraryRows.table} WHEN $row.store IN '
-        "('$personalLibraryKey','obsidian-activity:personal','obsidian-notes:personal') $changed BEGIN "
-        'UPDATE library_folder_revision_v1 SET revision=revision+1 WHERE id=1; END',
+        '($stores) $changed BEGIN '
+        'UPDATE $table SET revision=revision+1 WHERE id=1; END',
       );
-      await db.customStatement(
-        'CREATE TRIGGER IF NOT EXISTS library_folder_records_${event.toLowerCase()}_v1 '
-        "AFTER $event ON records WHEN $row.type IN ('session','audio_event','audio_note') BEGIN "
-        'UPDATE library_folder_revision_v1 SET revision=revision+1,native=native+1 WHERE id=1; END',
-      );
+      if (profile.nativeJournals) {
+        await db.customStatement(
+          'CREATE TRIGGER IF NOT EXISTS ${name}_records_${event.toLowerCase()}_v1 '
+          "AFTER $event ON records WHEN $row.type IN ('session','audio_event','audio_note') BEGIN "
+          'UPDATE $table SET revision=revision+1,native=native+1 WHERE id=1; END',
+        );
+      }
     }
   }
 
   Future<String> _revision() async {
     final row = await library.local.db
         .customSelect(
-          'SELECT revision,native FROM library_folder_revision_v1 WHERE id=1',
+          'SELECT revision,native FROM ${profile.revisionTable} WHERE id=1',
         )
         .getSingle();
     return '${row.read<int>('revision')}:${row.read<int>('native')}';
@@ -703,9 +853,15 @@ class LibraryFolderStorage extends ChangeNotifier {
       }
       // A disconnected/missing disk must not prevent keeping the working copy.
       await library.local.db.transaction(() async {
+        final keys = [
+          if (profile.ownsFolder) ...[_folderKey, _layoutKey],
+          _baselineKey,
+          _chainKey,
+          _cleanupKey,
+        ];
         await library.local.db.customStatement(
-          'DELETE FROM metadata WHERE key IN (?,?,?,?,?)',
-          [_folderKey, _baselineKey, _layoutKey, _chainKey, _cleanupKey],
+          'DELETE FROM metadata WHERE key IN (${List.filled(keys.length, '?').join(',')})',
+          keys,
         );
       });
       folder = null;
@@ -731,9 +887,61 @@ class LibraryFolderStorage extends ChangeNotifier {
   }) async {
     await initialize();
     return _serial(() async {
+      if (!profile.ownsFolder) await _follow();
       if (_disposed || folder == null) return false;
-      return _synchronize(folder!, force: force, preference: preference);
+      // A following catalog joins a folder like a connection: it merges
+      // with what another device may already have written there.
+      final joining =
+          !profile.ownsFolder && await library.local.meta(_baselineKey) == null;
+      return _synchronize(
+        folder!,
+        force: force || joining,
+        connecting: joining,
+        preference: preference,
+      );
     });
+  }
+
+  /// Folder this following catalog last exchanged with.
+  String get _followedKey => '${profile.baselineKey}:folder';
+
+  /// A following catalog uses the folder the books' library chose. When that
+  /// folder changes or is disconnected, its own base is forgotten so the
+  /// next exchange merges instead of mistaking another library for a change.
+  Future<void> _follow() async {
+    final selected = await library.local.meta(_folderKey);
+    final direct = await library.local.meta(_layoutKey) == 'root';
+    final followed = await library.local.meta(_followedKey);
+    if (selected != followed) {
+      await library.local.db.transaction(() async {
+        await library.local.db.customStatement(
+          'DELETE FROM metadata WHERE key IN (?,?,?)',
+          [_baselineKey, _chainKey, _cleanupKey],
+        );
+        if (selected == null) {
+          await library.local.db.customStatement(
+            'DELETE FROM metadata WHERE key=?',
+            [_followedKey],
+          );
+        } else {
+          await library.local.setMeta(_followedKey, selected);
+        }
+      });
+    }
+    if (selected != folder || direct != _direct) {
+      folder = selected;
+      _direct = direct;
+      _lastRevision = _lastManifest = _lastManifestStamp = null;
+      if (folder == null) {
+        _timer?.cancel();
+        _timer = null;
+        stats = null;
+      } else {
+        await _tracking();
+        _startTimer();
+      }
+      _status();
+    }
   }
 
   Future<Uint8List?> _read(_FolderFiles fs, String path, int limit) async {
@@ -861,7 +1069,7 @@ class LibraryFolderStorage extends ChangeNotifier {
       final files = _fileSystem(selected);
       await files.checkRoot();
       var direct = _direct;
-      if (connecting) {
+      if (connecting && profile.ownsFolder) {
         final rootManifest = await files.hash('library.json');
         final nestedManifest = await files.hash(_manifestPath);
         if (rootManifest != null && nestedManifest != null) {
@@ -882,7 +1090,11 @@ class LibraryFolderStorage extends ChangeNotifier {
             rootManifest != null ||
             nestedManifest == null && name.toLowerCase() == 'pepehub-library';
       }
-      final fs = _FolderFiles(files, direct: direct);
+      final fs = _FolderFiles(
+        files,
+        direct: direct,
+        subfolder: profile.subfolder,
+      );
       final quick = !connecting && !force;
       // Taken before reading: a write after this point changes the stamp.
       final stamp = quick ? await fs.stamp(_manifestPath) : null;
@@ -998,7 +1210,7 @@ class LibraryFolderStorage extends ChangeNotifier {
       final cards = snapshot.cards;
       final items = {
         for (final e in cards.entries)
-          if (isSeriesCatalogItem(e.value.item)) e.key: e.value.item.toJson(),
+          if (portable(e.value.item)) e.key: e.value.item.toJson(),
       };
       final local = await _folderWork(_snapshot, (
         items,
@@ -1167,11 +1379,11 @@ class LibraryFolderStorage extends ChangeNotifier {
           throw const FormatException('Библиотека больше 256 МиБ');
         }
       }
-      final decoded = await _folderWork(_validate, data);
+      final decoded = await _folderWork(_validate, (data, profile));
       final nonArchiveIds = {
         for (final e in decoded.entries)
           if (e.key.startsWith('cards/') &&
-              !isSeriesCatalogItem(LibraryItem.fromJson(e.value)))
+              !portable(LibraryItem.fromJson(e.value)))
             e.key.substring('cards/'.length),
       };
       for (final id in nonArchiveIds) {
@@ -1183,6 +1395,7 @@ class LibraryFolderStorage extends ChangeNotifier {
       }
       final firstNamedSave = await fs.hash(_bookFilesPath) == null;
       if (raw != null &&
+          profile.bookMigrations &&
           firstNamedSave &&
           await fs.hash(_beforeNamedBooks) == null) {
         await _write(fs, _beforeNamedBooks, utf8.encode(raw), null);
@@ -1216,13 +1429,11 @@ class LibraryFolderStorage extends ChangeNotifier {
       );
       final readme = await fs.hash('${_prefix}README.md');
       if (readme == null ||
-          readme == _digest(_legacyFolderReadme) ||
-          readme == _digest(_previousFolderReadme) ||
-          readme == _digest(_releasedFolderReadme)) {
+          profile.olderReadmes.any((old) => readme == _digest(old))) {
         await _write(
           fs,
           '${_prefix}README.md',
-          utf8.encode(_folderReadme),
+          utf8.encode(profile.readme),
           readme,
         );
       }
@@ -1249,8 +1460,10 @@ class LibraryFolderStorage extends ChangeNotifier {
         }
         imported = !sameMetadataValue(hashes, merged);
         if (imported) await _apply(decoded, cards);
-        await library.local.setMeta(_folderKey, selected);
-        await library.local.setMeta(_layoutKey, direct ? 'root' : 'nested');
+        if (profile.ownsFolder) {
+          await library.local.setMeta(_folderKey, selected);
+          await library.local.setMeta(_layoutKey, direct ? 'root' : 'nested');
+        }
         await library.local.setMeta(_baselineKey, encoded);
         // A catalog we did not write is confirmed: it becomes the base of
         // our next writes. Our own writes stay pending until another catalog
@@ -1356,8 +1569,9 @@ class LibraryFolderStorage extends ChangeNotifier {
         ? <String, String>{}
         : Map<String, String>.from(jsonDecode(raw) as Map);
     for (final entry in previous.entries) {
-      if (!RegExp(r'^(Книги|Корзина)/(?:[^/]+/)?[^/]+\.json$')
-              .hasMatch(entry.key) ||
+      final top = entry.key.split('/').first;
+      if (!profile.namedRoots.contains(top) ||
+          !RegExp(r'^[^/]+/(?:[^/]+/)?[^/]+\.json$').hasMatch(entry.key) ||
           !_hash.hasMatch(entry.value)) {
         throw const FormatException('Повреждён список именованных файлов книг');
       }
@@ -1370,7 +1584,7 @@ class LibraryFolderStorage extends ChangeNotifier {
       for (final path in previous.keys)
         p.posix.dirname(path).toLowerCase(): p.posix.dirname(path),
     };
-    final books = await _folderWork(_namedBooks, data);
+    final books = await _folderWork(_namedBooks, (data, profile));
     final used = {
       for (final path in books.keys)
         p.posix.withoutExtension(path).toLowerCase(),
@@ -1434,7 +1648,10 @@ class LibraryFolderStorage extends ChangeNotifier {
     );
   }
 
-  static Map<String, dynamic> _validate(Map<String, String> documents) {
+  static Map<String, dynamic> _validate(
+    (Map<String, String>, LibraryFolderProfile) input,
+  ) {
+    final (documents, profile) = input;
     if (documents.keys.where((key) => key.startsWith('cards/')).length >
         50000) {
       throw const FormatException('В библиотеке больше 50 000 карточек');
@@ -1450,7 +1667,7 @@ class LibraryFolderStorage extends ChangeNotifier {
         for (final setting in (e.value as Map).entries) {
           if (setting.key is! String ||
               setting.value is! String ||
-              !_portableSetting(setting.key as String) ||
+              !profile.portableSetting(setting.key as String) ||
               (setting.value as String).length > 10000) {
             throw const FormatException('Неизвестная настройка библиотеки');
           }
@@ -1468,8 +1685,10 @@ class LibraryFolderStorage extends ChangeNotifier {
             if (number == null ||
                 number < 0 ||
                 number >
-                    (key.startsWith('library-series-length:') ? 500 : 10000) ||
-                key == 'library-trash-retention-days' &&
+                    (key.startsWith(profile.seriesLengthPrefix)
+                        ? 500
+                        : 10000) ||
+                key == profile.trashRetentionKey &&
                     ![0, 7, 30, 90].contains(number)) {
               throw const FormatException(
                 'Повреждено числовое значение библиотеки',
@@ -1483,7 +1702,7 @@ class LibraryFolderStorage extends ChangeNotifier {
         );
         if (item.id != parts[1] ||
             !_uuid.hasMatch(item.id) ||
-            !['book', 'audiobook'].contains(item.mediaType) ||
+            !profile.mediaTypes.contains(item.mediaType) ||
             item.path.isNotEmpty) {
           throw const FormatException('Повреждена карточка библиотеки');
         }
@@ -1585,7 +1804,7 @@ class LibraryFolderStorage extends ChangeNotifier {
     Map<String, LibraryEntry> existing,
   ) async {
     await library.repository.mutate((cards) async {
-      cards.removeWhere((_, entry) => isSeriesCatalogItem(entry.item));
+      cards.removeWhere((_, entry) => portable(entry.item));
       for (final e in data.entries.where((e) => e.key.startsWith('cards/'))) {
         final item = LibraryItem.fromJson(
           Map<String, dynamic>.from(e.value as Map),
@@ -1607,7 +1826,7 @@ class LibraryFolderStorage extends ChangeNotifier {
         final slots = <String, dynamic>{
           for (final e in old.entries)
             if (existing[e.value['value']['itemId']] case final card?)
-              if (!isSeriesCatalogItem(card.item) &&
+              if (!portable(card.item) &&
                   !data.containsKey('cards/${card.item.id}'))
                 e.key: e.value,
         };
@@ -1636,8 +1855,10 @@ class LibraryFolderStorage extends ChangeNotifier {
     for (final e in settings.entries) {
       await library.local.setMeta(e.key, e.value);
     }
-    await library.local.setMeta('library-legacy-migration-v1', '1');
-    await library.local.setMeta('library-manual-archive-v1', '1');
+    if (profile.bookMigrations) {
+      await library.local.setMeta('library-legacy-migration-v1', '1');
+      await library.local.setMeta('library-manual-archive-v1', '1');
+    }
   }
 
   /// Only native journals (reading/listening sessions, notes) changed since
@@ -1687,8 +1908,9 @@ class LibraryFolderStorage extends ChangeNotifier {
   }
 
   /// Objects and covers in the folder on this computer, with their hashes.
-  static Future<List<({String path, String hash, File file, bool cover})>>
-  _stored(Directory library) async {
+  Future<List<({String path, String hash, File file, bool cover})>> _stored(
+    Directory library,
+  ) async {
     final result = <({String path, String hash, File file, bool cover})>[];
     final objects = Directory(p.join(library.path, 'objects'));
     if (await objects.exists()) {
@@ -1785,7 +2007,11 @@ class LibraryFolderStorage extends ChangeNotifier {
 
   _FolderFiles? _current() => folder == null
       ? null
-      : _FolderFiles(_fileSystem(folder!), direct: _direct);
+      : _FolderFiles(
+          _fileSystem(folder!),
+          direct: _direct,
+          subfolder: profile.subfolder,
+        );
 
   /// Directory with `.stfolder` at or above the selected folder.
   static Future<Directory?> _syncthingRoot(Directory start) async {

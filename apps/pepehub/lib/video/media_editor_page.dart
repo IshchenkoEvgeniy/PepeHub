@@ -1,0 +1,589 @@
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+
+import '../data/repository.dart' show uuid;
+import '../diagnostics/user_message.dart';
+import '../library/cover_sync.dart';
+import '../library/library_features.dart';
+import '../library/metadata_values.dart';
+import '../library/models.dart';
+import '../library/personal_library.dart';
+import '../ui/shelf_components.dart';
+import 'media_library.dart';
+
+/// Adds or edits one card of the media library: a film, a season, an anime
+/// or a course. Returns the saved card.
+class MediaEditorPage extends StatefulWidget {
+  final MediaLibrary library;
+  final LibraryItem item;
+
+  /// A card not saved yet (a new one or a proposal from files).
+  final bool isNew;
+  const MediaEditorPage({
+    super.key,
+    required this.library,
+    required this.item,
+    this.isNew = false,
+  });
+  @override
+  State<MediaEditorPage> createState() => _MediaEditorPageState();
+}
+
+class _MediaEditorPageState extends State<MediaEditorPage> {
+  late String type = widget.item.mediaType;
+  late String status = mediaStatus(widget.item);
+  late num? rating = libraryRating(widget.item);
+  late String? cover = CoverSync.referenceHash(
+    '${widget.item.value('cover') ?? ''}',
+  );
+  late final title = _text(widget.item.value('title'));
+  late final original = _text(widget.item.values['originalTitle']);
+  late final year = _text(widget.item.values['year']);
+  late final creator = _text(
+    metadataStrings(widget.item.value('author')).join(', '),
+  );
+  late final genre = _text(
+    metadataStrings(widget.item.value('genre')).join(', '),
+  );
+  late final cycle = _text(widget.item.value('series'));
+  late final part = _text(widget.item.value('seriesIndex'));
+  late final total = _text(widget.item.value('total'));
+  late final progress = _text(widget.item.value('progress'));
+  late final rewatches = _text(
+    libraryRereads(widget.item) == 0 ? '' : libraryRereads(widget.item),
+  );
+  late final notes = _text(widget.item.value('notes'));
+  late String start = '${widget.item.value('startDate') ?? ''}'.trim();
+  late String end = '${widget.item.value('endDate') ?? ''}'.trim();
+  bool saving = false;
+  String? error;
+
+  static TextEditingController _text(Object? value) =>
+      TextEditingController(text: value == null ? '' : '$value');
+
+  @override
+  void dispose() {
+    for (final controller in [
+      title,
+      original,
+      year,
+      creator,
+      genre,
+      cycle,
+      part,
+      total,
+      progress,
+      rewatches,
+      notes,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  List<String> _list(TextEditingController controller) => [
+    for (final part in controller.text.split(','))
+      if (part.trim().isNotEmpty) part.trim(),
+  ];
+
+  /// Cycles already in the library, for the cycle field.
+  List<String> get _cycles {
+    final names = <String>{};
+    for (final entry in widget.library.entries) {
+      final name = '${entry.item.value('series') ?? ''}'.trim();
+      if (name.isNotEmpty && !isLibraryDeleted(entry.item)) names.add(name);
+    }
+    return names.toList()
+      ..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
+  /// The cycle's ID: kept while its name stays, shared with an existing
+  /// cycle of the same name, new otherwise.
+  String? _cycleId(String name) {
+    if (name.isEmpty) return null;
+    final key = seriesTextKey(name);
+    final own = widget.item.values['pepehub_series_id'];
+    if (own is String &&
+        own.isNotEmpty &&
+        seriesTextKey(widget.item.value('series')) == key) {
+      return own;
+    }
+    final ids = {
+      for (final entry in widget.library.entries)
+        if (entry.item.id != widget.item.id &&
+            seriesTextKey(entry.item.value('series')) == key &&
+            entry.item.values['pepehub_series_id'] is String)
+          entry.item.values['pepehub_series_id'] as String,
+    };
+    return ids.length == 1 ? ids.single : uuid.v4();
+  }
+
+  Future<void> _save() async {
+    final name = cycle.text.trim();
+    num? number(TextEditingController c) =>
+        num.tryParse(c.text.trim().replaceAll(',', '.'));
+    final yearValue = int.tryParse(year.text.trim());
+    if (year.text.trim().isNotEmpty &&
+        (yearValue == null || yearValue < 1850 || yearValue > 2200)) {
+      setState(() => error = 'Год: число от 1850 до 2200');
+      return;
+    }
+    if (title.text.trim().isEmpty && name.isEmpty) {
+      setState(() => error = 'Введите название');
+      return;
+    }
+    var chosen = status;
+    if (chosen == mediaUnwatchedStatus && name.isEmpty) chosen = 'finished';
+    final values = <String, dynamic>{
+      ...widget.item.values,
+      'title': title.text.trim(),
+      'originalTitle': original.text.trim(),
+      'year': yearValue,
+      'author': _list(creator),
+      'genre': _list(genre),
+      'series': name,
+      'seriesIndex': name.isEmpty ? null : number(part),
+      'pepehub_series_id': _cycleId(name),
+      'status': chosen,
+      'rating': rating,
+      'startDate': start.isEmpty ? null : start,
+      'endDate': end.isEmpty ? null : end,
+      'total': number(total),
+      'progress': number(progress),
+      'unit': mediaUnit(type),
+      'rereadCount': int.tryParse(rewatches.text.trim()) ?? 0,
+      'notes': notes.text.trim(),
+      'cover': cover == null ? null : 'pepehub-cover:$cover',
+    };
+    setState(() {
+      saving = true;
+      error = null;
+    });
+    try {
+      final saved = await widget.library.save(
+        personalLibraryItem(widget.item.id, type, values),
+      );
+      if (mounted) Navigator.pop(context, saved);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          saving = false;
+          error = describeError(e);
+        });
+      }
+    }
+  }
+
+  Future<void> _chooseCover() async {
+    final store = widget.library.covers;
+    if (store == null) return;
+    try {
+      final chosen = await store.choose();
+      if (chosen != null && mounted) {
+        setState(() => cover = CoverSync.referenceHash(chosen));
+      }
+    } catch (e) {
+      if (mounted) setState(() => error = describeError(e));
+    }
+  }
+
+  Future<void> _date(bool first) async {
+    final current = DateTime.tryParse(first ? start : end) ?? DateTime.now();
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: current,
+      firstDate: DateTime(1900),
+      lastDate: DateTime(2200),
+    );
+    if (picked == null) return;
+    final value =
+        '${picked.year}-${picked.month.toString().padLeft(2, '0')}-${picked.day.toString().padLeft(2, '0')}';
+    setState(() => first ? start = value : end = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = ShelfPalette.of(context);
+    final planned = status == mediaPlannedStatus;
+    final inCycle = cycle.text.trim().isNotEmpty;
+    final statuses = {
+      if (planned) mediaPlannedStatus: mediaStatusLabel(mediaPlannedStatus),
+      ...mediaArchiveStatuses,
+      if (inCycle && !planned)
+        mediaUnwatchedStatus: mediaStatusLabel(mediaUnwatchedStatus),
+    };
+    final coverPath = cover == null
+        ? null
+        : widget.library.covers?.path(cover!);
+    Widget field(
+      TextEditingController controller,
+      String label, {
+      String? hint,
+      bool number = false,
+      int lines = 1,
+    }) => Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: TextField(
+        controller: controller,
+        enabled: !saving,
+        minLines: lines,
+        maxLines: lines == 1 ? 1 : 8,
+        keyboardType: number ? TextInputType.number : null,
+        decoration: InputDecoration(labelText: label, hintText: hint),
+        onChanged: (_) => setState(() {}),
+      ),
+    );
+    Widget row(List<Widget> children) => LayoutBuilder(
+      builder: (context, bounds) => bounds.maxWidth < 420
+          ? Column(children: children)
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (var i = 0; i < children.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 12),
+                  Expanded(child: children[i]),
+                ],
+              ],
+            ),
+    );
+    Widget heading(String text) => Padding(
+      padding: const EdgeInsets.only(top: 12, bottom: 8),
+      child: Text(text, style: Theme.of(context).textTheme.titleSmall),
+    );
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(
+          widget.isNew
+              ? planned
+                    ? 'Хочу посмотреть'
+                    : 'Добавить в библиотеку'
+              : 'Редактировать',
+        ),
+        actions: [
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: FilledButton(
+              key: const ValueKey('media-editor-save'),
+              onPressed: saving ? null : _save,
+              child: const Text('Сохранить'),
+            ),
+          ),
+        ],
+      ),
+      body: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+        children: [
+          Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 720),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (error != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: Text(
+                        error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    ),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final entry in mediaLibraryTypes.entries)
+                        ChoiceChip(
+                          key: ValueKey('media-type:${entry.key}'),
+                          label: Text(entry.value),
+                          selected: type == entry.key,
+                          onSelected: saving
+                              ? null
+                              : (_) => setState(() => type = entry.key),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _CoverBox(
+                        path: coverPath,
+                        type: type,
+                        onChoose: saving ? null : _chooseCover,
+                        onClear: cover == null || saving
+                            ? null
+                            : () => setState(() => cover = null),
+                      ),
+                      const SizedBox(width: 16),
+                      Expanded(
+                        child: Column(
+                          children: [
+                            field(
+                              title,
+                              inCycle && type != 'movie'
+                                  ? 'Название сезона (необязательно)'
+                                  : 'Название',
+                            ),
+                            field(original, 'Оригинальное название'),
+                            field(year, 'Год выхода', number: true),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                  field(
+                    creator,
+                    mediaCreatorLabel(type),
+                    hint: 'Через запятую',
+                  ),
+                  field(genre, 'Жанры', hint: 'Через запятую'),
+                  heading(
+                    type == 'series' || type == 'anime'
+                        ? 'Сериал и сезон'
+                        : 'Цикл',
+                  ),
+                  row([
+                    Autocomplete<String>(
+                      initialValue: cycle.value,
+                      optionsBuilder: (value) {
+                        final needle = value.text.trim().toLowerCase();
+                        if (needle.isEmpty) return const [];
+                        return _cycles.where(
+                          (name) => name.toLowerCase().contains(needle),
+                        );
+                      },
+                      onSelected: (value) => setState(() => cycle.text = value),
+                      fieldViewBuilder: (context, controller, focus, submit) {
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: TextField(
+                            controller: controller,
+                            focusNode: focus,
+                            enabled: !saving,
+                            decoration: InputDecoration(
+                              labelText: type == 'series' || type == 'anime'
+                                  ? 'Название сериала'
+                                  : 'Название цикла',
+                              hintText: 'Объединяет сезоны или части',
+                            ),
+                            onChanged: (value) =>
+                                setState(() => cycle.text = value),
+                          ),
+                        );
+                      },
+                    ),
+                    field(
+                      part,
+                      type == 'series' || type == 'anime'
+                          ? 'Номер сезона'
+                          : 'Номер части',
+                      number: true,
+                    ),
+                  ]),
+                  heading('Результат'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final entry in statuses.entries)
+                        ChoiceChip(
+                          key: ValueKey('media-status:${entry.key}'),
+                          label: Text(entry.value),
+                          selected: status == entry.key,
+                          onSelected: saving
+                              ? null
+                              : (_) => setState(() => status = entry.key),
+                        ),
+                    ],
+                  ),
+                  if (!planned) ...[
+                    heading('Оценка'),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          label: const Text('Нет'),
+                          selected: rating == null,
+                          onSelected: (_) => setState(() => rating = null),
+                        ),
+                        for (var score = 1; score <= 10; score++)
+                          ChoiceChip(
+                            key: ValueKey('media-rating:$score'),
+                            label: Text('$score'),
+                            selected: rating == score,
+                            onSelected: (_) => setState(() => rating = score),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 16),
+                    row([
+                      _DateField(
+                        label: 'Начали смотреть',
+                        value: start,
+                        onPick: saving ? null : () => _date(true),
+                        onClear: start.isEmpty
+                            ? null
+                            : () => setState(() => start = ''),
+                      ),
+                      _DateField(
+                        label: status == 'finished'
+                            ? 'Досмотрели'
+                            : 'Последний просмотр',
+                        value: end,
+                        onPick: saving ? null : () => _date(false),
+                        onClear: end.isEmpty
+                            ? null
+                            : () => setState(() => end = ''),
+                      ),
+                    ]),
+                    const SizedBox(height: 12),
+                    row([
+                      field(
+                        progress,
+                        type == 'movie'
+                            ? 'Просмотрено, мин'
+                            : 'Просмотрено ${mediaUnitLabel(type)}',
+                        number: true,
+                      ),
+                      field(
+                        total,
+                        type == 'movie'
+                            ? 'Длительность, мин'
+                            : 'Всего ${mediaUnitLabel(type)}',
+                        number: true,
+                      ),
+                      field(rewatches, 'Пересмотров', number: true),
+                    ]),
+                  ],
+                  field(
+                    notes,
+                    planned ? 'Заметка' : 'Впечатления',
+                    hint: planned
+                        ? 'Кто посоветовал, где посмотреть'
+                        : 'Что запомнилось',
+                    lines: 4,
+                  ),
+                  Text(
+                    'Карточка хранится в библиотеке медиа и переносится вместе '
+                    'с папкой библиотеки. Видеофайлы она не затрагивает.',
+                    style: TextStyle(color: palette.muted, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CoverBox extends StatelessWidget {
+  final String? path;
+  final String type;
+  final VoidCallback? onChoose, onClear;
+  const _CoverBox({
+    required this.path,
+    required this.type,
+    this.onChoose,
+    this.onClear,
+  });
+  @override
+  Widget build(BuildContext context) => Column(
+    children: [
+      MediaPoster(path: path, type: type, width: 96),
+      TextButton(
+        onPressed: onChoose,
+        child: Text(path == null ? 'Обложка…' : 'Заменить…'),
+      ),
+      if (onClear != null)
+        TextButton(onPressed: onClear, child: const Text('Убрать')),
+    ],
+  );
+}
+
+class _DateField extends StatelessWidget {
+  final String label, value;
+  final VoidCallback? onPick, onClear;
+  const _DateField({
+    required this.label,
+    required this.value,
+    this.onPick,
+    this.onClear,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final date = DateTime.tryParse(value);
+    return InputDecorator(
+      decoration: InputDecoration(
+        labelText: label,
+        suffixIcon: onClear == null
+            ? const Icon(Icons.event_outlined)
+            : IconButton(
+                tooltip: 'Очистить дату',
+                onPressed: onClear,
+                icon: const Icon(Icons.close),
+              ),
+      ),
+      child: InkWell(
+        onTap: onPick,
+        child: Text(
+          date == null
+              ? 'Не указано'
+              : '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}',
+        ),
+      ),
+    );
+  }
+}
+
+/// A 2:3 poster: the card's cover or the type's icon.
+class MediaPoster extends StatelessWidget {
+  final String? path;
+  final String type;
+  final double width;
+  const MediaPoster({
+    super.key,
+    required this.path,
+    required this.type,
+    this.width = 48,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final palette = ShelfPalette.of(context);
+    final height = width * 3 / 2;
+    final file = path == null ? null : File(path!);
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(width / 8),
+      child: SizedBox(
+        width: width,
+        height: height,
+        child: file != null && file.existsSync()
+            ? Image.file(
+                file,
+                fit: BoxFit.cover,
+                cacheWidth: (width * 3).round(),
+              )
+            : ColoredBox(
+                color: palette.accent.withValues(alpha: .14),
+                child: Icon(
+                  mediaTypeIcon(type),
+                  color: palette.accent,
+                  size: width * .42,
+                ),
+              ),
+      ),
+    );
+  }
+}
+
+IconData mediaTypeIcon(String type) => switch (type) {
+  'movie' => Icons.movie_outlined,
+  'series' => Icons.live_tv_outlined,
+  'anime' => Icons.animation_outlined,
+  _ => Icons.school_outlined,
+};

@@ -27,21 +27,26 @@ import 'library_folder_storage.dart';
 import 'purged_books.dart';
 import '../diagnostics/user_message.dart';
 
-class LibraryService extends ChangeNotifier {
+class LibraryService extends ChangeNotifier implements LibraryFolderHost {
+  @override
   final Repository local;
   final http.Client client;
   final AssetStore? assets;
   LibraryService(this.local, this.client, {this.assets});
   late final folderStorage = LibraryFolderStorage(this);
+  @override
   LibraryRepository get repository => LibraryRepository(
     local,
     personalLibraryNamespace,
     storageKey: personalLibraryKey,
   );
+  @override
   ActivityStore? get history =>
       ActivityStore(local, personalLibraryNamespace, catalog: repository);
+  @override
   NoteStore? get notes =>
       NoteStore(local, personalLibraryNamespace, catalog: repository);
+  @override
   CoverSync? get covers => assets == null ? null : CoverSync.local(assets!);
   Future<String?> chooseCover() async {
     if (covers == null) throw StateError('Хранилище обложек недоступно.');
@@ -54,6 +59,7 @@ class LibraryService extends ChangeNotifier {
   Future<void>? _refresh;
   bool _refreshAgain = false;
   Future<void> get idle => _reloadTail;
+  @override
   String? coverHash(LibraryItem item) {
     final cover = '${item.value('cover') ?? ''}';
     final reference = CoverSync.referenceHash(cover);
@@ -68,6 +74,7 @@ class LibraryService extends ChangeNotifier {
     return CoverSync.referenceHash('pepehub-cover:$hash');
   }
 
+  @override
   String? coverPath(LibraryItem item) {
     final hash = coverHash(item);
     return hash == null ? null : coverReferencePath('pepehub-cover:$hash');
@@ -520,6 +527,7 @@ class LibraryService extends ChangeNotifier {
   }
 
   /// Reading the catalog never waits for audio tags, artwork or source scans.
+  @override
   Future<void> loadCached() async {
     if (_disposed) return;
     var values = await repository.entries();

@@ -13,6 +13,7 @@ import 'shelf_book_details.dart';
 import 'recommendations_page.dart';
 import 'statistics_hub_page.dart';
 import '../pets/ui/pets_section.dart';
+import '../video/media_library.dart';
 import '../video/video_library_page.dart';
 import '../video/video_repository.dart';
 import '../recommendations/recommendation_store.dart';
@@ -149,6 +150,9 @@ class _LibraryPageState extends State<LibraryPage> {
   bool petsSection = false;
   bool videoSection = false;
   late final videoLibrary = VideoRepository(widget.repository);
+  MediaLibrary? _mediaLibrary;
+  MediaLibrary get mediaLibrary =>
+      _mediaLibrary ??= MediaLibrary(widget.repository, assets: widget.assets);
   late final recommendations = RecommendationStore(widget.repository);
   late final bookCatalog = BookCatalog(httpClient);
   late final personalLibrary = LibraryService(
@@ -318,6 +322,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   void dispose() {
+    _mediaLibrary?.dispose();
     widget.repository.externalChanges.removeListener(_remoteChanged);
     activeFolderScan.removeListener(_folderScanChanged);
     folderScanOutcome.removeListener(_folderScanFinished);
@@ -1672,6 +1677,7 @@ class _LibraryPageState extends State<LibraryPage> {
         repository: videoLibrary,
         navigation: _navigation,
         audio: widget.audio,
+        mediaLibrary: mediaLibrary,
       );
     }
     if (statisticsSection) {

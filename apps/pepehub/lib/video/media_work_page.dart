@@ -1,0 +1,636 @@
+import 'package:flutter/material.dart';
+
+import '../diagnostics/user_message.dart';
+import '../library/library_dates.dart';
+import '../library/library_features.dart';
+import '../library/metadata_values.dart';
+import '../library/models.dart';
+import '../library/personal_library.dart';
+import '../ui/shelf_components.dart';
+import 'media_editor_page.dart';
+import 'media_library.dart';
+
+/// Opens the files of a linked video item, if this device has them.
+typedef MediaOpenFiles = Future<void> Function(MediaLibraryLink link);
+
+Future<LibraryItem?> openMediaEditor(
+  BuildContext context,
+  MediaLibrary library,
+  LibraryItem item, {
+  bool isNew = false,
+}) => Navigator.push<LibraryItem>(
+  context,
+  MaterialPageRoute(
+    builder: (_) => MediaEditorPage(library: library, item: item, isNew: isNew),
+  ),
+);
+
+String _date(Object? value) {
+  final date = libraryDate(value);
+  return date == null
+      ? ''
+      : '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year}';
+}
+
+/// «Фильм · 2010 · Кристофер Нолан».
+String mediaSubtitle(LibraryItem item) => [
+  mediaLibraryTypes[item.mediaType] ?? item.mediaType,
+  ?mediaYear(item)?.toString(),
+  if (metadataStrings(item.value('author')).isNotEmpty)
+    metadataStrings(item.value('author')).take(2).join(', '),
+].join(' · ');
+
+/// One film, season or course: everything the card holds and its actions.
+class MediaWorkPage extends StatelessWidget {
+  final MediaLibrary library;
+  final String id;
+  final MediaOpenFiles? openFiles;
+  const MediaWorkPage({
+    super.key,
+    required this.library,
+    required this.id,
+    this.openFiles,
+  });
+
+  Future<void> _run(
+    BuildContext context,
+    Future<void> Function() action,
+  ) async {
+    try {
+      await action();
+    } catch (e) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(describeError(e))));
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: library,
+    builder: (context, _) {
+      final entry = library.byId(id);
+      if (entry == null) {
+        return Scaffold(
+          appBar: AppBar(),
+          body: const Center(child: Text('Карточка удалена')),
+        );
+      }
+      final item = entry.item;
+      final palette = ShelfPalette.of(context);
+      final status = mediaStatus(item);
+      final planned = status == mediaPlannedStatus;
+      final deleted = isLibraryDeleted(item);
+      final cycle = '${item.value('series') ?? ''}'.trim();
+      final total = num.tryParse('${item.value('total') ?? ''}');
+      final progress = num.tryParse('${item.value('progress') ?? ''}');
+      final rewatches = libraryRereads(item);
+      final genres = metadataStrings(item.value('genre'));
+      final notes = '${item.value('notes') ?? ''}'.trim();
+      final original = mediaOriginalTitle(item);
+      Widget fact(String label, String value) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 150,
+              child: Text(label, style: TextStyle(color: palette.muted)),
+            ),
+            Expanded(child: Text(value)),
+          ],
+        ),
+      );
+      return Scaffold(
+        appBar: AppBar(
+          title: Text(
+            mediaDisplayTitle(item),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: [
+            if (!deleted)
+              IconButton(
+                tooltip: item.values['pepehub_favorite'] == true
+                    ? 'Убрать из избранного'
+                    : 'В избранное',
+                onPressed: () => _run(context, () => library.favorite(id)),
+                icon: Icon(
+                  item.values['pepehub_favorite'] == true
+                      ? Icons.star
+                      : Icons.star_border,
+                ),
+              ),
+            if (!deleted)
+              IconButton(
+                key: const ValueKey('media-work-edit'),
+                tooltip: 'Редактировать',
+                onPressed: () => openMediaEditor(context, library, item),
+                icon: const Icon(Icons.edit_outlined),
+              ),
+            PopupMenuButton<String>(
+              key: const ValueKey('media-work-menu'),
+              tooltip: 'Ещё',
+              onSelected: (action) => _run(context, () async {
+                switch (action) {
+                  case 'rewatch':
+                    await library.rewatch(id);
+                  case 'delete':
+                    await library.delete([id]);
+                    if (context.mounted) Navigator.pop(context);
+                  case 'restore':
+                    await library.restore([id]);
+                }
+              }),
+              itemBuilder: (_) => [
+                if (!deleted && status == 'finished')
+                  const PopupMenuItem(
+                    value: 'rewatch',
+                    child: Text('Пересмотрел ещё раз'),
+                  ),
+                if (deleted)
+                  const PopupMenuItem(
+                    value: 'restore',
+                    child: Text('Восстановить из корзины'),
+                  )
+                else
+                  const PopupMenuItem(
+                    value: 'delete',
+                    child: Text('В корзину'),
+                  ),
+              ],
+            ),
+          ],
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+          children: [
+            Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        MediaPoster(
+                          path: library.coverPath(item),
+                          type: item.mediaType,
+                          width: 120,
+                        ),
+                        const SizedBox(width: 16),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                mediaDisplayTitle(item),
+                                style: Theme.of(context).textTheme.titleLarge,
+                              ),
+                              if (original.isNotEmpty)
+                                Text(
+                                  original,
+                                  style: TextStyle(color: palette.muted),
+                                ),
+                              const SizedBox(height: 6),
+                              Text(
+                                mediaSubtitle(item),
+                                style: TextStyle(color: palette.muted),
+                              ),
+                              const SizedBox(height: 10),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 8,
+                                children: [
+                                  Chip(label: Text(mediaStatusLabel(status))),
+                                  if (libraryRating(item) != null)
+                                    Chip(
+                                      avatar: const Icon(
+                                        Icons.star_rounded,
+                                        size: 18,
+                                      ),
+                                      label: Text(mediaRatingText(item)!),
+                                    ),
+                                  if (rewatches > 0)
+                                    Chip(
+                                      label: Text('Пересмотров: $rewatches'),
+                                    ),
+                                ],
+                              ),
+                              const SizedBox(height: 10),
+                              if (planned && !deleted)
+                                FilledButton.icon(
+                                  key: const ValueKey('media-work-watched'),
+                                  onPressed: () => openMediaEditor(
+                                    context,
+                                    library,
+                                    item.withValues({
+                                      ...item.values,
+                                      'status': 'finished',
+                                      'endDate': _today(),
+                                    }),
+                                  ),
+                                  icon: const Icon(Icons.check),
+                                  label: const Text('Посмотрел'),
+                                ),
+                              if (openFiles != null && !deleted)
+                                FutureBuilder<MediaLibraryLink?>(
+                                  future: library.link(id),
+                                  builder: (context, snapshot) {
+                                    final link = snapshot.data;
+                                    if (link == null) {
+                                      return const SizedBox.shrink();
+                                    }
+                                    return TextButton.icon(
+                                      onPressed: () => openFiles!(link),
+                                      icon: const Icon(Icons.folder_open),
+                                      label: const Text('Открыть файлы'),
+                                    );
+                                  },
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    if (total != null && total > 0 && progress != null) ...[
+                      LinearProgressIndicator(
+                        value: (progress / total).clamp(0, 1).toDouble(),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        item.mediaType == 'movie'
+                            ? 'Просмотрено ${progress.round()} из ${total.round()} мин'
+                            : 'Просмотрено ${progress.round()} из ${total.round()} ${mediaUnitLabel(item.mediaType)}',
+                        style: TextStyle(color: palette.muted),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if (cycle.isNotEmpty)
+                      Card(
+                        margin: const EdgeInsets.only(bottom: 16),
+                        child: ListTile(
+                          leading: Icon(mediaTypeIcon(item.mediaType)),
+                          title: Text(cycle),
+                          subtitle: Text(
+                            '${library.cycle(librarySeriesKey(item)).length} в цикле',
+                          ),
+                          trailing: const Icon(Icons.chevron_right),
+                          onTap: () => Navigator.push<void>(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => MediaCyclePage(
+                                library: library,
+                                cycleKey: librarySeriesKey(item),
+                                openFiles: openFiles,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (_date(item.value('startDate')).isNotEmpty)
+                      fact('Начали смотреть', _date(item.value('startDate'))),
+                    if (_date(item.value('endDate')).isNotEmpty)
+                      fact(
+                        status == 'finished' ? 'Досмотрели' : 'Последний раз',
+                        _date(item.value('endDate')),
+                      ),
+                    if (genres.isNotEmpty) fact('Жанры', genres.join(', ')),
+                    if (metadataStrings(item.value('author')).isNotEmpty)
+                      fact(
+                        mediaCreatorLabel(item.mediaType),
+                        metadataStrings(item.value('author')).join(', '),
+                      ),
+                    if (notes.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        planned ? 'Заметка' : 'Впечатления',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      SelectableText(notes),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+
+  static String _today() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+}
+
+/// Seasons (or parts) of one cycle in order, unwatched ones included.
+class MediaCyclePage extends StatelessWidget {
+  final MediaLibrary library;
+  final String cycleKey;
+  final MediaOpenFiles? openFiles;
+  const MediaCyclePage({
+    super.key,
+    required this.library,
+    required this.cycleKey,
+    this.openFiles,
+  });
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: library,
+    builder: (context, _) {
+      final parts = library.cycle(cycleKey);
+      final palette = ShelfPalette.of(context);
+      if (parts.isEmpty) {
+        return Scaffold(
+          appBar: AppBar(),
+          body: const Center(child: Text('В цикле не осталось карточек')),
+        );
+      }
+      final first = parts.first.item;
+      final name = '${first.value('series') ?? ''}'.trim();
+      final watched = parts
+          .where((e) => mediaStatus(e.item) == 'finished')
+          .length;
+      final ratings = [for (final e in parts) ?libraryRating(e.item)];
+      final average = ratings.isEmpty
+          ? null
+          : ratings.reduce((a, b) => a + b) / ratings.length;
+      final indexes = [
+        for (final e in parts)
+          ?num.tryParse('${e.item.value('seriesIndex') ?? ''}'),
+      ];
+      final next = indexes.isEmpty
+          ? 1
+          : indexes.reduce((a, b) => a > b ? a : b).floor() + 1;
+      return Scaffold(
+        appBar: AppBar(title: Text(name)),
+        floatingActionButton: FloatingActionButton.extended(
+          key: const ValueKey('media-cycle-add'),
+          onPressed: () => openMediaEditor(
+            context,
+            library,
+            mediaLibraryItem(first.mediaType, {
+              ...mediaDraftValues(
+                first.mediaType,
+                status: mediaUnwatchedStatus,
+              ),
+              'title': mediaPartLabel(first.mediaType, next),
+              'series': name,
+              'seriesIndex': next,
+              'pepehub_series_id': first.values['pepehub_series_id'],
+              'author': first.value('author'),
+              'genre': first.value('genre'),
+              'cover': first.value('cover'),
+            }),
+            isNew: true,
+          ),
+          icon: const Icon(Icons.add),
+          label: Text(
+            first.mediaType == 'series' || first.mediaType == 'anime'
+                ? 'Добавить сезон'
+                : 'Добавить часть',
+          ),
+        ),
+        body: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 96),
+          children: [
+            Text(
+              [
+                mediaLibraryTypes[first.mediaType] ?? '',
+                'просмотрено $watched из ${parts.length}',
+                if (average != null)
+                  'средняя оценка ${average.toStringAsFixed(1)}',
+              ].join(' · '),
+              style: TextStyle(color: palette.muted),
+            ),
+            const SizedBox(height: 12),
+            for (final entry in parts)
+              MediaLibraryRow(
+                library: library,
+                item: entry.item,
+                title: mediaPartTitle(entry.item),
+                onTap: () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => MediaWorkPage(
+                      library: library,
+                      id: entry.item.id,
+                      openFiles: openFiles,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+/// The rating as a number («9», «8.5»); a star icon goes next to it.
+String? mediaRatingText(LibraryItem item) {
+  final rating = libraryRating(item);
+  if (rating == null) return null;
+  return rating == rating.roundToDouble()
+      ? '${rating.toInt()}'
+      : rating.toStringAsFixed(1);
+}
+
+/// «Сезон 2» or «Сезон 2 · Тёмная сторона» inside its cycle.
+String mediaPartTitle(LibraryItem item) {
+  final index = num.tryParse('${item.value('seriesIndex') ?? ''}');
+  final part = index == null ? null : mediaPartLabel(item.mediaType, index);
+  final title = item.title.trim();
+  if (part == null) return title;
+  return title == part || title == 'Без названия' || title.isEmpty
+      ? part
+      : '$part · $title';
+}
+
+/// A row of the library list, a cycle page or the trash.
+class MediaLibraryRow extends StatelessWidget {
+  final MediaLibrary library;
+  final LibraryItem item;
+  final String? title, subtitle;
+  final VoidCallback? onTap;
+  final Widget? trailing;
+
+  /// A cycle row names its average in [subtitle] instead.
+  final bool showRating;
+  const MediaLibraryRow({
+    super.key,
+    required this.library,
+    required this.item,
+    this.title,
+    this.subtitle,
+    this.onTap,
+    this.trailing,
+    this.showRating = true,
+  });
+  @override
+  Widget build(BuildContext context) {
+    final palette = ShelfPalette.of(context);
+    final status = mediaStatus(item);
+    final total = num.tryParse('${item.value('total') ?? ''}');
+    final progress = num.tryParse('${item.value('progress') ?? ''}');
+    final detail = [
+      subtitle ?? mediaSubtitle(item),
+      if (status != 'finished') mediaStatusLabel(status),
+      if (item.mediaType != 'movie' &&
+          total != null &&
+          total > 0 &&
+          progress != null &&
+          status != 'finished')
+        '${progress.round()}/${total.round()} ${mediaUnitLabel(item.mediaType)}',
+      if (_date(item.value('endDate')).isNotEmpty && status == 'finished')
+        _date(item.value('endDate')),
+    ].join(' · ');
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
+        color: palette.panel,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          key: ValueKey('media-row:${item.id}'),
+          borderRadius: BorderRadius.circular(14),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(10),
+            child: Row(
+              children: [
+                MediaPoster(
+                  path: library.coverPath(item),
+                  type: item.mediaType,
+                  width: 44,
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title ?? mediaDisplayTitle(item),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        detail,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(color: palette.muted, fontSize: 12),
+                      ),
+                    ],
+                  ),
+                ),
+                if (showRating ? mediaRatingText(item) : null
+                    case final rating?)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 8),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.star_rounded,
+                          size: 16,
+                          color: palette.accent,
+                        ),
+                        const SizedBox(width: 2),
+                        Text(
+                          rating,
+                          style: TextStyle(
+                            color: palette.accent,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                if (item.values['pepehub_favorite'] == true)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Icon(Icons.star, size: 16, color: palette.accent),
+                  ),
+                ?trailing,
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Deleted cards: restore or remove for good.
+class MediaTrashPage extends StatelessWidget {
+  final MediaLibrary library;
+  const MediaTrashPage({super.key, required this.library});
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: library,
+    builder: (context, _) {
+      final trash = library.trash;
+      return Scaffold(
+        appBar: AppBar(
+          title: const Text('Корзина медиатеки'),
+          actions: [
+            if (trash.isNotEmpty)
+              TextButton(
+                onPressed: () async {
+                  final sure = await showDialog<bool>(
+                    context: context,
+                    builder: (context) => AlertDialog(
+                      title: const Text('Очистить корзину?'),
+                      content: Text(
+                        'Карточек: ${trash.length}. Их нельзя будет восстановить.',
+                      ),
+                      actions: [
+                        TextButton(
+                          onPressed: () => Navigator.pop(context, false),
+                          child: const Text('Отмена'),
+                        ),
+                        FilledButton(
+                          onPressed: () => Navigator.pop(context, true),
+                          child: const Text('Удалить'),
+                        ),
+                      ],
+                    ),
+                  );
+                  if (sure == true) {
+                    await library.purge(trash.map((e) => e.item.id));
+                  }
+                },
+                child: const Text('Очистить'),
+              ),
+          ],
+        ),
+        body: trash.isEmpty
+            ? const Center(child: Text('Корзина пуста'))
+            : ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  for (final entry in trash)
+                    MediaLibraryRow(
+                      library: library,
+                      item: entry.item,
+                      trailing: IconButton(
+                        tooltip: 'Восстановить',
+                        onPressed: () => library.restore([entry.item.id]),
+                        icon: const Icon(Icons.restore),
+                      ),
+                    ),
+                ],
+              ),
+      );
+    },
+  );
+}

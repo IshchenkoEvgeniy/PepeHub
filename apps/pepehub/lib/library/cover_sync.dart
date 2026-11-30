@@ -10,9 +10,13 @@ import '../media/asset_store.dart';
 
 class CoverSync {
   final AssetStore assets;
-  CoverSync.local(this.assets);
+
+  /// Catalog whose covers live here: removing an unused cover of one catalog
+  /// never touches another catalog's copy.
+  final String namespace;
+  CoverSync.local(this.assets, {this.namespace = 'personal'});
   String path(String hash) =>
-      p.join(assets.directory.path, 'obsidian-covers', 'personal', '$hash.png');
+      p.join(assets.directory.path, 'obsidian-covers', namespace, '$hash.png');
   static String? referenceHash(dynamic value) =>
       value is String && RegExp(r'^pepehub-cover:[a-f0-9]{64}$').hasMatch(value)
       ? value.substring(14)

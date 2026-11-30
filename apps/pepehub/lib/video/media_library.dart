@@ -1,0 +1,501 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+
+import '../data/repository.dart';
+import '../diagnostics/user_message.dart';
+import '../library/activity_store.dart';
+import '../library/cover_sync.dart';
+import '../library/library_features.dart';
+import '../library/library_folder_storage.dart';
+import '../library/library_repository.dart';
+import '../library/models.dart';
+import '../library/note_store.dart';
+import '../library/metadata_values.dart';
+import '../library/personal_library.dart';
+import '../media/asset_store.dart';
+
+/// Kinds of watched works. A series or an anime is kept a season per card;
+/// seasons share a cycle (`series` + `pepehub_series_id`), like book volumes.
+const mediaLibraryTypes = {
+  'movie': 'Фильм',
+  'series': 'Сериал',
+  'anime': 'Аниме',
+  'course': 'Курс',
+};
+
+/// Section names of [mediaLibraryTypes].
+const mediaLibraryTypeTitles = {
+  'movie': 'Фильмы',
+  'series': 'Сериалы',
+  'anime': 'Аниме',
+  'course': 'Курсы',
+};
+
+/// Outcomes kept in the archive; the same statuses as the books' library.
+const mediaArchiveStatuses = {
+  'finished': 'Просмотрено',
+  'paused': 'Отложено',
+  'abandoned': 'Брошено',
+};
+
+/// A season of a cycle not watched yet: part of the cycle, not an outcome.
+const mediaUnwatchedStatus = 'unread';
+
+/// «Хочу посмотреть»: the list of the third tab, outside the archive.
+const mediaPlannedStatus = 'planned';
+
+String mediaStatusLabel(String status) => switch (status) {
+  mediaUnwatchedStatus => 'Не просмотрено',
+  mediaPlannedStatus => 'Хочу посмотреть',
+  _ => mediaArchiveStatuses[status] ?? status,
+};
+
+/// Who made it, as the card names the `author` field.
+String mediaCreatorLabel(String type) => switch (type) {
+  'movie' => 'Режиссёр',
+  'anime' => 'Студия',
+  'course' => 'Автор',
+  _ => 'Создатели',
+};
+
+/// Unit of `total`/`progress`: a film's minutes, a season's episodes, a
+/// course's lessons.
+String mediaUnit(String type) => switch (type) {
+  'movie' => 'minutes',
+  'course' => 'lessons',
+  _ => 'episodes',
+};
+
+String mediaUnitLabel(String type) => switch (mediaUnit(type)) {
+  'minutes' => 'мин',
+  'lessons' => 'уроков',
+  _ => 'серий',
+};
+
+/// «Сезон 2» of a series or an anime, «Часть 2» of a film cycle.
+String mediaPartLabel(String type, num index) {
+  final number = index == index.roundToDouble() ? index.toInt() : index;
+  return switch (type) {
+    'series' || 'anime' => 'Сезон $number',
+    'course' => 'Часть $number',
+    _ => 'Часть $number',
+  };
+}
+
+String mediaStatus(LibraryItem item) => libraryStatus(item);
+bool isMediaArchived(LibraryItem item) =>
+    !isLibraryDeleted(item) &&
+    mediaArchiveStatuses.containsKey(mediaStatus(item));
+bool isMediaPlanned(LibraryItem item) =>
+    !isLibraryDeleted(item) && mediaStatus(item) == mediaPlannedStatus;
+
+/// Seasons of a cycle not watched yet, shown only inside their cycle.
+bool isMediaUnwatchedPart(LibraryItem item) =>
+    !isLibraryDeleted(item) &&
+    mediaStatus(item) == mediaUnwatchedStatus &&
+    '${item.value('series') ?? ''}'.trim().isNotEmpty;
+
+int? mediaYear(LibraryItem item) {
+  final value = int.tryParse('${item.values['year'] ?? ''}');
+  return value != null && value > 1800 && value < 3000 ? value : null;
+}
+
+String mediaOriginalTitle(LibraryItem item) =>
+    '${item.values['originalTitle'] ?? ''}'.trim();
+
+/// The film, season or course as its list row names it.
+String mediaDisplayTitle(LibraryItem item) {
+  final series = '${item.value('series') ?? ''}'.trim();
+  final index = num.tryParse('${item.value('seriesIndex') ?? ''}');
+  if (series.isNotEmpty && index != null) {
+    final part = mediaPartLabel(item.mediaType, index);
+    final title = item.title.trim();
+    return title == series || title == part || title == 'Без названия'
+        ? '$series · $part'
+        : '$series · $part · $title';
+  }
+  return item.title;
+}
+
+/// The books' folder layout with a subfolder of its own: versions without
+/// the media library neither reject these cards nor clean up their files.
+const mediaFolderProfile = LibraryFolderProfile(
+  subfolder: 'Медиа',
+  ownsFolder: false,
+  baselineKey: 'media-storage-baseline-v1',
+  chainKey: 'media-storage-chain-v1',
+  cleanupKey: 'media-storage-cleanup-v1',
+  revisionTable: 'media_folder_revision_v1',
+  triggerName: 'media_folder',
+  stores: [
+    MediaLibrary.storageKey,
+    'obsidian-activity:${MediaLibrary.namespace}',
+    'obsidian-notes:${MediaLibrary.namespace}',
+  ],
+  settingPrefixes: ['media-series-length:'],
+  seriesLengthPrefix: 'media-series-length:',
+  trashRetentionKey: 'media-trash-retention-days',
+  nativeJournals: false,
+  mediaTypes: {'movie', 'series', 'anime', 'course'},
+  shelves: {
+    'movie': 'Фильмы',
+    'series': 'Сериалы',
+    'anime': 'Аниме',
+    'course': 'Курсы',
+  },
+  trash: 'Корзина',
+  plannedShelf: 'Хочу посмотреть',
+  seriesFallback: 'Цикл',
+  document: 'pepehub-media',
+  readme: _mediaReadme,
+);
+
+const _mediaReadme = '''# PepeHub Media Library
+
+Фильмы/, Сериалы/, Аниме/, Курсы/ — просмотренные, брошенные и отложенные
+произведения; сезоны сериала лежат в папке его цикла.
+Хочу посмотреть/ — список на будущее.
+Корзина/ — удалённые карточки, пока они хранятся в корзине.
+library.json и objects/ — служебный каталог и версии данных для обмена.
+covers/<SHA-256>.png — сохранённые обложки.
+
+Это часть папки PepeHub-library: синхронизируйте её целиком.
+Изменяйте данные в PepeHub. Видеофайлы хранятся отдельно.
+''';
+
+/// A new card of [type]; the editor and the folder import fill [values].
+LibraryItem mediaLibraryItem(
+  String type,
+  Map<String, dynamic> values, {
+  String? id,
+}) => personalLibraryItem(id ?? uuid.v4(), type, values);
+
+/// Values a new card starts with.
+Map<String, dynamic> mediaDraftValues(
+  String type, {
+  String status = 'finished',
+}) => {
+  'title': '',
+  'author': <String>[],
+  'genre': <String>[],
+  'status': status,
+  'unit': mediaUnit(type),
+  'notes': '',
+  'pepehub_added_at': DateTime.now().toUtc().toIso8601String(),
+};
+
+/// Watched films, series and courses: an archive of outcomes like the books'
+/// library, kept in its own catalog and its own part of the library folder.
+/// Nothing enters it without an explicit action; files only prefill a card.
+class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
+  static const namespace = 'media';
+  static const storageKey = 'media-catalog-v1';
+  @override
+  final Repository local;
+  final AssetStore? assets;
+  MediaLibrary(this.local, {this.assets});
+
+  late final folderStorage = LibraryFolderStorage(
+    this,
+    profile: mediaFolderProfile,
+    portable: (_) => true,
+  );
+
+  @override
+  LibraryRepository get repository =>
+      LibraryRepository(local, namespace, storageKey: storageKey);
+  @override
+  ActivityStore? get history =>
+      ActivityStore(local, namespace, catalog: repository);
+  @override
+  NoteStore? get notes => NoteStore(local, namespace, catalog: repository);
+  @override
+  CoverSync? get covers =>
+      assets == null ? null : CoverSync.local(assets!, namespace: namespace);
+
+  @override
+  String? coverHash(LibraryItem item) =>
+      CoverSync.referenceHash('${item.value('cover') ?? ''}');
+
+  @override
+  String? coverPath(LibraryItem item) {
+    final hash = coverHash(item);
+    if (hash == null || covers == null) return null;
+    final path = covers!.path(hash);
+    return File(path).existsSync() ? path : null;
+  }
+
+  List<LibraryEntry> _entries = const [];
+  Map<String, LibraryEntry> _byId = const {};
+  List<LibraryEntry> get entries => _entries;
+  LibraryEntry? byId(String id) => _byId[id];
+
+  /// Outcomes and unwatched seasons: the library tab.
+  List<LibraryEntry> get archive => [
+    for (final e in _entries)
+      if (isMediaArchived(e.item) || isMediaUnwatchedPart(e.item)) e,
+  ];
+  List<LibraryEntry> get planned => [
+    for (final e in _entries)
+      if (isMediaPlanned(e.item)) e,
+  ];
+  List<LibraryEntry> get trash => [
+    for (final e in _entries)
+      if (isLibraryDeleted(e.item)) e,
+  ];
+
+  String? error;
+  bool _disposed = false;
+  Future<void>? _reloading;
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  Future<void> loadCached() async {
+    if (_disposed) return;
+    final values = await repository.entries();
+    if (_disposed) return;
+    _entries = List.unmodifiable(
+      values.values.toList()..sort(
+        (a, b) =>
+            mediaDisplayTitle(a.item)
+                .toLowerCase()
+                .compareTo(mediaDisplayTitle(b.item).toLowerCase()),
+      ),
+    );
+    _byId = Map.unmodifiable(values);
+    _notify();
+  }
+
+  /// Reads the working copy, then exchanges it with the library folder when
+  /// the books' library has one connected.
+  Future<void> reload() =>
+      _reloading ??= _reload().whenComplete(() => _reloading = null);
+
+  Future<void> _reload() async {
+    await loadCached();
+    try {
+      await folderStorage.synchronize();
+      error = null;
+    } on LibraryFolderPending {
+      // The folder is still receiving files; the next check retries.
+    } catch (e) {
+      error = 'Не удалось обновить папку библиотеки: ${describeError(e)}';
+    }
+    await loadCached();
+  }
+
+  Future<LibraryItem> save(LibraryItem item) async {
+    final values = {
+      ...item.values,
+      'pepehub_added_at':
+          item.values['pepehub_added_at'] ??
+          DateTime.now().toUtc().toIso8601String(),
+    };
+    _check(item.mediaType, values);
+    final saved = personalLibraryItem(item.id, item.mediaType, values);
+    await repository.mutate((cards) async {
+      cards[item.id] = LibraryEntry(saved);
+    });
+    await loadCached();
+    return saved;
+  }
+
+  /// Several cards in one write, for the seasons of a folder.
+  Future<void> saveAll(List<LibraryItem> items) async {
+    await repository.mutate((cards) async {
+      for (final item in items) {
+        final values = {
+          ...item.values,
+          'pepehub_added_at':
+              item.values['pepehub_added_at'] ??
+              DateTime.now().toUtc().toIso8601String(),
+        };
+        _check(item.mediaType, values);
+        cards[item.id] = LibraryEntry(
+          personalLibraryItem(item.id, item.mediaType, values),
+        );
+      }
+    });
+    await loadCached();
+  }
+
+  static void _check(String type, Map<String, dynamic> values) {
+    if (!mediaLibraryTypes.containsKey(type)) {
+      throw ArgumentError('Неизвестный тип: $type');
+    }
+    final title = '${values['title'] ?? ''}'.trim();
+    final series = '${values['series'] ?? ''}'.trim();
+    if (title.isEmpty && series.isEmpty) {
+      throw ArgumentError('Введите название');
+    }
+    if (title.length > 300 || series.length > 300) {
+      throw ArgumentError('Название: до 300 знаков');
+    }
+  }
+
+  Future<void> _update(
+    Iterable<String> ids,
+    Map<String, dynamic> Function(LibraryItem) change,
+  ) async {
+    final selected = ids.toSet();
+    await repository.mutate((cards) async {
+      for (final id in selected) {
+        final card = cards[id];
+        if (card == null) continue;
+        cards[id] = LibraryEntry(
+          personalLibraryItem(id, card.item.mediaType, {
+            ...card.item.values,
+            ...change(card.item),
+          }),
+        );
+      }
+    });
+    await loadCached();
+  }
+
+  /// A finished work gets today as its end date unless it has one; watching
+  /// a finished work again is counted by [rewatch].
+  Future<void> setStatus(Iterable<String> ids, String status) =>
+      _update(ids, (item) {
+        final today = _today();
+        return {
+          'status': status,
+          if (status == 'finished' &&
+              '${item.value('endDate') ?? ''}'.trim().isEmpty)
+            'endDate': today,
+          if (status != mediaPlannedStatus &&
+              status != mediaUnwatchedStatus &&
+              '${item.value('startDate') ?? ''}'.trim().isEmpty)
+            'startDate': item.value('endDate') ?? today,
+        };
+      });
+
+  /// Watched once more: the counter grows and the latest date moves.
+  Future<void> rewatch(String id) => _update([id], (item) {
+    final previous = '${item.value('endDate') ?? ''}'.trim();
+    final dates = [
+      ...metadataStrings(item.values['pepehub_previous_end_dates']),
+      if (previous.isNotEmpty) previous,
+    ];
+    return {
+      'status': 'finished',
+      'rereadCount': libraryRereads(item) + 1,
+      'endDate': _today(),
+      'pepehub_previous_end_dates': dates,
+    };
+  });
+
+  Future<void> favorite(String id) => _update([id], (item) {
+    return {'pepehub_favorite': item.values['pepehub_favorite'] != true};
+  });
+
+  Future<void> delete(Iterable<String> ids) => _update(ids, (_) {
+    return {'pepehub_deleted_at': DateTime.now().toUtc().toIso8601String()};
+  });
+
+  Future<void> restore(Iterable<String> ids) =>
+      _update(ids, (_) => {'pepehub_deleted_at': null});
+
+  /// Removes cards for good, with covers no other card uses.
+  Future<void> purge(Iterable<String> ids) async {
+    final selected = ids.toSet();
+    final covers = <String>{};
+    await repository.mutate((cards) async {
+      for (final id in selected) {
+        final card = cards.remove(id);
+        if (card != null) {
+          final hash = coverHash(card.item);
+          if (hash != null) covers.add(hash);
+        }
+      }
+      final used = {for (final card in cards.values) ?coverHash(card.item)};
+      covers.removeAll(used);
+    });
+    for (final id in selected) {
+      await local.db.customStatement('DELETE FROM metadata WHERE key=?', [
+        '$_linkPrefix$id',
+      ]);
+    }
+    for (final hash in covers) {
+      await this.covers?.discardCached(hash);
+    }
+    await loadCached();
+  }
+
+  /// Cards of one cycle, seasons in order.
+  List<LibraryEntry> cycle(String key) {
+    final members = [
+      for (final e in _entries)
+        if (!isLibraryDeleted(e.item) && librarySeriesKey(e.item) == key) e,
+    ];
+    return groupLibrarySeries(members).firstOrNull?.entries ?? members;
+  }
+
+  // --- links to media files on this device ---------------------------------
+
+  static const _linkPrefix = 'media-library-link:';
+
+  /// Video item (and season) whose files this card was made from. Device
+  /// local: another device has other files and other IDs.
+  Future<MediaLibraryLink?> link(String cardId) async {
+    final raw = await local.meta('$_linkPrefix$cardId');
+    if (raw == null) return null;
+    try {
+      final data = jsonDecode(raw) as Map;
+      return MediaLibraryLink(
+        data['item'] as String,
+        season: data['season'] as String?,
+      );
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> setLink(String cardId, MediaLibraryLink link) => local.setMeta(
+    '$_linkPrefix$cardId',
+    jsonEncode({'item': link.itemId, 'season': ?link.season}),
+  );
+
+  /// Card IDs linked to each video item, for «В библиотеке» marks.
+  Future<Map<String, Set<String>>> linksByItem() async {
+    final rows = await local.metadataPrefixes([_linkPrefix]);
+    final result = <String, Set<String>>{};
+    for (final row in rows.entries) {
+      try {
+        final item = (jsonDecode(row.value) as Map)['item'] as String;
+        final id = row.key.substring(_linkPrefix.length);
+        if (_byId[id] case final card? when !isLibraryDeleted(card.item)) {
+          (result[item] ??= {}).add(id);
+        }
+      } catch (_) {
+        // A damaged link only loses the shortcut.
+      }
+    }
+    return result;
+  }
+
+  static String _today() {
+    final now = DateTime.now();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    folderStorage.dispose();
+    super.dispose();
+  }
+}
+
+class MediaLibraryLink {
+  final String itemId;
+
+  /// Module of the season inside the item («Сезон 2»), if the card is one.
+  final String? season;
+  const MediaLibraryLink(this.itemId, {this.season});
+}

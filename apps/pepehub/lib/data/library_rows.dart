@@ -13,10 +13,12 @@ abstract final class LibraryRows {
 
   /// Stores moved to rows. Catalogs and journals of the old connector keep
   /// their metadata values: the legacy migration still reads them there.
-  static const catalogStores = {'library-catalog-v1'};
+  static const catalogStores = {'library-catalog-v1', 'media-catalog-v1'};
   static const journalStores = {
     'obsidian-activity:personal',
     'obsidian-notes:personal',
+    'obsidian-activity:media',
+    'obsidian-notes:media',
   };
 
   static Future<void> createSchema(GeneratedDatabase db) async {
