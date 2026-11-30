@@ -46,8 +46,11 @@ class VideoActivitySampler {
     final elapsed = monotonicMs - previous.monotonicMs;
     final moved = positionMs - previous.positionMs;
     final expected = elapsed * previous.speed;
+    // The stretch up to a pause, the end of the file or a hidden window was
+    // played: only the state at its start decides. A late or bunched engine
+    // update shifts the position by up to a few frames, not by a seek; the
+    // finest seek is one second.
     if (!previous.active ||
-        !active ||
         previous.sessionId != sessionId ||
         previous.lessonId != lessonId ||
         previous.mediaVersion != mediaVersion ||
@@ -58,7 +61,7 @@ class VideoActivitySampler {
         elapsed <= 0 ||
         elapsed > 15000 ||
         moved <= 0 ||
-        (moved - expected).abs() > math.max(250, expected * .2)) {
+        (moved - expected).abs() > math.max(750, expected * .2)) {
       _current = null;
       return const [];
     }
@@ -183,6 +186,18 @@ class VideoStats {
   final Map<VideoActivityMode, int> modeTime = {};
   final Map<String, List<VideoRange>> coverage = {}, selectedCoverage = {};
   final Map<String, List<VideoCoverageRun>> coverageMaps = {};
+
+  /// Local hour of the day → active time in the selected period.
+  final Map<int, int> hours = {};
+
+  /// Playback speed → active time in the selected period.
+  final Map<double, int> speeds = {};
+
+  /// File → active time in the selected period.
+  final Map<String, int> lessonWall = {};
+
+  /// File → the end of its latest viewing over the whole history.
+  final Map<String, DateTime> lessonLast = {};
   int get uniqueMs => selectedCoverage.values.fold(
     0,
     (sum, ranges) => sum + videoRangeLength(ranges),
@@ -226,6 +241,33 @@ class _SessionCursor {
   int part = 0;
   DateTime end;
   _SessionCursor(this.end);
+}
+
+/// Splits real time of an interval at local hour boundaries.
+Iterable<({int hour, int wallMs})> _hourSlices(
+  VideoInterval interval,
+  int from,
+  int to,
+) sync* {
+  var cursor = from;
+  while (cursor < to) {
+    final local = interval.startedAt.toUtc().add(
+      Duration(milliseconds: cursor, minutes: interval.offsetMinutes),
+    );
+    final nextHour = DateTime.utc(
+      local.year,
+      local.month,
+      local.day,
+      local.hour + 1,
+    ).subtract(Duration(minutes: interval.offsetMinutes));
+    final end = math.min(
+      to,
+      nextHour.difference(interval.startedAt).inMilliseconds,
+    );
+    if (end <= cursor) break;
+    yield (hour: local.hour, wallMs: end - cursor);
+    cursor = end;
+  }
 }
 
 Iterable<({String day, int wallMs})> _daySlices(
@@ -298,6 +340,10 @@ VideoStats analyzeVideo(VideoAnalysisRequest request) {
         interval.endedAt.isAfter(result.lastViewedAt!)) {
       result.lastViewedAt = interval.endedAt;
     }
+    final last = result.lessonLast[interval.lessonId];
+    if (last == null || interval.endedAt.isAfter(last)) {
+      result.lessonLast[interval.lessonId] = interval.endedAt;
+    }
     final leftWall = request.start == null
         ? 0
         : request.start!
@@ -347,6 +393,14 @@ VideoStats analyzeVideo(VideoAnalysisRequest request) {
       }
       result.modeTime[interval.mode] =
           (result.modeTime[interval.mode] ?? 0) + wall;
+      result.lessonWall[interval.lessonId] =
+          (result.lessonWall[interval.lessonId] ?? 0) + wall;
+      result.speeds[interval.speed] =
+          (result.speeds[interval.speed] ?? 0) + wall;
+      for (final slice in _hourSlices(interval, leftWall, rightWall)) {
+        result.hours[slice.hour] =
+            (result.hours[slice.hour] ?? 0) + slice.wallMs;
+      }
       result.selectedCoverage[key] = mergeVideoRange(
         result.selectedCoverage[key] ?? const [],
         left,
@@ -407,6 +461,36 @@ List<VideoCoverageRun> videoCoverageRuns(
   return result;
 }
 
+/// Share of a file that must have been played, besides reaching the end, for
+/// it to count as watched: a seek to the end alone does not finish it.
+const videoEndCoveragePercent = 75;
+
+/// Whether a file counts as watched in full: marked by hand, played to the
+/// coverage threshold, or played to the end (the last tenth of the timeline,
+/// where closing titles and their skip end it) with most of it seen.
+/// Skipped titles and a few seeks inside a watched film do not leave it at
+/// «89 %».
+bool videoLessonDone(
+  VideoLesson lesson,
+  VideoStats stats,
+  int threshold, {
+  VideoLearningState? state,
+  VideoProgress? progress,
+}) {
+  if (state?.manualCompletedAt != null) return true;
+  final duration = lesson.durationMs;
+  if (duration == null || duration <= 0) return false;
+  final watched = stats.lessonCoverage(lesson);
+  if (watched * 100 >= duration * threshold) return true;
+  final position = progress?.mediaVersion == lesson.mediaVersion
+      ? progress!.positionMs
+      : null;
+  // Closing titles: playback that stopped in the last tenth reached the end.
+  return position != null &&
+      position * 100 >= duration * math.min(threshold, 90) &&
+      watched * 100 >= duration * videoEndCoveragePercent;
+}
+
 class VideoCourseCoverage {
   final int totalMs, watchedMs, unknownLessons, totalLessons, completedLessons;
   const VideoCourseCoverage(
@@ -421,28 +505,33 @@ class VideoCourseCoverage {
   int get remainingMs => totalMs - watchedMs;
 }
 
+/// Files watched through count with their whole length, the rest with the
+/// part actually played. A mark by hand finishes a file but adds no time.
 VideoCourseCoverage videoCourseCoverage(
   List<VideoLesson> lessons,
   VideoStats stats,
   int threshold,
-  Map<String, VideoLearningState> states,
-) {
+  Map<String, VideoLearningState> states, {
+  Map<String, VideoProgress> progress = const {},
+}) {
   var total = 0, covered = 0, unknown = 0, completed = 0;
   for (final lesson in lessons) {
     final duration = lesson.durationMs, watched = stats.lessonCoverage(lesson);
+    final played = videoLessonDone(
+      lesson,
+      stats,
+      threshold,
+      progress: progress[lesson.id],
+    );
     if (duration == null || duration <= 0) {
       unknown++;
     } else {
       total += duration;
-      covered += watched;
+      covered += played ? duration : watched;
     }
-    final manual =
+    if (played ||
         states['${lesson.id}:${lesson.mediaVersion}']?.manualCompletedAt !=
-        null;
-    if (manual ||
-        (duration != null &&
-            duration > 0 &&
-            watched * 100 >= duration * threshold)) {
+            null) {
       completed++;
     }
   }

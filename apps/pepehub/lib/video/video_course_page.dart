@@ -24,9 +24,9 @@ import 'video_session.dart';
 import 'video_statistics_page.dart';
 import 'video_thumbnails.dart';
 
-/// Orders of the files inside a course, saved between launches.
+/// Orders of the files inside a folder or course, saved between launches.
 const courseSortLabels = {
-  'course': 'Порядок курса',
+  'course': 'Исходный порядок',
   'title': 'По названию А–Я',
   'title-desc': 'По названию Я–А',
   'duration': 'Сначала длинные',
@@ -178,17 +178,27 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
     if (mounted) await _load();
   }
 
-  String? _completionLabel(VideoLesson lesson) {
-    final state = learning['${lesson.id}:${lesson.mediaVersion}'];
-    if (state?.manualCompletedAt != null) return 'Просмотрено';
-    if (stats != null &&
-        lesson.durationMs != null &&
-        lesson.durationMs! > 0 &&
-        stats!.lessonCoverage(lesson) * 100 >=
-            lesson.durationMs! * preferences.completionPercent) {
-      return 'Покрытие ≥ ${preferences.completionPercent}%';
+  bool get _course => currentItem.isCourse;
+
+  /// «Просмотрено» for a file watched through (see [videoLessonDone]),
+  /// otherwise the share actually played, when there is one.
+  String? _watchedLabel(VideoLesson lesson) {
+    final result = stats;
+    if (result == null) return null;
+    if (videoLessonDone(
+      lesson,
+      result,
+      preferences.completionPercent,
+      state: learning['${lesson.id}:${lesson.mediaVersion}'],
+      progress: progress[lesson.id],
+    )) {
+      return 'Просмотрено';
     }
-    return null;
+    final duration = lesson.durationMs;
+    if (duration == null || duration <= 0) return null;
+    final percent = result.lessonCoverage(lesson) * 100 / duration;
+    if (percent < .5) return null;
+    return 'Просмотрено ${percent.clamp(0, 99).toStringAsFixed(0)}%';
   }
 
   bool _manuallyWatched(VideoLesson lesson) =>
@@ -243,10 +253,17 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
     final saved = progress[lesson.id];
     final duration = lesson.durationMs;
     return saved != null &&
-        saved.mediaVersion == lesson.mediaVersion &&
-        duration != null &&
-        duration > 20000 &&
-        saved.positionMs >= duration - 10000;
+            saved.mediaVersion == lesson.mediaVersion &&
+            duration != null &&
+            duration > 20000 &&
+            saved.positionMs >= duration - 10000 ||
+        stats != null &&
+            videoLessonDone(
+              lesson,
+              stats!,
+              preferences.completionPercent,
+              progress: saved,
+            );
   }
 
   /// Lessons in the chosen order.
@@ -341,7 +358,7 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
     if (action == 'rename') {
       final title = await askMediaTitle(
         context,
-        title: 'Переименовать курс',
+        title: _course ? 'Переименовать курс' : 'Переименовать',
         initial: currentItem.title,
       );
       if (title == null || !mounted) return;
@@ -482,7 +499,10 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
       if (single && !selecting)
         const PopupMenuItem(value: 'select', child: Text('Выбрать')),
       const PopupMenuDivider(),
-      const PopupMenuItem(value: 'remove', child: Text('Убрать из курса…')),
+      PopupMenuItem(
+        value: 'remove',
+        child: Text(_course ? 'Убрать из курса…' : 'Убрать из папки…'),
+      ),
       const PopupMenuItem(
         value: 'delete',
         child: Text('Удалить с устройства…'),
@@ -502,17 +522,19 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
     final number = _numbers[lesson.id] ?? 0;
     final saved = progress[lesson.id];
     final duration = lesson.durationMs;
+    final watched = _watchedLabel(lesson);
     final details = [
       if (view == 'list' && duration != null) pepeTime(duration),
-      if (stats != null && duration != null && duration > 0)
-        'Просмотрено: ${(stats!.lessonCoverage(lesson) * 100 / duration).toStringAsFixed(view == 'list' ? 1 : 0)}%',
-      ?_completionLabel(lesson),
+      ?watched,
       if (view == 'list' &&
           learning['${lesson.id}:${lesson.mediaVersion}']?.understoodAt != null)
         'Разобрался',
-      if (view == 'list' && saved?.mediaVersion == lesson.mediaVersion)
-        'Позиция: ${pepeTime(saved!.positionMs)}',
-      if (view == 'list') lesson.isRemote ? 'По ссылке' : 'Локальный файл',
+      if (view == 'list' &&
+          watched != 'Просмотрено' &&
+          saved?.mediaVersion == lesson.mediaVersion &&
+          saved!.positionMs > 0)
+        'остановились на ${pepeTime(saved.positionMs)}',
+      if (view == 'list' && lesson.isRemote) 'По ссылке',
       if (!lesson.available) 'Файл недоступен',
     ];
     final playable = currentItem.connected && lesson.available;
@@ -587,30 +609,17 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
     }
     return AppBar(
       title: Text(currentItem.title),
+      // Pages and settings of the folder; sorting and the view sit above
+      // the list they change.
       actions: [
-        PopupMenuButton<String>(
-          key: const ValueKey('course-sort'),
-          tooltip: 'Сортировка: ${courseSortLabels[sortBy]}',
-          icon: const Icon(Icons.sort),
-          onSelected: _setSort,
-          itemBuilder: (_) => [
-            for (final entry in courseSortLabels.entries)
-              CheckedPopupMenuItem(
-                value: entry.key,
-                checked: entry.key == sortBy,
-                child: Text(entry.value),
-              ),
-          ],
-        ),
-        VideoViewButton(view: view, onSelected: _setView),
         IconButton(
-          tooltip: 'Статистика курса',
+          tooltip: _course ? 'Статистика курса' : 'Статистика',
           onPressed: _statistics,
           icon: const Icon(Icons.bar_chart),
         ),
         PopupMenuButton<String>(
           key: const ValueKey('course-menu'),
-          tooltip: 'Курс',
+          tooltip: _course ? 'Курс' : 'Папка',
           enabled: !loading && !opening,
           onSelected: (action) async {
             if (action == 'edit') {
@@ -625,16 +634,31 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
                 ),
               );
               if (mounted) await _load();
+            } else if (action == 'course' || action == 'uncourse') {
+              await _guard(
+                () => widget.repository.setCourse(
+                  currentItem.id,
+                  action == 'course',
+                ),
+              );
             } else {
               await _folderAction(action);
             }
           },
           itemBuilder: (_) => [
-            const PopupMenuItem(
+            PopupMenuItem(
               value: 'rename',
-              child: Text('Переименовать курс…'),
+              child: Text(_course ? 'Переименовать курс…' : 'Переименовать…'),
             ),
-            const PopupMenuItem(value: 'edit', child: Text('Структура курса…')),
+            PopupMenuItem(
+              value: 'edit',
+              child: Text(_course ? 'Структура курса…' : 'Порядок и разделы…'),
+            ),
+            PopupMenuItem(
+              value: _course ? 'uncourse' : 'course',
+              child: Text(_course ? 'Убрать из курсов' : 'Сделать курсом'),
+            ),
+            const PopupMenuDivider(),
             const PopupMenuItem(value: 'cover', child: Text('Обложка…')),
             const PopupMenuItem(
               value: 'skip',
@@ -663,10 +687,40 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
     );
   }
 
+  String _sortLabel(String key) =>
+      key == 'course' && _course ? 'Порядок курса' : courseSortLabels[key]!;
+
+  /// The main action: continue where the user stopped, or start.
+  Widget? _continueButton() {
+    if (lessons.isEmpty) return null;
+    final started = lessons.any(
+      (lesson) => progress[lesson.id]?.mediaVersion == lesson.mediaVersion,
+    );
+    final index = _recentIndex;
+    return FilledButton.icon(
+      key: const ValueKey('course-continue'),
+      onPressed:
+          opening ||
+              selecting ||
+              !currentItem.connected ||
+              !lessons[index].available
+          ? null
+          : () => _play(lessons, index),
+      icon: const Icon(Icons.play_arrow),
+      label: Text(
+        started
+            ? (_course ? 'Продолжить курс' : 'Продолжить')
+            : (_course ? 'Начать курс' : 'Смотреть'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final sorted = _sorted;
     final rows = _rows(sorted);
+    final palette = ShelfPalette.of(context);
+    final play = _continueButton();
     return PopScope(
       canPop: !selecting,
       onPopInvokedWithResult: (didPop, _) {
@@ -687,42 +741,69 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
                     const Padding(
                       padding: EdgeInsets.symmetric(vertical: 12),
                       child: Text(
-                        'Папка отключена. Переподключите её через меню, чтобы продолжить курс.',
+                        'Папка отключена. Переподключите её через меню, чтобы смотреть дальше.',
                       ),
                     ),
                   if (error != null) Text(error!),
-                  if (stats != null) ...[
+                  if (stats != null)
                     VideoCourseProgressPanel(
+                      course: _course,
+                      action: play,
                       coverage: videoCourseCoverage(
                         lessons,
                         stats!,
                         preferences.completionPercent,
                         learning,
+                        progress: progress,
                       ),
-                    ),
-                    const SizedBox(height: 16),
-                  ],
-                  if (lessons.isNotEmpty)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: FilledButton.icon(
-                        onPressed:
-                            opening ||
-                                selecting ||
-                                !currentItem.connected ||
-                                !lessons[_recentIndex].available
-                            ? null
-                            : () => _play(lessons, _recentIndex),
-                        icon: const Icon(Icons.play_arrow),
-                        label: const Text('Продолжить курс'),
-                      ),
-                    ),
+                    )
+                  else if (play != null)
+                    Align(alignment: Alignment.centerLeft, child: play),
                   if (!loading && lessons.isEmpty)
-                    const Padding(
-                      padding: EdgeInsets.symmetric(vertical: 24),
-                      child: Text('В курсе нет файлов на устройстве.'),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 24),
+                      child: Text(
+                        _course
+                            ? 'В курсе нет файлов на устройстве.'
+                            : 'В папке нет файлов на устройстве.',
+                      ),
                     ),
-                  const SizedBox(height: 4),
+                  if (lessons.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            [
+                              _course
+                                  ? videoLessonCount(lessons.length)
+                                  : '${lessons.length} видео',
+                              _sortLabel(sortBy).toLowerCase(),
+                            ].join(' · '),
+                            style: TextStyle(
+                              color: palette.muted,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        PopupMenuButton<String>(
+                          key: const ValueKey('course-sort'),
+                          tooltip: 'Сортировка: ${_sortLabel(sortBy)}',
+                          icon: const Icon(Icons.sort),
+                          onSelected: _setSort,
+                          itemBuilder: (_) => [
+                            for (final key in courseSortLabels.keys)
+                              CheckedPopupMenuItem(
+                                value: key,
+                                checked: key == sortBy,
+                                child: Text(_sortLabel(key)),
+                              ),
+                          ],
+                        ),
+                        VideoViewButton(view: view, onSelected: _setView),
+                      ],
+                    ),
+                  ],
                 ],
               ),
             ),

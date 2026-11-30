@@ -27,7 +27,15 @@ class VideoImportSelection {
   final String title;
   final String? root;
   final List<VideoSourceDraft> sources;
-  const VideoImportSelection(this.title, this.sources, {this.root});
+
+  /// The user asked to list the new folder under «Курсы».
+  final bool course;
+  const VideoImportSelection(
+    this.title,
+    this.sources, {
+    this.root,
+    this.course = false,
+  });
 }
 
 typedef VideoFilePicker = Future<VideoImportSelection?> Function({bool folder});
@@ -196,7 +204,7 @@ Future<void> verifyVideoSources(Iterable<VideoSourceDraft> sources) async {
       ],
     });
     if (result != true) {
-      throw StateError('Файлы изменились после проверки. Обновите папку курса');
+      throw StateError('Файлы изменились после проверки. Обновите папку');
     }
     return;
   }
@@ -206,7 +214,7 @@ Future<void> verifyVideoSources(Iterable<VideoSourceDraft> sources) async {
     if (!current.sameSample(expected) ||
         current.modifiedMs != expected.modifiedMs) {
       throw StateError(
-        'Файл изменился: ${source.relativeName ?? source.title}. Обновите папку курса',
+        'Файл изменился: ${source.relativeName ?? source.title}. Обновите папку',
       );
     }
   }

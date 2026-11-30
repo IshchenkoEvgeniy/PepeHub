@@ -379,7 +379,7 @@ class _VideoPlaylistPageState extends State<VideoPlaylistPage> {
               padding: EdgeInsets.all(24),
               child: Text(
                 'Плейлист пуст. Добавляйте видео через меню «⋮» у видео или '
-                'курса либо кнопкой рядом с уроком.',
+                'папки либо кнопкой рядом с файлом.',
                 textAlign: TextAlign.center,
               ),
             ),

@@ -837,7 +837,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
               child: Text(
                 controller?.current?.isAudio == true
                     ? 'До конца трека'
-                    : 'До конца урока',
+                    : widget.item.isCourse
+                    ? 'До конца урока'
+                    : 'До конца видео',
               ),
             ),
             FilledButton(
@@ -948,62 +950,81 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     setState(() => _dialogOpen = true);
     _controlsTimer?.cancel();
     final player = controller!;
-    final tools = <(String, String, IconData)>[
-      ('loop', 'Повтор A–B', Icons.repeat),
-      ('timer', 'Таймер сна', Icons.timer_outlined),
-      ('note', 'Закладка / заметка', Icons.bookmark_add_outlined),
-      ('anki', 'Карточка Anki', Icons.style_outlined),
-      ('vocabulary', 'Словарь Anki', Icons.collections_bookmark_outlined),
-      if (player.current?.isAudio != true)
-        (
-          'audio',
-          player.audioOnly ? 'Вернуться к видео' : 'Аудиорежим',
-          Icons.headphones_outlined,
-        ),
+    final video = player.current?.isAudio != true;
+    final frames = player.engine.canCaptureFrame && !player.audioOnly;
+    // One flat grid of twenty buttons hid what each did; sections follow
+    // the task: moving in time, sound and picture, notes, the window.
+    final sections = <(String, List<(String, String, IconData)>)>[
       (
-        'mute',
-        player.state.volume == 0 ? 'Включить звук' : 'Без звука',
-        Icons.volume_off_outlined,
+        'Воспроизведение',
+        [
+          ('seek', 'Перейти ко времени', Icons.av_timer),
+          ('undo', 'До перемотки', Icons.undo),
+          ('loop', 'Повтор A–B', Icons.repeat),
+          ('chapters', 'Главы', Icons.menu_book_outlined),
+          if (video) ('skip', 'Пропуск заставки', Icons.fast_forward_outlined),
+          if (video && player.lessons.length > 1)
+            (
+              'autonext',
+              _autoNext ? 'Автопереход: вкл' : 'Автопереход: выкл',
+              Icons.skip_next_outlined,
+            ),
+          ('timer', 'Таймер сна', Icons.timer_outlined),
+        ],
       ),
-      ('volume', 'Громкость', Icons.volume_up_outlined),
-      if (player.current?.isAudio != true)
-        ('fit', 'Размер и поворот', Icons.aspect_ratio),
-      if (player.current?.isAudio != true)
-        ('zoom', 'Сбросить масштаб', Icons.zoom_out_map),
-      if (player.engine.canCaptureFrame && !player.audioOnly)
-        (
-          'previews',
-          _showPreviews ? 'Превью: включены' : 'Превью: выключены',
-          Icons.preview_outlined,
-        ),
-      if (player.engine.canCaptureFrame && !player.audioOnly)
-        ('frame', 'Снимок кадра', Icons.photo_camera_outlined),
-      if (player.engine.canCaptureFrame && !player.audioOnly)
-        ('cover', 'Сделать обложкой', Icons.wallpaper_outlined),
-      if (player.current?.isAudio != true)
-        ('skip', 'Пропуск заставки', Icons.fast_forward_outlined),
-      if (!_ownsSession)
-        ('mini', 'Мини-плеер', Icons.picture_in_picture_outlined),
-      if (_fullscreenHost.supportsPip && !player.audioOnly)
-        ('pip', 'Картинка в картинке', Icons.picture_in_picture_alt),
-      if (_fullscreenHost.supportsMiniWindow)
-        (
-          'window',
-          _session.miniWindow ? 'Обычное окно' : 'Мини-окно Windows',
-          Icons.open_in_new,
-        ),
-      if (player.current?.isAudio != true && player.lessons.length > 1)
-        (
-          'autonext',
-          _autoNext ? 'Автопереход: вкл' : 'Автопереход: выкл',
-          Icons.skip_next_outlined,
-        ),
-      ('seek', 'Перейти ко времени', Icons.av_timer),
-      ('undo', 'До перемотки', Icons.undo),
-      ('chapters', 'Главы', Icons.menu_book_outlined),
-      ('lock', 'Блокировка', Icons.lock_outline),
-      ('stats', 'Статистика', Icons.bar_chart),
-      ('help', 'Горячие клавиши', Icons.keyboard_outlined),
+      (
+        'Звук и изображение',
+        [
+          ('volume', 'Громкость', Icons.volume_up_outlined),
+          (
+            'mute',
+            player.state.volume == 0 ? 'Включить звук' : 'Без звука',
+            Icons.volume_off_outlined,
+          ),
+          if (video)
+            (
+              'audio',
+              player.audioOnly ? 'Вернуться к видео' : 'Аудиорежим',
+              Icons.headphones_outlined,
+            ),
+          if (video) ('fit', 'Размер и поворот', Icons.aspect_ratio),
+          if (video) ('zoom', 'Сбросить масштаб', Icons.zoom_out_map),
+          if (frames)
+            (
+              'previews',
+              _showPreviews ? 'Превью: включены' : 'Превью: выключены',
+              Icons.preview_outlined,
+            ),
+        ],
+      ),
+      (
+        'Заметки и карточки',
+        [
+          ('note', 'Закладка / заметка', Icons.bookmark_add_outlined),
+          ('anki', 'Карточка Anki', Icons.style_outlined),
+          ('vocabulary', 'Словарь Anki', Icons.collections_bookmark_outlined),
+          if (frames) ('frame', 'Снимок кадра', Icons.photo_camera_outlined),
+          if (frames) ('cover', 'Сделать обложкой', Icons.wallpaper_outlined),
+        ],
+      ),
+      (
+        'Окно и прочее',
+        [
+          if (!_ownsSession)
+            ('mini', 'Мини-плеер', Icons.picture_in_picture_outlined),
+          if (_fullscreenHost.supportsPip && !player.audioOnly)
+            ('pip', 'Картинка в картинке', Icons.picture_in_picture_alt),
+          if (_fullscreenHost.supportsMiniWindow)
+            (
+              'window',
+              _session.miniWindow ? 'Обычное окно' : 'Мини-окно Windows',
+              Icons.open_in_new,
+            ),
+          ('lock', 'Блокировка', Icons.lock_outline),
+          ('stats', 'Статистика', Icons.bar_chart),
+          ('help', 'Горячие клавиши', Icons.keyboard_outlined),
+        ],
+      ),
     ];
     String? selected;
     try {
@@ -1020,48 +1041,66 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
             child: SingleChildScrollView(
               padding: const EdgeInsets.fromLTRB(12, 0, 12, 20),
               child: LayoutBuilder(
-                builder: (context, bounds) => GridView.count(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  crossAxisCount: (bounds.maxWidth / 112).floor().clamp(2, 6),
-                  mainAxisSpacing: 8,
-                  crossAxisSpacing: 8,
-                  childAspectRatio: .98,
+                builder: (context, bounds) => Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    for (final (id, name, icon) in tools)
-                      Tooltip(
-                        message: name,
-                        child: InkWell(
-                          key: ValueKey('video-tool-$id'),
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: () => Navigator.pop(sheetContext, id),
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              CircleAvatar(
-                                radius: 23,
-                                backgroundColor:
-                                    id == 'audio' && player.audioOnly
-                                    ? Theme.of(context)
-                                          .colorScheme
-                                          .primaryContainer
-                                    : Theme.of(context)
-                                          .colorScheme
-                                          .surfaceContainerHighest,
-                                child: Icon(icon),
-                              ),
-                              const SizedBox(height: 6),
-                              Text(
-                                name,
-                                textAlign: TextAlign.center,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontSize: 12),
-                              ),
-                            ],
+                    for (final (title, tools) in sections)
+                      if (tools.isNotEmpty) ...[
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(4, 8, 4, 6),
+                          child: Text(
+                            title,
+                            style: Theme.of(context).textTheme.titleSmall,
                           ),
                         ),
-                      ),
+                        GridView.count(
+                          shrinkWrap: true,
+                          physics: const NeverScrollableScrollPhysics(),
+                          crossAxisCount: (bounds.maxWidth / 112).floor().clamp(
+                            3,
+                            6,
+                          ),
+                          mainAxisSpacing: 4,
+                          crossAxisSpacing: 8,
+                          childAspectRatio: 1.05,
+                          children: [
+                            for (final (id, name, icon) in tools)
+                              Tooltip(
+                                message: name,
+                                child: InkWell(
+                                  key: ValueKey('video-tool-$id'),
+                                  borderRadius: BorderRadius.circular(14),
+                                  onTap: () => Navigator.pop(sheetContext, id),
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      CircleAvatar(
+                                        radius: 23,
+                                        backgroundColor:
+                                            id == 'audio' && player.audioOnly
+                                            ? Theme.of(context)
+                                                  .colorScheme
+                                                  .primaryContainer
+                                            : Theme.of(context)
+                                                  .colorScheme
+                                                  .surfaceContainerHighest,
+                                        child: Icon(icon),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        name,
+                                        textAlign: TextAlign.center,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 12),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
                   ],
                 ),
               ),
@@ -1131,8 +1170,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
           SnackBar(
             content: Text(
               enabled
-                  ? 'После урока следующий начнётся через 5 секунд'
-                  : 'Автопереход к следующему уроку выключен',
+                  ? 'После окончания следующее видео начнётся через 5 секунд'
+                  : 'Автопереход к следующему видео выключен',
             ),
           ),
         );
@@ -1248,13 +1287,15 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
                 child: Text(
                   controller?.current?.isAudio == true
                       ? 'Плейлист и заметки'
-                      : 'Материалы урока',
+                      : widget.item.isCourse
+                      ? 'Материалы урока'
+                      : 'Список и материалы',
                 ),
               ),
               IconButton(
                 tooltip: controller?.current?.isAudio == true
                     ? 'Закрыть панель музыки'
-                    : 'Закрыть панель урока',
+                    : 'Закрыть панель',
                 onPressed: _closeStudy,
                 icon: const Icon(Icons.close),
               ),
@@ -1271,7 +1312,9 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
                     Tab(
                       text: controller?.current?.isAudio == true
                           ? 'Треки'
-                          : 'Уроки',
+                          : widget.item.isCourse
+                          ? 'Уроки'
+                          : 'Список',
                     ),
                     Tab(text: 'Расшифровка'),
                     Tab(text: 'Заметки'),
@@ -1509,6 +1552,7 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
                         player.error != null,
                     locked: _locked,
                     miniWindow: _session.miniWindow,
+                    course: widget.item.isCourse,
                     scrub: _scrub,
                     seekPreview: _scrub != null && _previews.image != null
                         ? ClipRRect(
@@ -1548,7 +1592,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
                   right: 12,
                   bottom: 112,
                   child: SafeArea(
-                    child: _UpNextCard(player: player, perform: _perform),
+                    child: _UpNextCard(
+                      player: player,
+                      perform: _perform,
+                      course: widget.item.isCourse,
+                    ),
                   ),
                 ),
               if (noteLayout != null)
@@ -1849,7 +1897,12 @@ class _PlaybackAction extends Action<_PlaybackIntent> {
 class _UpNextCard extends StatefulWidget {
   final VideoPlaybackController player;
   final Future<void> Function(Future<void> Function()) perform;
-  const _UpNextCard({required this.player, required this.perform});
+  final bool course;
+  const _UpNextCard({
+    required this.player,
+    required this.perform,
+    this.course = false,
+  });
   @override
   State<_UpNextCard> createState() => _UpNextCardState();
 }
@@ -1893,7 +1946,7 @@ class _UpNextCardState extends State<_UpNextCard> {
             mainAxisSize: MainAxisSize.min,
             children: [
               Text(
-                'Следующий урок через ${(remaining / 1000).ceil()} с',
+                '${widget.course ? 'Следующий урок' : 'Следующее видео'} через ${(remaining / 1000).ceil()} с',
                 style: const TextStyle(color: Colors.white70, fontSize: 12),
               ),
               const SizedBox(height: 4),

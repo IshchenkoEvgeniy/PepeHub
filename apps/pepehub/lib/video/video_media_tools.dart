@@ -229,7 +229,7 @@ class _VideoTrashPageState extends State<VideoTrashPage> {
                           if (entry.parentTitle != null)
                             'из «${entry.parentTitle}»'
                           else if (entry.course)
-                            'Курс · файлов: ${entry.lessonIds.length}',
+                            'Папка · файлов: ${entry.lessonIds.length}',
                           'убрано ${_ago(entry.removedAt, now)}',
                           'останется ${left.clamp(1, 30)} дн.',
                         ].join(' · '),

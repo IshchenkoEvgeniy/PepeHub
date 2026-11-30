@@ -396,7 +396,7 @@ Future<void> tool(WidgetTester tester, String id) async {
 }
 
 Future<void> notesPanel(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('Уроки, расшифровка и заметки'));
+  await tester.tap(find.byTooltip('Список, расшифровка и заметки'));
   await tester.pumpAndSettle();
   await tester.ensureVisible(find.widgetWithText(Tab, 'Заметки'));
   await tester.pumpAndSettle();

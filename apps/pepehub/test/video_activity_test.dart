@@ -83,6 +83,37 @@ void main() {
     expect(sample(66000).single.wallMs, 2000);
   });
 
+  test('the stretch up to a pause or the end is played; resuming is not', () {
+    final sampler = VideoActivitySampler();
+    var clock = 0;
+    List<VideoInterval> sample(int position, {bool active = true}) {
+      final result = sampler.sample(
+        sessionId: 's',
+        lessonId: 'lesson',
+        mediaVersion: 'v1',
+        positionMs: position,
+        monotonicMs: clock,
+        at: DateTime.utc(2026, 11, 30, 10).add(Duration(milliseconds: clock)),
+        speed: 1,
+        active: active,
+      );
+      clock += 1000;
+      return result;
+    }
+
+    expect(sample(0), isEmpty);
+    expect(sample(1000).single.endMs, 1000);
+    // Paused (or reached the end) a second later: that second was played.
+    expect(sample(2000, active: false).single.endMs, 2000);
+    clock += 60000;
+    expect(sample(2000), isEmpty);
+    // A late engine update half a second off is not a seek.
+    clock += 500;
+    expect(sample(3000).single.startMs, 2000);
+    // A one-second seek is.
+    expect(sample(5000), isEmpty);
+  });
+
   test(
     'midnight divides real time and media without creating extra volume',
     () {

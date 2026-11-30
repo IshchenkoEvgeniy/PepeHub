@@ -7,6 +7,9 @@ import 'video_tools.dart';
 class VideoCompactControls extends StatelessWidget {
   final VideoPlaybackController player;
   final bool enabled, fullscreen, visible, locked, miniWindow;
+
+  /// A learning course: neighbours are «уроки», otherwise «видео».
+  final bool course;
   final double? scrub;
   final Widget? seekPreview;
   final VoidCallback onBack,
@@ -28,6 +31,7 @@ class VideoCompactControls extends StatelessWidget {
     required this.visible,
     required this.locked,
     required this.miniWindow,
+    this.course = false,
     required this.scrub,
     this.seekPreview,
     required this.onBack,
@@ -42,6 +46,37 @@ class VideoCompactControls extends StatelessWidget {
     required this.onScrubStart,
     required this.perform,
   });
+
+  /// Current speed as a small outlined pill; opens the list of speeds.
+  Widget _speed(bool enabled) => PopupMenuButton<double>(
+    tooltip: 'Скорость воспроизведения',
+    enabled: enabled,
+    onSelected: (speed) => perform(() => player.setSpeed(speed)),
+    itemBuilder: (_) => [
+      for (final speed in [.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0])
+        CheckedPopupMenuItem(
+          value: speed,
+          checked: player.state.speed == speed,
+          child: Text('$speed×'),
+        ),
+    ],
+    child: Container(
+      constraints: const BoxConstraints(minWidth: 48),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        border: Border.all(color: Colors.white38),
+        borderRadius: BorderRadius.circular(20),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          '${player.state.speed}×',
+          style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+        ),
+      ),
+    ),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (locked) {
@@ -68,6 +103,8 @@ class VideoCompactControls extends StatelessWidget {
         final narrow = bounds.maxWidth < 420;
         final hit = narrow ? 40.0 : 44.0;
         final lessons = player.lessons.length > 1;
+        final audio = player.current?.isAudio == true;
+        final neighbours = (audio || lessons) && !miniWindow;
         Widget button(
           String tooltip,
           IconData icon,
@@ -153,7 +190,9 @@ class VideoCompactControls extends StatelessWidget {
                           button(
                             player.current?.isAudio == true
                                 ? 'Плейлист и заметки'
-                                : 'Уроки, расшифровка и заметки',
+                                : course
+                                ? 'Уроки, расшифровка и заметки'
+                                : 'Список, расшифровка и заметки',
                             Icons.playlist_play,
                             enabled ? onStudy : null,
                           ),
@@ -264,21 +303,35 @@ class VideoCompactControls extends StatelessWidget {
                             ),
                           ],
                         ),
+                        // Transport stays together in the middle, the play
+                        // button at the very centre; speed (and the lock on
+                        // wide screens) on the left, the screen on the right.
                         Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                           children: [
-                            if (wide)
-                              button(
-                                'Заблокировать управление',
-                                Icons.lock_outline,
-                                onLock,
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerLeft,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (wide)
+                                      button(
+                                        'Заблокировать управление',
+                                        Icons.lock_outline,
+                                        onLock,
+                                      ),
+                                    Flexible(child: _speed(enabled)),
+                                  ],
+                                ),
                               ),
-                            if ((player.current?.isAudio == true || lessons) &&
-                                !miniWindow)
+                            ),
+                            if (neighbours)
                               button(
-                                player.current?.isAudio == true
+                                audio
                                     ? 'Предыдущий трек'
-                                    : 'Предыдущий урок',
+                                    : course
+                                    ? 'Предыдущий урок'
+                                    : 'Предыдущее видео',
                                 Icons.skip_previous,
                                 enabled && player.canGoPrevious
                                     ? () => perform(player.previous)
@@ -291,28 +344,34 @@ class VideoCompactControls extends StatelessWidget {
                                   ? () => perform(() => player.skip(-10000))
                                   : null,
                             ),
-                            IconButton.filled(
-                              key: const ValueKey('video-play-pause'),
-                              tooltip: player.state.playing
-                                  ? 'Пауза'
-                                  : player.current?.isAudio == true
-                                  ? 'Слушать'
-                                  : 'Смотреть',
-                              onPressed: enabled
-                                  ? () => perform(player.toggle)
-                                  : null,
-                              icon: Icon(
-                                player.state.playing
-                                    ? Icons.pause
-                                    : Icons.play_arrow,
-                                size: 30,
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: wide ? 12 : 4,
                               ),
-                              style: IconButton.styleFrom(
-                                minimumSize: Size.square(narrow ? 50 : 54),
-                                padding: EdgeInsets.all(narrow ? 8 : 10),
-                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                                backgroundColor: Colors.white,
-                                foregroundColor: Colors.black,
+                              child: IconButton.filled(
+                                key: const ValueKey('video-play-pause'),
+                                tooltip: player.state.playing
+                                    ? 'Пауза'
+                                    : audio
+                                    ? 'Слушать'
+                                    : 'Смотреть',
+                                onPressed: enabled
+                                    ? () => perform(player.toggle)
+                                    : null,
+                                icon: Icon(
+                                  player.state.playing
+                                      ? Icons.pause
+                                      : Icons.play_arrow,
+                                  size: 30,
+                                ),
+                                style: IconButton.styleFrom(
+                                  minimumSize: Size.square(narrow ? 50 : 54),
+                                  padding: EdgeInsets.all(narrow ? 8 : 10),
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                  backgroundColor: Colors.white,
+                                  foregroundColor: Colors.black,
+                                ),
                               ),
                             ),
                             button(
@@ -322,64 +381,31 @@ class VideoCompactControls extends StatelessWidget {
                                   ? () => perform(() => player.skip(10000))
                                   : null,
                             ),
-                            if ((player.current?.isAudio == true || lessons) &&
-                                !miniWindow)
+                            if (neighbours)
                               button(
-                                player.current?.isAudio == true
+                                audio
                                     ? 'Следующий трек'
-                                    : 'Следующий урок',
+                                    : course
+                                    ? 'Следующий урок'
+                                    : 'Следующее видео',
                                 Icons.skip_next,
                                 enabled && player.canGoNext
                                     ? () => perform(player.next)
                                     : null,
                               ),
-                            Flexible(
-                              child: PopupMenuButton<double>(
-                                tooltip: 'Скорость воспроизведения',
-                                enabled: enabled,
-                                onSelected: (speed) =>
-                                    perform(() => player.setSpeed(speed)),
-                                itemBuilder: (_) => [
-                                  for (final speed in [
-                                    .5,
-                                    .75,
-                                    1.0,
-                                    1.25,
-                                    1.5,
-                                    1.75,
-                                    2.0,
-                                    2.5,
-                                    3.0,
-                                  ])
-                                    CheckedPopupMenuItem(
-                                      value: speed,
-                                      checked: player.state.speed == speed,
-                                      child: Text('$speed×'),
-                                    ),
-                                ],
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 8,
-                                    vertical: 12,
-                                  ),
-                                  child: FittedBox(
-                                    fit: BoxFit.scaleDown,
-                                    child: Text(
-                                      '${player.state.speed}×',
-                                      style: const TextStyle(fontSize: 13),
-                                    ),
-                                  ),
+                            Expanded(
+                              child: Align(
+                                alignment: Alignment.centerRight,
+                                child: button(
+                                  fullscreen
+                                      ? 'Выйти из полного экрана'
+                                      : 'Полный экран',
+                                  fullscreen
+                                      ? Icons.fullscreen_exit
+                                      : Icons.fullscreen,
+                                  onFullscreen,
                                 ),
                               ),
-                            ),
-                            button(
-                              fullscreen
-                                  ? 'Выйти из полного экрана'
-                                  : 'Полный экран',
-                              fullscreen
-                                  ? Icons.fullscreen_exit
-                                  : Icons.fullscreen,
-                              onFullscreen,
                             ),
                           ],
                         ),

@@ -246,7 +246,7 @@ void main() {
     expect(find.text('Выбрано: 2'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('selection-menu')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Объединить в курс…'));
+    await tester.tap(find.text('Объединить…'));
     await tester.pumpAndSettle();
     await tester.enterText(
       find.byKey(const ValueKey('media-title-field')),

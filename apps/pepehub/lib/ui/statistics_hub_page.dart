@@ -22,6 +22,8 @@ import 'statistics_exchange_page.dart';
 import '../statistics/portable_history.dart';
 import '../library/models.dart';
 import '../diagnostics/user_message.dart';
+import '../video/video_repository.dart';
+import '../video/video_statistics_page.dart';
 
 /// Reading and listening for one calendar year, with links to the detailed
 /// statistics pages.
@@ -404,6 +406,20 @@ class _StatisticsHubPageState extends State<StatisticsHubPage> {
                       repository: widget.repository,
                       controller: widget.audio,
                       library: widget.library,
+                    ),
+                  ),
+                ),
+              ),
+            if (scope == 'all')
+              () => _link(
+                palette,
+                Icons.ondemand_video_outlined,
+                'Статистика видео',
+                () => Navigator.push<void>(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => VideoStatisticsPage(
+                      repository: VideoRepository(widget.repository),
                     ),
                   ),
                 ),

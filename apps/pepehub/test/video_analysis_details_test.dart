@@ -158,6 +158,98 @@ void main() {
     expect(unknown.totalMs, 100000);
   });
 
+  test('period time splits by local hour, speed and file', () {
+    // 21:50–22:10 local (UTC+3) at 1.5×, then 10 s of another file at 1×.
+    final at = DateTime.utc(2026, 11, 30, 18, 50);
+    final stats = analyzeVideo(
+      VideoAnalysisRequest([
+        span('a', 0, 1800000, at: at, wallMs: 1200000, offset: 180),
+        span(
+          'b',
+          0,
+          10000,
+          at: at.add(const Duration(hours: 1)),
+          lessonId: 'other',
+          offset: 180,
+        ),
+        // Before the period: counts for the last viewing only.
+        span(
+          'old',
+          0,
+          5000,
+          at: DateTime.utc(2026, 11, 1),
+          lessonId: 'other',
+          offset: 180,
+        ),
+      ], start: DateTime.utc(2026, 11, 30)),
+    );
+    expect(stats.hours, {21: 600000, 22: 610000});
+    expect(stats.speeds, {1.5: 1200000, 1.0: 10000});
+    expect(stats.lessonWall, {'lesson': 1200000, 'other': 10000});
+    expect(
+      stats.lessonLast['other'],
+      at.add(const Duration(hours: 1, seconds: 10)),
+    );
+  });
+
+  test('a film watched to the end with skipped titles counts as watched', () {
+    final film = lesson('film', 100000);
+    // Intro (0–5 s) skipped, a 10 s seek forward, stopped in the credits.
+    final at = DateTime.utc(2026, 11, 30, 20);
+    final stats = analyzeVideo(
+      VideoAnalysisRequest([
+        span('a', 5000, 40000, at: at, lessonId: film.id),
+        span(
+          'b',
+          50000,
+          94000,
+          at: at.add(const Duration(minutes: 1)),
+          lessonId: film.id,
+        ),
+      ]),
+    );
+    expect(stats.lessonCoverage(film), 79000);
+    VideoProgress at94(int position, {String version = 'v1'}) => VideoProgress(
+      lessonId: film.id,
+      mediaVersion: version,
+      positionMs: position,
+      speed: 1,
+      updatedAt: at,
+    );
+    expect(videoLessonDone(film, stats, 95, progress: at94(94000)), isTrue);
+    final course = videoCourseCoverage(
+      [film],
+      stats,
+      95,
+      {},
+      progress: {film.id: at94(94000)},
+    );
+    expect(course.fraction, 1);
+    expect(course.completedLessons, 1);
+    // Stopped in the middle: the played share, not the whole film.
+    expect(videoLessonDone(film, stats, 95, progress: at94(60000)), isFalse);
+    // An old file version does not finish the new one.
+    expect(
+      videoLessonDone(film, stats, 95, progress: at94(94000, version: 'v0')),
+      isFalse,
+    );
+    // A seek to the end without watching most of it is not enough.
+    final skimmed = analyzeVideo(
+      VideoAnalysisRequest([span('c', 0, 20000, at: at, lessonId: film.id)]),
+    );
+    expect(videoLessonDone(film, skimmed, 95, progress: at94(99000)), isFalse);
+    expect(
+      videoCourseCoverage(
+        [film],
+        skimmed,
+        95,
+        {},
+        progress: {film.id: at94(99000)},
+      ).fraction,
+      .2,
+    );
+  });
+
   test(
     'first coverage milestone ignores repeats, audio and other media versions',
     () {

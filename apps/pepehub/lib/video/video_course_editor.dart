@@ -46,7 +46,9 @@ class _VideoCourseEditorState extends State<VideoCourseEditor> {
     final edited = await showDialog<VideoLessonEdit>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Редактировать урок'),
+        title: Text(
+          widget.item.isCourse ? 'Редактировать урок' : 'Редактировать видео',
+        ),
         content: SingleChildScrollView(
           child: Form(
             key: form,
@@ -58,8 +60,10 @@ class _VideoCourseEditorState extends State<VideoCourseEditor> {
                   initialValue: name,
                   onChanged: (text) => name = text,
                   maxLength: 300,
-                  decoration: const InputDecoration(
-                    labelText: 'Название урока',
+                  decoration: InputDecoration(
+                    labelText: widget.item.isCourse
+                        ? 'Название урока'
+                        : 'Название',
                   ),
                   validator: (value) =>
                       (value ?? '').trim().isEmpty ? 'Введите название' : null,
@@ -69,8 +73,10 @@ class _VideoCourseEditorState extends State<VideoCourseEditor> {
                   initialValue: module,
                   onChanged: (text) => module = text,
                   maxLength: 300,
-                  decoration: const InputDecoration(
-                    labelText: 'Модуль (необязательно)',
+                  decoration: InputDecoration(
+                    labelText: widget.item.isCourse
+                        ? 'Модуль (необязательно)'
+                        : 'Раздел (необязательно)',
                   ),
                 ),
               ],
@@ -131,7 +137,9 @@ class _VideoCourseEditorState extends State<VideoCourseEditor> {
     child: Scaffold(
       bottomNavigationBar: const AudioPlayerFooter(),
       appBar: AppBar(
-        title: const Text('Структура курса'),
+        title: Text(
+          widget.item.isCourse ? 'Структура курса' : 'Порядок и разделы',
+        ),
         actions: [
           TextButton(
             onPressed: saving ? null : save,
@@ -148,13 +156,17 @@ class _VideoCourseEditorState extends State<VideoCourseEditor> {
               controller: title,
               enabled: !saving,
               maxLength: 300,
-              decoration: const InputDecoration(labelText: 'Название курса'),
+              decoration: InputDecoration(
+                labelText: widget.item.isCourse ? 'Название курса' : 'Название',
+              ),
             ),
           ),
-          const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 16),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Text(
-              'Перетаскивайте уроки за ручку. Нажмите на урок, чтобы изменить название или модуль. Позиции и история сохранятся.',
+              widget.item.isCourse
+                  ? 'Перетаскивайте уроки за ручку. Нажмите на урок, чтобы изменить название или модуль. Позиции и история сохранятся.'
+                  : 'Перетаскивайте видео за ручку. Нажмите на видео, чтобы изменить название или раздел. Позиции и история сохранятся.',
             ),
           ),
           if (error != null)

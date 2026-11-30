@@ -39,7 +39,7 @@ class _VideoFolderRefreshDialogState extends State<VideoFolderRefreshDialog> {
     return PopScope(
       canPop: !saving,
       child: AlertDialog(
-        title: const Text('Обновить папку курса'),
+        title: const Text('Обновить папку'),
         content: SizedBox(
           width: 680,
           height: MediaQuery.sizeOf(context).height * .6,

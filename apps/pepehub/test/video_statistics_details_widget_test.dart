@@ -10,6 +10,7 @@ import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
 import 'package:pepehub/main.dart';
 import 'package:pepehub/ui/app_theme.dart';
+import 'package:pepehub/ui/pepe_widgets.dart';
 import 'package:pepehub/video/models.dart';
 import 'package:pepehub/video/video_repository.dart';
 import 'package:pepehub/video/video_statistics_page.dart';
@@ -43,7 +44,17 @@ Future<void> ready(WidgetTester tester, bool Function() predicate) async {
   await tester.pumpAndSettle();
 }
 
-Finder get rootScroll => find.byType(Scrollable).first;
+/// The page list (pull to refresh); not the rail or grids inside panels.
+Finder get rootScroll => find
+    .descendant(
+      of: find.byType(PepeSubpage),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Scrollable &&
+            widget.physics is AlwaysScrollableScrollPhysics,
+      ),
+    )
+    .first;
 
 Future<void> store(
   VideoRepository videos,
@@ -98,6 +109,7 @@ void main() {
       final repo = Repository(db), videos = VideoRepository(Repository(db));
       final item = await videos.addSources(
         title: 'English course',
+        course: true,
         sources: [
           const VideoSourceDraft('intro.mp4', 'Introduction'),
           const VideoSourceDraft('lecture.mp4', 'Lecture'),
@@ -117,11 +129,11 @@ void main() {
         () => find.text('Прогресс курса').evaluate().isNotEmpty,
       );
       expect(find.text('20.0% · 20 с из 1 мин'), findsOneWidget);
-      expect(find.text('Завершено уроков: 1 из 2'), findsOneWidget);
+      expect(find.textContaining('Завершено уроков: 1 из 2'), findsOneWidget);
       await tester.tap(find.byTooltip('Статистика курса'));
       await ready(
         tester,
-        () => find.text('Время воспроизведения').evaluate().isNotEmpty,
+        () => find.text('Досмотрено видео').evaluate().isNotEmpty,
       );
       final manual = find.byKey(ValueKey('video-manual-${lessons.last.id}'));
       await tester.scrollUntilVisible(manual, 350, scrollable: rootScroll);
@@ -138,11 +150,14 @@ void main() {
             manual.evaluate().isNotEmpty &&
             tester.widget<CheckboxListTile>(manual).value == true,
       );
-      // The app runs in Russian, so the back button tooltip is «Назад».
-      await tester.tap(find.byTooltip('Назад'));
+      // System back: the page header with its back button has scrolled away.
+      await tester.binding.handlePopRoute();
       await ready(
         tester,
-        () => find.text('Завершено уроков: 2 из 2').evaluate().isNotEmpty,
+        () => find
+            .textContaining('Завершено уроков: 2 из 2')
+            .evaluate()
+            .isNotEmpty,
       );
       expect(find.text('20.0% · 20 с из 1 мин'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -177,7 +192,7 @@ void main() {
     );
     await ready(
       tester,
-      () => find.text('Время воспроизведения').evaluate().isNotEmpty,
+      () => find.text('Досмотрено видео').evaluate().isNotEmpty,
     );
     await tester.tap(find.byTooltip('Цели и порог просмотра'));
     await tester.pumpAndSettle();
@@ -190,21 +205,23 @@ void main() {
     await tester.enterText(find.byType(TextFormField).at(2), '90');
     await tester.tap(find.text('Сохранить'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Цели всей медиатеки'),
-      350,
-      scrollable: rootScroll,
-    );
-    await ready(
-      tester,
-      () => find.text('Сегодня: 40 с из 20 мин').evaluate().isNotEmpty,
-    );
+    // On a phone the goals follow the headline, near the top.
+    await ready(tester, () => find.text('40 с / 20 мин').evaluate().isNotEmpty);
     expect((await videos.preferences()).completionPercent, 90);
     await tester.scrollUntilVisible(
-      find.text('Ещё история'),
+      find.text('Подробная история'),
       400,
       scrollable: rootScroll,
     );
+    await tester.tap(find.text('Подробная история'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Ещё история'),
+      200,
+      scrollable: rootScroll,
+    );
+    await tester.ensureVisible(find.text('Ещё история'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Ещё история'));
     await ready(
       tester,
@@ -283,7 +300,7 @@ void main() {
         );
         await ready(
           tester,
-          () => find.text('Время воспроизведения').evaluate().isNotEmpty,
+          () => find.text('Досмотрено видео').evaluate().isNotEmpty,
         );
         await capture(tester, key, 'statistics-${layout.key}');
         await tester.scrollUntilVisible(

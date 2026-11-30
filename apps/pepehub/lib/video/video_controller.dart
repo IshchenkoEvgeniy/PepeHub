@@ -627,7 +627,7 @@ class VideoPlaybackController extends ChangeNotifier {
       throw StateError(
         lessons[nextIndex].isAudio
             ? 'Трек недоступен. Обновите или переподключите папку музыки'
-            : 'Урок недоступен. Обновите или переподключите папку курса',
+            : 'Файл недоступен. Обновите или переподключите папку',
       );
     }
     _stopLoop(clear: true);

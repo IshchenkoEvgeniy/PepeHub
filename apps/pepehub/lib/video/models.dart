@@ -1,6 +1,8 @@
 import 'media_formats.dart';
 import '../music/music_metadata.dart';
 
+/// `course` is the historical name of an item with several files: a folder,
+/// a series, a merged selection. A learning course is [VideoItem.isCourse].
 enum VideoItemKind { video, course }
 
 enum VideoActivityMode { visual, audio, study }
@@ -60,6 +62,10 @@ class VideoItem {
   final bool favorite;
   final bool connected;
 
+  /// Marked by the user (or by automatic search) as a learning course: it is
+  /// listed under «Курсы» and speaks of lessons and course progress.
+  final bool isCourse;
+
   /// Display path of the folder that holds the files, when it is known.
   final String? folder;
 
@@ -78,6 +84,7 @@ class VideoItem {
     this.root,
     this.favorite = false,
     this.connected = true,
+    this.isCourse = false,
     this.folder,
     this.discoveryKey,
     this.newLessons = const [],
@@ -91,6 +98,7 @@ class VideoItem {
     root: data['root'] as String?,
     favorite: data['favorite'] == true,
     connected: data['connected'] != false,
+    isCourse: data['course'] == true,
     folder: data['folder'] as String?,
     discoveryKey: data['discoveryKey'] as String?,
     newLessons: [
@@ -107,6 +115,7 @@ class VideoItem {
     'root': root,
     'favorite': favorite,
     'connected': connected,
+    if (isCourse) 'course': true,
     if (folder != null) 'folder': folder,
     if (discoveryKey != null) 'discoveryKey': discoveryKey,
     if (newLessons.isNotEmpty) 'newLessons': newLessons,

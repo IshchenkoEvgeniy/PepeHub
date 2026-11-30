@@ -396,6 +396,18 @@ Future<void> _closeSession(BuildContext context, Set<String> itemIds) async {
   }
 }
 
+/// «1 урок», «3 урока», «5 уроков» — files of a learning course.
+String videoLessonCount(int count) {
+  final ten = count % 100, one = count % 10;
+  return '$count ${ten >= 11 && ten <= 14
+      ? 'уроков'
+      : one == 1
+      ? 'урок'
+      : one >= 2 && one <= 4
+      ? 'урока'
+      : 'уроков'}';
+}
+
 /// «1 видео», «3 видео», «2 курса»… for confirmations and messages.
 String mediaCount(int count, {required bool music, bool courses = false}) {
   if (count == 1) {
@@ -541,7 +553,7 @@ class _SkipDialogState extends State<_SkipDialog> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const Text(
-              'Действует для всех видео курса. Начало пропускается, если '
+              'Действует для всех видео папки. Начало пропускается, если '
               'видео открыто с начала; на титрах в конце видео отмечается '
               'просмотренным и начинается следующее.',
             ),

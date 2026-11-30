@@ -220,7 +220,52 @@ class VideoRepository {
   }
 
   /// Media items in the order they were added (an update keeps the rowid).
+  bool _courseMarksReady = false;
+  static final _seasonModule = RegExp(r'^сезон\s*\d+$', caseSensitive: false);
+
+  /// Before learning courses had their own mark every folder was shown as a
+  /// course. Once, folders whose files the user split into sections become
+  /// courses; seasons of a series are not sections.
+  Future<void> _markLegacyCourses() async {
+    if (_courseMarksReady) return;
+    const key = 'video-course-marks-v1';
+    if (await repository.meta(key) == null) {
+      await repository.db.transaction(() async {
+        final rows = await repository.db
+            .customSelect(
+              "SELECT DISTINCT json_extract(payload,'\$.itemId') AS item, "
+              "json_extract(payload,'\$.module') AS module FROM records "
+              'WHERE ${SchemaSql.videoLessonRows} '
+              "AND COALESCE(json_extract(payload,'\$.module'),'')<>''",
+            )
+            .get();
+        final ids = <String>{
+          for (final row in rows)
+            if (row.readNullable<String>('item') case final String id)
+              if (!_seasonModule.hasMatch(
+                (row.readNullable<String>('module') ?? '').trim(),
+              ))
+                id,
+        };
+        for (final id in ids) {
+          final row = await repository.record(id);
+          if (row == null ||
+              row.deleted ||
+              row.type != 'video_item' ||
+              row.payload!['kind'] != VideoItemKind.course.name ||
+              row.payload!.containsKey('course')) {
+            continue;
+          }
+          await _put('video_item', id, {...row.payload!, 'course': true});
+        }
+        await repository.setMeta(key, '1');
+      });
+    }
+    _courseMarksReady = true;
+  }
+
   Future<List<VideoItem>> items() async {
+    await _markLegacyCourses();
     final rows = await repository.db
         .customSelect(
           "SELECT id,payload FROM records WHERE type='video_item' "
@@ -268,6 +313,9 @@ class VideoRepository {
     String? folder,
     String? discoveryKey,
     bool single = false,
+
+    /// A new item becomes a learning course ([VideoItem.isCourse]).
+    bool course = false,
 
     /// Automatic search: the files show «Новое» until the item is opened.
     bool markNew = false,
@@ -328,6 +376,7 @@ class VideoRepository {
             root: root,
             folder: folder,
             discoveryKey: discoveryKey,
+            isCourse: course && !single && (root != null || sources.length > 1),
           );
       if (existing == null) await _put('video_item', item.id, item.toJson());
       final own = existing == null
@@ -1044,6 +1093,7 @@ class VideoRepository {
         title: clean,
         kind: VideoItemKind.course,
         folder: folders.length == 1 ? folders.single : null,
+        isCourse: sources.any((item) => item.isCourse),
       );
       await _put('video_item', course.id, course.toJson());
       var ordinal = 0;
@@ -1077,6 +1127,16 @@ class VideoRepository {
     if (row == null || row.deleted || row.type != 'video_lesson') return null;
     return row.payload;
   }
+
+  /// Lists an item under «Курсы» or returns it to ordinary folders.
+  Future<void> setCourse(String itemId, bool course) =>
+      repository.db.transaction(() async {
+        final row = await repository.record(itemId);
+        if (row == null || row.deleted || row.type != 'video_item') {
+          throw StateError('Медиа удалено');
+        }
+        await _put('video_item', itemId, {...row.payload!, 'course': course});
+      });
 
   Future<void> setFavorite(VideoItem item, bool favorite) =>
       repository.db.transaction(() async {
@@ -1171,7 +1231,7 @@ class VideoRepository {
     final currentItem = VideoItem.fromJson(item.id, row.payload!);
     final current = await lessons(itemId: item.id);
     if (structureToken(currentItem, current) != token) {
-      throw StateError('Структура курса изменилась. Откройте редактор заново');
+      throw StateError('Порядок файлов изменился. Откройте редактор заново');
     }
     final ids = ordered.map((lesson) => lesson.id).toSet();
     if (ordered.length != current.length ||
@@ -1180,7 +1240,7 @@ class VideoRepository {
       throw ArgumentError('Редактор должен сохранить все существующие уроки');
     }
     if (title.trim().isEmpty || title.trim().runes.length > 300) {
-      throw ArgumentError('Название курса: 1–300 знаков');
+      throw ArgumentError('Название: 1–300 знаков');
     }
     for (var i = 0; i < ordered.length; i++) {
       final edit = ordered[i];
@@ -1250,7 +1310,7 @@ class VideoRepository {
         row.type != 'video_item' ||
         await folderToken(item.id) != token) {
       throw StateError(
-        'Курс изменился во время сканирования. Повторите обновление',
+        'Папка изменилась во время сканирования. Повторите обновление',
       );
     }
     final own = await lessons(itemId: item.id);

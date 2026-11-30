@@ -47,7 +47,7 @@ Future<void> expose(WidgetTester tester, Finder finder) async {
 }
 
 Future<void> transcript(WidgetTester tester) async {
-  await tester.tap(find.byTooltip('Уроки, расшифровка и заметки'));
+  await tester.tap(find.byTooltip('Список, расшифровка и заметки'));
   await ready(
     tester,
     () => find.widgetWithText(Tab, 'Расшифровка').evaluate().isNotEmpty,

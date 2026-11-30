@@ -10,48 +10,78 @@ typedef VideoLearningAction = Future<void> Function({
   bool? understood,
 });
 
+/// Progress of a folder or a course with its main action («Продолжить»)
+/// in the header, where the eye lands first.
 class VideoCourseProgressPanel extends StatelessWidget {
   final VideoCourseCoverage coverage;
-  const VideoCourseProgressPanel({super.key, required this.coverage});
+
+  /// A learning course speaks of lessons; an ordinary folder of videos.
+  final bool course;
+  final Widget? action;
+  const VideoCourseProgressPanel({
+    super.key,
+    required this.coverage,
+    this.course = true,
+    this.action,
+  });
   @override
-  Widget build(BuildContext context) => ShelfPanel(
-    padding: const EdgeInsets.all(16),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text('Прогресс курса', style: Theme.of(context).textTheme.titleMedium),
-        const SizedBox(height: 10),
-        if (coverage.fraction != null) ...[
-          LinearProgressIndicator(value: coverage.fraction!.clamp(0, 1)),
+  Widget build(BuildContext context) {
+    final muted = ShelfPalette.of(context).muted;
+    final fraction = coverage.fraction;
+    final files = course ? 'уроков' : 'видео';
+    return ShelfPanel(
+      padding: const EdgeInsets.all(16),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      course ? 'Прогресс курса' : 'Просмотрено',
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      fraction != null
+                          ? '${(fraction * 100).clamp(0, 100).toStringAsFixed(fraction >= .999 || fraction == 0 ? 0 : 1)}% · ${pepeTime(coverage.watchedMs)} из ${pepeTime(coverage.totalMs)}'
+                          : coverage.totalMs > 0
+                          ? '${pepeTime(coverage.watchedMs)} из ${pepeTime(coverage.totalMs)} известной длительности'
+                          : 'Длительность пока неизвестна',
+                    ),
+                  ],
+                ),
+              ),
+              if (action != null) ...[const SizedBox(width: 12), action!],
+            ],
+          ),
+          const SizedBox(height: 10),
+          LinearProgressIndicator(
+            value: (fraction ?? 0).clamp(0, 1).toDouble(),
+          ),
           const SizedBox(height: 8),
           Text(
-            '${(coverage.fraction! * 100).toStringAsFixed(1)}% · ${pepeTime(coverage.watchedMs)} из ${pepeTime(coverage.totalMs)}',
+            [
+              'Завершено $files: ${coverage.completedLessons} из ${coverage.totalLessons}',
+              if (coverage.remainingMs > 0)
+                'осталось ${pepeTime(coverage.remainingMs)}',
+              if (fraction == null && coverage.unknownLessons > 0)
+                'без длительности: ${coverage.unknownLessons}',
+            ].join(' · '),
+            style: TextStyle(color: muted),
           ),
-        ] else ...[
+          const SizedBox(height: 4),
           Text(
-            'Общий процент пока неизвестен: нет длительности ${coverage.unknownLessons} уроков.',
+            'Досмотренные до конца засчитываются целиком; отметка вручную время не добавляет.',
+            style: TextStyle(color: muted, fontSize: 12),
           ),
-          if (coverage.totalMs > 0)
-            Text(
-              'Из известного объёма просмотрено ${pepeTime(coverage.watchedMs)} из ${pepeTime(coverage.totalMs)}.',
-            ),
         ],
-        const SizedBox(height: 8),
-        Text(
-          'Завершено уроков: ${coverage.completedLessons} из ${coverage.totalLessons}',
-        ),
-        if (coverage.remainingMs > 0)
-          Text(
-            'Осталось ${pepeTime(coverage.remainingMs)} известного материала.',
-          ),
-        const SizedBox(height: 6),
-        Text(
-          'Доля курса учитывает длительность уроков. Ручные отметки не увеличивают просмотренный объём.',
-          style: TextStyle(color: ShelfPalette.of(context).muted, fontSize: 12),
-        ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }
 
 class VideoLessonProgressPanel extends StatelessWidget {
@@ -59,6 +89,9 @@ class VideoLessonProgressPanel extends StatelessWidget {
   final VideoStats stats;
   final int threshold;
   final VideoLearningState? learning;
+
+  /// Saved position: playback that reached the end finishes the file.
+  final VideoProgress? progress;
   final VideoLearningAction? onLearningChanged;
   final bool saving;
   const VideoLessonProgressPanel({
@@ -67,6 +100,7 @@ class VideoLessonProgressPanel extends StatelessWidget {
     required this.stats,
     required this.threshold,
     this.learning,
+    this.progress,
     this.onLearningChanged,
     this.saving = false,
   });
@@ -77,6 +111,9 @@ class VideoLessonProgressPanel extends StatelessWidget {
         duration != null &&
         duration > 0 &&
         watched * 100 >= duration * threshold;
+    final reachedEnd =
+        !automatic &&
+        videoLessonDone(lesson, stats, threshold, progress: progress);
     final state =
         learning ??
         VideoLearningState(
@@ -107,6 +144,7 @@ class VideoLessonProgressPanel extends StatelessWidget {
               '${pepeTime(watched)} просмотрено · длительность ещё неизвестна',
             ),
           if (automatic ||
+              reachedEnd ||
               state.manualCompletedAt != null ||
               state.understoodAt != null) ...[
             const SizedBox(height: 8),
@@ -118,6 +156,11 @@ class VideoLessonProgressPanel extends StatelessWidget {
                   Chip(
                     label: Text('Покрытие ≥ $threshold%'),
                     avatar: const Icon(Icons.check_circle_outline, size: 18),
+                  ),
+                if (reachedEnd)
+                  const Chip(
+                    label: Text('Досмотрено до конца'),
+                    avatar: Icon(Icons.check_circle_outline, size: 18),
                   ),
                 if (state.manualCompletedAt != null)
                   const Chip(label: Text('Завершён вручную')),

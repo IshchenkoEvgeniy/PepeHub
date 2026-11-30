@@ -199,6 +199,7 @@ abstract final class VideoAutoDiscovery {
           folder: group.folder.isEmpty ? null : group.folder,
           discoveryKey: group.key,
           single: group.single,
+          course: group.kind == VideoGroupKind.course,
           markNew: true,
         );
         groups++;

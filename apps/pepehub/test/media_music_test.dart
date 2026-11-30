@@ -375,7 +375,7 @@ void main() {
             'https://example.org/stream?id=42',
           );
           await tester.tap(find.byType(SwitchListTile));
-          await tester.tap(find.text('Добавить'));
+          await tester.tap(find.widgetWithText(FilledButton, 'Добавить').last);
           await settle(tester);
           expect(
             (await videos.lessons())

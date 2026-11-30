@@ -258,6 +258,7 @@ class _VideoDiscoveryPageState extends State<VideoDiscoveryPage> {
           folder: group.folder.isEmpty ? null : group.folder,
           discoveryKey: group.key,
           single: group.single && files.length == 1,
+          course: group.kind == VideoGroupKind.course,
         );
         done.add(group.key);
         changed = true;

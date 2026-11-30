@@ -102,7 +102,7 @@ Future<VideoFolderPreview> previewVideoFolder(
   VideoImportSelection selection,
 ) async {
   if (selection.root == null || item.root == null) {
-    throw ArgumentError('Выберите папку курса');
+    throw ArgumentError('Выберите папку');
   }
   final token = await repository.folderToken(item.id);
   final lessons = await repository.lessons(itemId: item.id);
@@ -224,7 +224,7 @@ Future<VideoFolderPreview> previewVideoFolder(
   // Never claim that partial samples prove complete content equality. Only an
   // explicit checkbox can preserve a media version through a source rename.
   if (await repository.folderToken(item.id) != token) {
-    throw StateError('Курс изменился. Повторите сканирование');
+    throw StateError('Папка изменилась. Повторите сканирование');
   }
   return VideoFolderPreview(
     repository,

@@ -131,7 +131,7 @@ void main() {
       await tester.tap(find.text('Включить'));
       await tester.pumpAndSettle();
       expect(find.text('От 1 до 1440 минут'), findsOneWidget);
-      await tester.tap(find.text('До конца урока'));
+      await tester.tap(find.text('До конца видео'));
       await ready(tester, () => session.controller!.sleepAtLessonEnd);
       expect(engine.state.playing, isTrue);
       await tool(tester, 'mini');

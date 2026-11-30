@@ -75,8 +75,12 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
   bool loading = true, busy = false, favorites = false;
   String query = '', mediaFilter = 'video';
 
-  /// `list`, `folders` or `playlists`.
+  /// `list`, `folders`, `playlists` or `courses`.
   String groupBy = 'list';
+
+  /// Music has no courses: their tab shows the plain list there.
+  String get _grouping =>
+      groupBy == 'courses' && mediaFilter == 'music' ? 'list' : groupBy;
 
   /// A key of [videoSortLabels].
   String sortBy = 'recent';
@@ -167,7 +171,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         final savedGroup = await widget.repository.repository.meta(
           'media-grouping',
         );
-        if (const ['folders', 'playlists'].contains(savedGroup)) {
+        if (const ['folders', 'playlists', 'courses'].contains(savedGroup)) {
           groupBy = savedGroup!;
         }
         final savedSort = await widget.repository.repository.meta('media-sort');
@@ -285,6 +289,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
       title: confirmed.title,
       sources: confirmed.sources,
       root: confirmed.root,
+      course: confirmed.course,
     );
     mediaFilter = confirmed.sources.every((source) => source.isAudio)
         ? 'music'
@@ -626,7 +631,14 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
     List<VideoItem> visible,
     List<VideoPlaylist> sectionPlaylists,
   ) {
-    if (groupBy == 'folders') {
+    final grouping = _grouping;
+    if (grouping == 'courses') {
+      return [
+        for (final item in visible)
+          if (item.isCourse) item,
+      ];
+    }
+    if (grouping == 'folders') {
       final sections = <String, List<VideoItem>>{};
       for (final item in visible) {
         (sections[_folderOf(item)] ??= []).add(item);
@@ -667,7 +679,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         ],
       ];
     }
-    if (groupBy == 'playlists') {
+    if (grouping == 'playlists') {
       final listed = <String>{
         for (final playlist in playlists)
           if (playlist.section == mediaFilter) ...playlist.entries,
@@ -722,11 +734,15 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
   String _what(List<VideoItem> chosen) {
     final music = mediaFilter == 'music';
     if (chosen.length == 1) return '«${chosen.single.title}»';
-    final courses = chosen.where((i) => i.kind == VideoItemKind.course).length;
-    if (courses == chosen.length) {
+    // Music folders are playlists; video folders are named «курсы» only
+    // when the user marked them so.
+    final groups = chosen
+        .where((i) => music ? i.kind == VideoItemKind.course : i.isCourse)
+        .length;
+    if (groups == chosen.length) {
       return mediaCount(chosen.length, music: music, courses: true);
     }
-    return courses == 0
+    return chosen.every((i) => i.kind == VideoItemKind.video)
         ? mediaCount(chosen.length, music: music)
         : '${chosen.length} медиа';
   }
@@ -797,10 +813,32 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
               );
           }
         });
+      case 'course' || 'uncourse':
+        final course = action == 'course';
+        await _run(() async {
+          for (final item in chosen) {
+            await widget.repository.setCourse(item.id, course);
+          }
+          selected.clear();
+          await _load();
+          if (mounted) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  content: Text(
+                    course
+                        ? 'Добавлено в «Курсы»: $what'
+                        : 'Убрано из «Курсов»: $what',
+                  ),
+                ),
+              );
+          }
+        });
       case 'merge':
         final title = await askMediaTitle(
           context,
-          title: 'Объединить в курс',
+          title: 'Объединить в одну подборку',
           initial: chosen.first.title,
         );
         if (title == null || !mounted) return;
@@ -816,7 +854,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
               ..hideCurrentSnackBar()
               ..showSnackBar(
                 SnackBar(
-                  content: Text('Курс «$title»: файлов ${files.length}'),
+                  content: Text('Подборка «$title»: файлов ${files.length}'),
                 ),
               );
           }
@@ -878,16 +916,14 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
     final music = mediaFilter == 'music';
     final favorite = chosen.every((item) => item.favorite);
     final watched = chosen.every(_watched);
+    // Only folders can be courses; a single video stays a video.
+    final folders = chosen.every((i) => i.kind == VideoItemKind.course);
+    final courses = chosen.every((item) => item.isCourse);
+    // Grouped as: open/inspect, mark, organise, appearance, then removal.
     return [
-      if (single)
-        const PopupMenuItem(value: 'rename', child: Text('Переименовать…')),
+      if (single && !selecting)
+        const PopupMenuItem(value: 'select', child: Text('Выбрать')),
       const PopupMenuItem(value: 'details', child: Text('Сведения')),
-      const PopupMenuItem(value: 'playlist', child: Text('В плейлист…')),
-      if (!single)
-        PopupMenuItem(
-          value: favorite ? 'unfavorite' : 'favorite',
-          child: Text(favorite ? 'Убрать из избранного' : 'В избранное'),
-        ),
       if (!music)
         PopupMenuItem(
           value: watched ? 'unwatched' : 'watched',
@@ -895,14 +931,26 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
             watched ? 'Снять отметку «Просмотрено»' : 'Отметить просмотренным',
           ),
         ),
+      if (!single)
+        PopupMenuItem(
+          value: favorite ? 'unfavorite' : 'favorite',
+          child: Text(favorite ? 'Убрать из избранного' : 'В избранное'),
+        ),
+      const PopupMenuDivider(),
+      const PopupMenuItem(value: 'playlist', child: Text('В плейлист…')),
+      if (!music && folders)
+        PopupMenuItem(
+          value: courses ? 'uncourse' : 'course',
+          child: Text(courses ? 'Убрать из курсов' : 'Сделать курсом'),
+        ),
       if (!single && !music)
-        const PopupMenuItem(value: 'merge', child: Text('Объединить в курс…')),
+        const PopupMenuItem(value: 'merge', child: Text('Объединить…')),
+      if (single)
+        const PopupMenuItem(value: 'rename', child: Text('Переименовать…')),
       if (single && !music)
         const PopupMenuItem(value: 'cover', child: Text('Обложка…')),
       if (single && !music && chosen.single.kind == VideoItemKind.course)
         const PopupMenuItem(value: 'skip', child: Text('Пропуск заставки…')),
-      if (single && !selecting)
-        const PopupMenuItem(value: 'select', child: Text('Выбрать')),
       const PopupMenuDivider(),
       const PopupMenuItem(value: 'remove', child: Text('Убрать из медиатеки…')),
       const PopupMenuItem(
@@ -918,16 +966,18 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
     final own = _sectionLessons(item).toList();
     final cover = _cover(item);
     final recent = _recent(item);
-    final course = item.kind == VideoItemKind.course;
+    final several = item.kind == VideoItemKind.course;
     final kind = music
-        ? (course ? 'Плейлист · треков: ${own.length}' : 'Музыка')
-        : course
-        ? 'Курс · ${own.length} уроков'
+        ? (several ? 'Плейлист · треков: ${own.length}' : 'Музыка')
+        : item.isCourse
+        ? 'Курс · ${videoLessonCount(own.length)}'
+        : several
+        ? 'Папка · ${own.length} видео'
         : 'Видео';
     final subtitle = [
       kind,
       if (_watched(item)) 'Просмотрено',
-      if (recent != null)
+      if (recent != null && recent.positionMs > 0)
         view == 'list'
             ? '\nПоследняя позиция: ${pepeTime(recent.positionMs)}'
             : 'позиция ${pepeTime(recent.positionMs)}',
@@ -944,11 +994,13 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
       tag: _isNew(item) ? 'Новое' : null,
       icon: music
           ? Icons.music_note_outlined
-          : course
+          : item.isCourse
           ? Icons.school_outlined
+          : several
+          ? Icons.video_library_outlined
           : Icons.ondemand_video,
-      badge: course
-          ? '${own.length} ▶'
+      badge: several
+          ? (music ? '${own.length} тр.' : '${own.length} видео')
           : cover?.durationMs == null
           ? null
           : pepeTime(cover!.durationMs!),
@@ -1107,7 +1159,22 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
       child: ShelfShell(
         title: 'Медиа',
         navigation: widget.navigation,
+        // Secondary pages first, the main action — adding media — last.
         actions: [
+          IconButton(
+            tooltip: mediaFilter == 'music'
+                ? 'Статистика музыки'
+                : 'Статистика видео',
+            onPressed: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => mediaFilter == 'music'
+                    ? MusicStatisticsPage(repository: widget.repository)
+                    : VideoStatisticsPage(repository: widget.repository),
+              ),
+            ),
+            icon: const Icon(Icons.bar_chart),
+          ),
           IconButton(
             tooltip: 'Словарь Anki',
             icon: const Icon(Icons.style_outlined),
@@ -1151,20 +1218,9 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
               ),
             ],
           ),
-          IconButton(
-            tooltip: mediaFilter == 'music'
-                ? 'Статистика музыки'
-                : 'Статистика видео и курсов',
-            onPressed: () => Navigator.push<void>(
-              context,
-              MaterialPageRoute(
-                builder: (_) => mediaFilter == 'music'
-                    ? MusicStatisticsPage(repository: widget.repository)
-                    : VideoStatisticsPage(repository: widget.repository),
-              ),
-            ),
-            icon: const Icon(Icons.bar_chart),
-          ),
+          const SizedBox(width: 4),
+          _addMenu(context),
+          const SizedBox(width: 4),
         ],
         body: Column(
           children: [
@@ -1205,50 +1261,9 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                     sliver: SliverList.list(
                       children: [
                         TextField(
-                          decoration: InputDecoration(
-                            prefixIcon: const Icon(Icons.search),
+                          decoration: const InputDecoration(
+                            prefixIcon: Icon(Icons.search),
                             hintText: 'Поиск в медиа',
-                            suffixIcon: PopupMenuButton<String>(
-                              tooltip: 'Добавить медиа',
-                              enabled: !busy,
-                              icon: const Icon(Icons.add_circle_outline),
-                              onSelected: (action) {
-                                if (action == 'discover') _discover();
-                                if (action == 'files') _pick(false);
-                                if (action == 'folder') _pick(true);
-                                if (action == 'link') _addLink();
-                              },
-                              itemBuilder: (_) => const [
-                                PopupMenuItem(
-                                  value: 'discover',
-                                  child: ListTile(
-                                    leading: Icon(Icons.manage_search),
-                                    title: Text('Найти видео автоматически'),
-                                  ),
-                                ),
-                                PopupMenuItem(
-                                  value: 'files',
-                                  child: ListTile(
-                                    leading: Icon(Icons.library_music_outlined),
-                                    title: Text('Добавить файлы'),
-                                  ),
-                                ),
-                                PopupMenuItem(
-                                  value: 'folder',
-                                  child: ListTile(
-                                    leading: Icon(Icons.folder_open),
-                                    title: Text('Подключить папку'),
-                                  ),
-                                ),
-                                PopupMenuItem(
-                                  value: 'link',
-                                  child: ListTile(
-                                    leading: Icon(Icons.link),
-                                    title: Text('Добавить ссылку'),
-                                  ),
-                                ),
-                              ],
-                            ),
                           ),
                           onChanged: (value) =>
                               setState(() => query = value.trim()),
@@ -1256,61 +1271,67 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                         if (continueEntries.isNotEmpty)
                           _continueShelf(context, continueEntries),
                         const SizedBox(height: 12),
+                        // What is shown: the section, then how it is grouped.
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final entry in const {
+                              'video': 'Видео',
+                              'music': 'Музыка',
+                            }.entries)
+                              ChoiceChip(
+                                label: Text(entry.value),
+                                selected: mediaFilter == entry.key,
+                                onSelected: busy
+                                    ? null
+                                    : (_) => _run(() async {
+                                        await widget.repository.repository
+                                            .setMeta(
+                                              'media-section',
+                                              entry.key,
+                                            );
+                                        if (mounted) {
+                                          setState(
+                                            () => mediaFilter = entry.key,
+                                          );
+                                        }
+                                      }),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        _groupingButton(context),
+                        const SizedBox(height: 4),
+                        // How the list is narrowed and laid out sits right
+                        // above it, next to what it currently shows.
                         Row(
                           children: [
                             Expanded(
-                              child: SingleChildScrollView(
-                                scrollDirection: Axis.horizontal,
-                                child: Row(
-                                  children: [
-                                    for (final entry in const {
-                                      'video': 'Видео и курсы',
-                                      'music': 'Музыка',
-                                    }.entries)
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          right: 8,
-                                        ),
-                                        child: ChoiceChip(
-                                          label: Text(entry.value),
-                                          selected: mediaFilter == entry.key,
-                                          onSelected: busy
-                                              ? null
-                                              : (_) => _run(() async {
-                                                  await widget
-                                                      .repository
-                                                      .repository
-                                                      .setMeta(
-                                                        'media-section',
-                                                        entry.key,
-                                                      );
-                                                  if (mounted) {
-                                                    setState(
-                                                      () => mediaFilter =
-                                                          entry.key,
-                                                    );
-                                                  }
-                                                }),
-                                        ),
-                                      ),
-                                  ],
+                              child: ValueListenableBuilder<bool>(
+                                valueListenable: VideoAutoDiscovery.searching,
+                                builder: (_, searching, _) => Text(
+                                  [
+                                    '${visible.length} в библиотеке',
+                                    videoSortLabels[sortBy]!.toLowerCase(),
+                                    if (statusFilter != 'all' &&
+                                        mediaFilter != 'music')
+                                      videoStatusLabels[statusFilter]!
+                                          .toLowerCase(),
+                                    if (lengthFilter != 'all')
+                                      videoLengthLabels[lengthFilter]!
+                                          .toLowerCase(),
+                                    if (favorites) 'избранное',
+                                    if (searching) 'ищу новые видео…',
+                                  ].join(' · '),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: palette.muted,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ),
-                            ),
-                            PopupMenuButton<String>(
-                              key: const ValueKey('media-sort'),
-                              tooltip: 'Сортировка: ${videoSortLabels[sortBy]}',
-                              icon: const Icon(Icons.sort),
-                              initialValue: sortBy,
-                              onSelected: _setSortBy,
-                              itemBuilder: (_) => [
-                                for (final entry in videoSortLabels.entries)
-                                  CheckedPopupMenuItem(
-                                    value: entry.key,
-                                    checked: entry.key == sortBy,
-                                    child: Text(entry.value),
-                                  ),
-                              ],
                             ),
                             PopupMenuButton<String>(
                               key: const ValueKey('media-filter'),
@@ -1340,62 +1361,36 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                                   ),
                               ],
                             ),
-                            VideoViewButton(view: view, onSelected: _setView),
                             IconButton(
                               tooltip: favorites
                                   ? 'Показать все медиа'
                                   : 'Избранное',
                               isSelected: favorites,
-                              selectedIcon: const Icon(Icons.star),
+                              selectedIcon: Icon(
+                                Icons.star,
+                                color: palette.accent,
+                              ),
                               icon: const Icon(Icons.star_border),
                               onPressed: () =>
                                   setState(() => favorites = !favorites),
                             ),
+                            PopupMenuButton<String>(
+                              key: const ValueKey('media-sort'),
+                              tooltip: 'Сортировка: ${videoSortLabels[sortBy]}',
+                              icon: const Icon(Icons.sort),
+                              initialValue: sortBy,
+                              onSelected: _setSortBy,
+                              itemBuilder: (_) => [
+                                for (final entry in videoSortLabels.entries)
+                                  CheckedPopupMenuItem(
+                                    value: entry.key,
+                                    checked: entry.key == sortBy,
+                                    child: Text(entry.value),
+                                  ),
+                              ],
+                            ),
+                            VideoViewButton(view: view, onSelected: _setView),
                           ],
-                        ),
-                        const SizedBox(height: 4),
-                        SegmentedButton<String>(
-                          showSelectedIcon: false,
-                          segments: const [
-                            ButtonSegment(
-                              value: 'list',
-                              icon: Icon(Icons.view_list_outlined),
-                              label: Text('Список'),
-                            ),
-                            ButtonSegment(
-                              value: 'folders',
-                              icon: Icon(Icons.folder_outlined),
-                              label: Text('Папки'),
-                            ),
-                            ButtonSegment(
-                              value: 'playlists',
-                              icon: Icon(Icons.playlist_play),
-                              label: Text('Плейлисты'),
-                            ),
-                          ],
-                          selected: {groupBy},
-                          onSelectionChanged: (value) =>
-                              _setGroupBy(value.single),
-                        ),
-                        const SizedBox(height: 6),
-                        ValueListenableBuilder<bool>(
-                          valueListenable: VideoAutoDiscovery.searching,
-                          builder: (_, searching, _) => Text(
-                            [
-                              '${visible.length} в библиотеке',
-                              videoSortLabels[sortBy]!.toLowerCase(),
-                              if (statusFilter != 'all' &&
-                                  mediaFilter != 'music')
-                                videoStatusLabels[statusFilter]!.toLowerCase(),
-                              if (lengthFilter != 'all')
-                                videoLengthLabels[lengthFilter]!.toLowerCase(),
-                              if (searching) 'ищу новые видео…',
-                            ].join(' · '),
-                            style: TextStyle(
-                              color: palette.muted,
-                              fontSize: 12,
-                            ),
-                          ),
                         ),
                         if (loading) const LinearProgressIndicator(),
                         if (error != null)
@@ -1450,10 +1445,16 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                             ),
                           ),
                         if (!loading && items.isNotEmpty && rows.isEmpty)
-                          const Padding(
-                            padding: EdgeInsets.all(24),
+                          Padding(
+                            padding: const EdgeInsets.all(24),
                             child: Text(
-                              'По выбранным условиям ничего не найдено.',
+                              _grouping == 'courses' &&
+                                      query.isEmpty &&
+                                      !favorites &&
+                                      !filtered
+                                  ? 'Курсов пока нет. Откройте меню папки (⋮) '
+                                        'и выберите «Сделать курсом».'
+                                  : 'По выбранным условиям ничего не найдено.',
                             ),
                           ),
                       ],
@@ -1477,6 +1478,97 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
           ],
         ),
       ),
+    );
+  }
+
+  /// The main action of the page: a labelled button on wide screens, a
+  /// filled icon on phones.
+  Widget _addMenu(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 600;
+    void noop() {}
+    return PopupMenuButton<String>(
+      key: const ValueKey('media-add'),
+      tooltip: 'Добавить медиа',
+      enabled: !busy,
+      onSelected: (action) {
+        if (action == 'discover') _discover();
+        if (action == 'files') _pick(false);
+        if (action == 'folder') _pick(true);
+        if (action == 'link') _addLink();
+      },
+      itemBuilder: (_) => const [
+        PopupMenuItem(
+          value: 'discover',
+          child: ListTile(
+            leading: Icon(Icons.manage_search),
+            title: Text('Найти видео автоматически'),
+          ),
+        ),
+        PopupMenuItem(
+          value: 'files',
+          child: ListTile(
+            leading: Icon(Icons.library_music_outlined),
+            title: Text('Добавить файлы'),
+          ),
+        ),
+        PopupMenuItem(
+          value: 'folder',
+          child: ListTile(
+            leading: Icon(Icons.folder_open),
+            title: Text('Подключить папку'),
+          ),
+        ),
+        PopupMenuItem(
+          value: 'link',
+          child: ListTile(
+            leading: Icon(Icons.link),
+            title: Text('Добавить ссылку'),
+          ),
+        ),
+      ],
+      // The menu button takes the tap; the inner button only draws.
+      child: IgnorePointer(
+        child: wide
+            ? FilledButton.tonalIcon(
+                onPressed: busy ? null : noop,
+                icon: const Icon(Icons.add),
+                label: const Text('Добавить'),
+              )
+            : IconButton.filledTonal(
+                onPressed: busy ? null : noop,
+                icon: const Icon(Icons.add),
+              ),
+      ),
+    );
+  }
+
+  /// Ways to group the list. Phones show the names only, so four fit.
+  Widget _groupingButton(BuildContext context) {
+    final icons = MediaQuery.sizeOf(context).width >= 600;
+    ButtonSegment<String> segment(String value, IconData icon, String label) =>
+        ButtonSegment(
+          value: value,
+          icon: icons ? Icon(icon) : null,
+          label: Text(label, maxLines: 1, softWrap: false),
+        );
+    return SegmentedButton<String>(
+      key: const ValueKey('media-grouping'),
+      showSelectedIcon: false,
+      style: icons
+          ? null
+          : SegmentedButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              visualDensity: VisualDensity.compact,
+            ),
+      segments: [
+        segment('list', Icons.view_list_outlined, 'Список'),
+        segment('folders', Icons.folder_outlined, 'Папки'),
+        segment('playlists', Icons.playlist_play, 'Плейлисты'),
+        if (mediaFilter != 'music')
+          segment('courses', Icons.school_outlined, 'Курсы'),
+      ],
+      selected: {_grouping},
+      onSelectionChanged: (value) => _setGroupBy(value.single),
     );
   }
 
@@ -1631,6 +1723,10 @@ class _VideoImportDialogState extends State<_VideoImportDialog> {
   late final title = TextEditingController(text: widget.selection.title);
   late final sources = [...widget.selection.sources];
   String? error;
+
+  /// Files split into sections usually make a course.
+  late bool course = widget.selection.sources.any((s) => s.module.isNotEmpty);
+  bool get _several => sources.length > 1 || widget.selection.root != null;
   @override
   void dispose() {
     title.dispose();
@@ -1658,7 +1754,11 @@ class _VideoImportDialogState extends State<_VideoImportDialog> {
                         ? 'Название плейлиста'
                         : 'Название трека')
                   : (sources.length > 1 || widget.selection.root != null
-                        ? 'Название курса / подборки'
+                        ? (course
+                              ? 'Название курса'
+                              : widget.selection.root != null
+                              ? 'Название папки'
+                              : 'Название подборки')
                         : 'Название видео'),
               errorText: error,
             ),
@@ -1666,6 +1766,19 @@ class _VideoImportDialogState extends State<_VideoImportDialog> {
           const SizedBox(height: 8),
           Expanded(
             child: ReorderableListView.builder(
+              // Scrolls with the files: a phone keyboard leaves little room.
+              header: _several && !sources.every((source) => source.isAudio)
+                  ? SwitchListTile(
+                      key: const ValueKey('import-course'),
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text('Учебный курс'),
+                      subtitle: const Text(
+                        'Будет в списке «Курсы»: уроки, разделы и прогресс курса',
+                      ),
+                      value: course,
+                      onChanged: (value) => setState(() => course = value),
+                    )
+                  : null,
               itemCount: sources.length,
               onReorderItem: (oldIndex, newIndex) => setState(() {
                 sources.insert(newIndex, sources.removeAt(oldIndex));
@@ -1700,6 +1813,7 @@ class _VideoImportDialogState extends State<_VideoImportDialog> {
               title.text.trim(),
               sources,
               root: widget.selection.root,
+              course: course && _several,
             ),
           );
         },

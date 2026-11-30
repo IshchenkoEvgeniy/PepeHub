@@ -11,6 +11,80 @@ import 'package:pepehub/video/video_import.dart';
 import 'package:pepehub/video/video_repository.dart';
 
 void main() {
+  test('learning courses are marked apart from ordinary folders', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repo = Repository(db), videos = VideoRepository(repo);
+    final sections = await videos.addSources(
+      title: 'Flutter',
+      root: 'flutter',
+      sources: const [
+        VideoSourceDraft('a.mp4', 'Intro', module: 'Basics'),
+        VideoSourceDraft('b.mp4', 'Widgets', module: 'Basics'),
+      ],
+    );
+    final series = await videos.addSources(
+      title: 'Series',
+      root: 'series',
+      sources: const [
+        VideoSourceDraft('s1.mkv', 'E1', module: 'Сезон 1'),
+        VideoSourceDraft('s2.mkv', 'E1', module: 'Сезон 2'),
+      ],
+    );
+    final plain = await videos.addSources(
+      title: 'Clips',
+      root: 'clips',
+      sources: const [
+        VideoSourceDraft('c1.mp4', 'One'),
+        VideoSourceDraft('c2.mp4', 'Two'),
+      ],
+    );
+    final marked = await videos.addSources(
+      title: 'Marked',
+      root: 'marked',
+      course: true,
+      sources: const [VideoSourceDraft('m.mp4', 'One')],
+    );
+    final single = await videos.addSources(
+      title: 'Film',
+      course: true,
+      sources: const [VideoSourceDraft('film.mkv', 'Film')],
+    );
+    expect(marked.isCourse, isTrue);
+    expect(single.isCourse, isFalse, reason: 'one video is not a course');
+
+    // A library from before the mark: only folders split into sections
+    // (not seasons) become courses, once.
+    await db.customStatement(
+      "DELETE FROM metadata WHERE key='video-course-marks-v1'",
+    );
+    Future<Map<String, bool>> courses() async => {
+      for (final item in await VideoRepository(repo).items())
+        item.title: item.isCourse,
+    };
+    expect(await courses(), {
+      'Flutter': true,
+      'Series': false,
+      'Clips': false,
+      'Marked': true,
+      'Film': false,
+    });
+    await videos.setCourse(sections.id, false);
+    await videos.setCourse(plain.id, true);
+    await videos.setCourse(series.id, false);
+    await db.customStatement(
+      "DELETE FROM metadata WHERE key='video-course-marks-v1'",
+    );
+    // The user's choice survives a repeated migration.
+    expect(await courses(), {
+      'Flutter': false,
+      'Series': false,
+      'Clips': true,
+      'Marked': true,
+      'Film': false,
+    });
+  });
+
   test(
     'reconnecting a course retains IDs, position, favorite and books',
     () async {

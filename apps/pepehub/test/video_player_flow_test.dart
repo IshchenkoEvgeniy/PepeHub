@@ -459,10 +459,10 @@ void main() {
         ),
       ),
     );
-    expect(find.byTooltip('Предыдущий урок'), findsOneWidget);
-    expect(find.byTooltip('Следующий урок'), findsOneWidget);
+    expect(find.byTooltip('Предыдущее видео'), findsOneWidget);
+    expect(find.byTooltip('Следующее видео'), findsOneWidget);
     expect(tester.takeException(), isNull);
-    await tester.tap(find.byTooltip('Следующий урок'));
+    await tester.tap(find.byTooltip('Следующее видео'));
     await tester.pumpAndSettle();
     expect(controller.current!.id, lessons[2].id);
     await tester.runAsync(controller.close);

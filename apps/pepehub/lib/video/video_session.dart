@@ -74,7 +74,7 @@ class VideoPlaybackSession extends BaseAudioHandler
         }
         if (!value.connected || !lessons[index].available) {
           throw StateError(
-            'Источник недоступен. Обновите или переподключите папку курса',
+            'Источник недоступен. Обновите или переподключите папку',
           );
         }
         final previous = controller;
@@ -105,7 +105,7 @@ class VideoPlaybackSession extends BaseAudioHandler
           validateSource: (lesson) async {
             if (!controller!.engine.validatesLocalSources) return;
             if (!lesson.available) {
-              throw StateError('Файл недоступен. Обновите папку курса');
+              throw StateError('Файл недоступен. Обновите папку');
             }
             final record = await repository.repository.record(lesson.id);
             final raw = record?.payload?['fileIdentity'];

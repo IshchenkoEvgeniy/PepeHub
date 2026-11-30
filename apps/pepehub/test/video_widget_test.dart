@@ -70,7 +70,7 @@ void main() {
     );
     for (
       var attempt = 0;
-      attempt < 40 && find.text('Время воспроизведения').evaluate().isEmpty;
+      attempt < 40 && find.text('Досмотрено видео').evaluate().isEmpty;
       attempt++
     ) {
       await tester.runAsync(
@@ -78,16 +78,25 @@ void main() {
       );
       await tester.pump();
     }
-    expect(find.text('Время воспроизведения'), findsOneWidget);
+    // The headline is real time on screen: 30 s of material at 2× is 15 s.
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('video-metric:Время воспроизведения')),
+        of: find.byKey(const ValueKey('video-statistics-hero')),
         matching: find.text('15 с'),
       ),
       findsOneWidget,
     );
-    expect(find.text('30 с'), findsWidgets);
-    await tester.scrollUntilVisible(find.text('50.0% · 30 с из 1 мин'), 250);
+    await tester.scrollUntilVisible(
+      find.text('50.0% · 30 с из 1 мин'),
+      250,
+      scrollable: find
+          .byWidgetPredicate(
+            (widget) =>
+                widget is Scrollable &&
+                widget.physics is AlwaysScrollableScrollPhysics,
+          )
+          .first,
+    );
     expect(find.text('50.0% · 30 с из 1 мин'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
@@ -246,14 +255,14 @@ void main() {
         'English lesson',
       );
       await tester.enterText(find.byType(TextFormField).last, 'javascript:bad');
-      await tester.tap(find.text('Добавить'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Добавить').last);
       await tester.pumpAndSettle();
       expect(find.text('Нужна прямая HTTP(S)-ссылка'), findsOneWidget);
       await tester.enterText(
         find.byType(TextFormField).last,
         'https://example.com/lesson.mp4',
       );
-      await tester.tap(find.text('Добавить'));
+      await tester.tap(find.widgetWithText(FilledButton, 'Добавить').last);
       await tester.pumpAndSettle();
       expect(find.text('English lesson'), findsOneWidget);
       expect(await repo.meta('library-section'), 'video');
