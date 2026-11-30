@@ -12,6 +12,7 @@ import 'package:pepehub/library/models.dart';
 import 'package:pepehub/library/personal_library.dart';
 import 'package:pepehub/media/asset_store.dart';
 import 'package:pepehub/video/media_library.dart';
+import 'package:pepehub/video/media_library_import.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -219,4 +220,52 @@ void main() {
     // The first exchange writes every card and its named file once.
     expect(watch.elapsed, lessThan(const Duration(minutes: 3)));
   }, timeout: const Timeout(Duration(minutes: 5)));
+  test('a folder finds its series by name; a watched season never goes '
+      'back to paused', () async {
+    final a = device();
+    await a.media.saveAll([
+      for (final name in ['Dark', 'Тьма'])
+        mediaLibraryItem('series', {
+          ...mediaDraftValues('series'),
+          'title': 'Сезон 1',
+          'series': name,
+          'seriesIndex': 1,
+          'pepehub_series_id': 'id-$name',
+          'rating': 9,
+          'endDate': '2026-01-10',
+        }),
+    ]);
+    expect(mediaMatchingCycle(a.media, 'Dark Season 1')?.name, 'Dark');
+    expect(mediaMatchingCycle(a.media, 'тьма')?.name, 'Тьма');
+    expect(mediaMatchingCycle(a.media, 'Другое'), isNull);
+    final proposal = MediaLibraryProposal(
+      mediaLibraryItem('series', {
+        ...mediaDraftValues('series', status: 'paused'),
+        'progress': 3,
+        'total': 8,
+        'startDate': '2025-12-01',
+      }),
+      const MediaLibraryLink('item'),
+      watched: false,
+      files: 8,
+      watchedFiles: 3,
+    );
+    final plan = mediaPlanSeasons(a.media, [
+      proposal,
+    ], cycle: mediaMatchingCycle(a.media, 'Dark')).single;
+    expect(plan.updates, isTrue);
+    expect(plan.item.value('status'), 'finished');
+    expect(plan.item.value('rating'), 9);
+    expect(plan.item.value('endDate'), '2026-01-10');
+    expect(plan.item.value('startDate'), '2025-12-01');
+    final fresh = mediaPlanSeasons(
+      a.media,
+      [proposal],
+      name: 'Новый',
+      whole: 4,
+    ).single;
+    expect(fresh.updates, isFalse);
+    expect(fresh.item.value('seriesIndex'), 4);
+    expect(fresh.item.value('series'), 'Новый');
+  });
 }

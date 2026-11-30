@@ -29,6 +29,7 @@ import 'video_media_tools.dart';
 import 'media_library.dart';
 import 'media_library_import.dart';
 import 'media_library_page.dart';
+import 'media_series_dialog.dart';
 import 'media_work_page.dart';
 import '../audio/audio_import.dart' show naturalAudioOrder;
 import '../vocabulary/vocabulary_page.dart';
@@ -1745,31 +1746,44 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
       covers: _covers,
     );
     if (!mounted || proposals.isEmpty) return;
-    if (proposals.length == 1) {
-      final saved = await openMediaEditor(
-        context,
-        library,
-        proposals.single.item,
-        isNew: true,
+    // A series goes into a series of the library: the series gives the
+    // details, the files only the seasons.
+    if (proposals.first.item.mediaType == 'series') {
+      final plans = await showDialog<List<MediaSeasonPlan>>(
+        context: context,
+        builder: (_) => MediaSeriesDialog(
+          library: library,
+          folderTitle: item.title,
+          proposals: proposals,
+          planned: planned,
+        ),
       );
-      if (saved != null) {
-        await library.setLink(saved.id, proposals.single.link);
-        _addedSnack(planned, '«${mediaDisplayTitle(saved)}»');
-      }
+      if (plans == null || plans.isEmpty) return;
+      await _run(() async {
+        await library.saveAll([for (final plan in plans) plan.item]);
+        for (final plan in plans) {
+          await library.setLink(plan.item.id, plan.proposal.link);
+        }
+      });
+      final series = '${plans.first.item.value('series')}';
+      _addedSnack(
+        planned,
+        plans.length == 1
+            ? '«$series», ${mediaPartLabel(plans.first.item.mediaType, plans.first.season).toLowerCase()}'
+            : '«$series»: сезонов ${plans.length}',
+      );
       return;
     }
-    final chosen = await showDialog<List<MediaLibraryProposal>>(
-      context: context,
-      builder: (_) => _SeasonsDialog(proposals: proposals, planned: planned),
+    final saved = await openMediaEditor(
+      context,
+      library,
+      proposals.first.item,
+      isNew: true,
     );
-    if (chosen == null || chosen.isEmpty) return;
-    await _run(() async {
-      await library.saveAll([for (final p in chosen) p.item]);
-      for (final p in chosen) {
-        await library.setLink(p.item.id, p.link);
-      }
-    });
-    _addedSnack(planned, '«${item.title}»: ${chosen.length}');
+    if (saved != null) {
+      await library.setLink(saved.id, proposals.first.link);
+      _addedSnack(planned, '«${mediaDisplayTitle(saved)}»');
+    }
   }
 
   void _addedSnack(bool planned, String what) {
@@ -1833,15 +1847,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
             ),
             action: SnackBarAction(
               label: 'Добавить',
-              onPressed: () async {
-                final saved = await openMediaEditor(
-                  context,
-                  library,
-                  offer.item,
-                  isNew: true,
-                );
-                if (saved != null) await library.setLink(saved.id, offer.link);
-              },
+              onPressed: () => _toLibrary(item),
             ),
           ),
         );
@@ -2107,71 +2113,4 @@ class _SectionHeader {
   final IconData icon;
   final VoidCallback? action;
   const _SectionHeader(this.title, this.count, this.icon, {this.action});
-}
-
-/// Seasons found in a folder: the user picks which become cards.
-class _SeasonsDialog extends StatefulWidget {
-  final List<MediaLibraryProposal> proposals;
-  final bool planned;
-  const _SeasonsDialog({required this.proposals, required this.planned});
-  @override
-  State<_SeasonsDialog> createState() => _SeasonsDialogState();
-}
-
-class _SeasonsDialogState extends State<_SeasonsDialog> {
-  late final chosen = {for (var i = 0; i < widget.proposals.length; i++) i};
-  @override
-  Widget build(BuildContext context) {
-    final first = widget.proposals.first.item;
-    return AlertDialog(
-      title: Text(
-        widget.planned
-            ? 'Хочу посмотреть: ${first.value('series')}'
-            : 'В библиотеку: ${first.value('series')}',
-      ),
-      content: SizedBox(
-        width: 460,
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            Text(
-              'Каждый сезон станет отдельной карточкой цикла. '
-              'Статус, даты и серии заполнены по истории просмотра — их '
-              'можно поправить в карточке.',
-              style: TextStyle(color: ShelfPalette.of(context).muted),
-            ),
-            const SizedBox(height: 8),
-            for (var i = 0; i < widget.proposals.length; i++)
-              CheckboxListTile(
-                key: ValueKey('media-season:$i'),
-                contentPadding: EdgeInsets.zero,
-                value: chosen.contains(i),
-                onChanged: (value) => setState(
-                  () => value == true ? chosen.add(i) : chosen.remove(i),
-                ),
-                title: Text(widget.proposals[i].item.title),
-                subtitle: Text(
-                  '${mediaStatusLabel(mediaStatus(widget.proposals[i].item))} · '
-                  'серий ${widget.proposals[i].watchedFiles} из ${widget.proposals[i].files}',
-                ),
-              ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Отмена'),
-        ),
-        FilledButton(
-          onPressed: chosen.isEmpty
-              ? null
-              : () => Navigator.pop(context, [
-                  for (final i in chosen.toList()..sort()) widget.proposals[i],
-                ]),
-          child: Text('Добавить (${chosen.length})'),
-        ),
-      ],
-    );
-  }
 }

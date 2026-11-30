@@ -70,6 +70,8 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('media-library-add')));
     await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('media-add-single')));
+    await settle(tester);
     await tester.enterText(
       find.widgetWithText(TextField, 'Название'),
       'Начало',
@@ -236,6 +238,160 @@ void main() {
           .length,
       lessThan(40),
     );
+    await tester.pumpWidget(const SizedBox());
+  });
+  testWidgets('a folder of one season fills the series already in the '
+      'library and keeps what the user wrote', (tester) async {
+    await media.saveAll([
+      for (final season in [1, 2, 3])
+        mediaLibraryItem('series', {
+          ...mediaDraftValues(
+            'series',
+            status: season == 1 ? 'finished' : mediaUnwatchedStatus,
+          ),
+          'title': 'Сезон $season',
+          'series': 'Тьма',
+          'seriesIndex': season,
+          'pepehub_series_id': 'dark',
+          'author': ['Баран бо Одар'],
+          'genre': ['фантастика'],
+          'notes': season == 2 ? 'Ждал продолжения' : '',
+        }),
+    ]);
+    final item = await videos.addSources(
+      title: 'Тьма. Сезон 2',
+      root: 'D:/dark-2',
+      sources: const [
+        VideoSourceDraft('D:/dark-2/1.mkv', 'E1'),
+        VideoSourceDraft('D:/dark-2/2.mkv', 'E2'),
+      ],
+    );
+    for (final lesson in await videos.lessons(itemId: item.id)) {
+      await videos.setLearningState(lesson, manualComplete: true);
+    }
+    await open(tester);
+    await tester.tap(find.byKey(ValueKey('media-item-menu:${item.id}')));
+    await settle(tester);
+    await tester.tap(find.text('В библиотеку…'));
+    await settle(tester);
+    // The series is found by name, the season by the folder's title.
+    expect(find.text('Тьма'), findsOneWidget);
+    expect(find.textContaining('обновит сезон в библиотеке'), findsOneWidget);
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('media-series-season')))
+          .controller!
+          .text,
+      '2',
+    );
+    await tester.tap(find.byKey(const ValueKey('media-series-add')));
+    await settle(tester);
+    expect(media.entries, hasLength(3), reason: 'no duplicate season');
+    final second = media.cycleByKey('series-id:dark')!.part(2)!.item;
+    expect(second.value('status'), 'finished');
+    expect(second.value('progress'), 2);
+    expect(second.value('notes'), 'Ждал продолжения');
+    expect(second.value('author'), ['Баран бо Одар']);
+    expect((await media.link(second.id))?.itemId, item.id);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('new seasons of a series take its details from the library', (
+    tester,
+  ) async {
+    await media.save(
+      mediaLibraryItem('anime', {
+        ...mediaDraftValues('anime'),
+        'title': 'Сезон 1',
+        'series': 'Атака титанов',
+        'seriesIndex': 1,
+        'pepehub_series_id': 'aot',
+        'author': ['Wit Studio'],
+        'genre': ['экшен'],
+        'originalTitle': 'Shingeki no Kyojin',
+      }),
+    );
+    final item = await videos.addSources(
+      title: 'Атака титанов',
+      root: 'D:/aot',
+      sources: const [
+        VideoSourceDraft('D:/aot/1.mkv', 'E1', module: 'Сезон 1'),
+        VideoSourceDraft('D:/aot/2.mkv', 'E1', module: 'Сезон 2'),
+      ],
+    );
+    await open(tester);
+    await tester.tap(find.byKey(ValueKey('media-item-menu:${item.id}')));
+    await settle(tester);
+    await tester.tap(find.text('В библиотеку…'));
+    await settle(tester);
+    expect(find.textContaining('новый сезон'), findsOneWidget);
+    await tester.tap(find.text('Добавить (2)'));
+    await settle(tester);
+    final cycle = media.cycleByKey('series-id:aot')!;
+    expect(cycle.entries, hasLength(2));
+    final second = cycle.part(2)!.item;
+    expect(second.mediaType, 'anime');
+    expect(second.value('author'), ['Wit Studio']);
+    expect(second.value('genre'), ['экшен']);
+    expect(second.values['originalTitle'], 'Shingeki no Kyojin');
+    expect(second.value('title'), 'Сезон 2');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('a series is created in the library once, with its seasons', (
+    tester,
+  ) async {
+    await media.local.setMeta('media-tab', 'library');
+    await open(tester);
+    await tester.tap(find.byKey(const ValueKey('media-library-add')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('media-add-series')));
+    await settle(tester);
+    await tester.enterText(
+      find.byKey(const ValueKey('media-series-title')),
+      'Тьма',
+    );
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Создатели'),
+      'Баран бо Одар, Янтье Фризе',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('media-series-count')),
+      '3',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('media-series-watched')),
+      '1',
+    );
+    await tester.tap(find.byKey(const ValueKey('media-series-save')));
+    await settle(tester);
+    final cycle = media.cycles.single;
+    expect(cycle.name, 'Тьма');
+    expect(cycle.entries.map((e) => e.item.value('status')).toList()..sort(), [
+      'finished',
+      'unread',
+      'unread',
+    ]);
+    expect(cycle.entries.first.item.value('author'), [
+      'Баран бо Одар',
+      'Янтье Фризе',
+    ]);
+    expect(find.textContaining('3 сезона'), findsOneWidget);
+
+    // Shared details change for every season at once.
+    await tester.tap(find.text('Тьма'));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('media-cycle-edit')));
+    await settle(tester);
+    await tester.enterText(
+      find.widgetWithText(TextField, 'Жанры'),
+      'фантастика, триллер',
+    );
+    await tester.tap(find.byKey(const ValueKey('media-series-save')));
+    await settle(tester);
+    for (final entry in media.cycles.single.entries) {
+      expect(entry.item.value('genre'), ['фантастика', 'триллер']);
+    }
     await tester.pumpWidget(const SizedBox());
   });
 }

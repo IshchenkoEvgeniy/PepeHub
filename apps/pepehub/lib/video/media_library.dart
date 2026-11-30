@@ -436,6 +436,94 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
     return groupLibrarySeries(members).firstOrNull?.entries ?? members;
   }
 
+  /// Series and other cycles of the library, by name.
+  List<MediaCycle> get cycles {
+    final groups = <String, List<LibraryEntry>>{};
+    for (final entry in _entries) {
+      if (isLibraryDeleted(entry.item) ||
+          '${entry.item.value('series') ?? ''}'.trim().isEmpty) {
+        continue;
+      }
+      (groups[librarySeriesKey(entry.item)] ??= []).add(entry);
+    }
+    return [
+      for (final e in groups.entries)
+        MediaCycle(
+          e.key,
+          '${e.value.first.item.value('series')}'.trim(),
+          e.value.first.item.mediaType,
+          e.value,
+        ),
+    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
+
+  MediaCycle? cycleByKey(String key) =>
+      cycles.where((cycle) => cycle.key == key).firstOrNull;
+
+  /// What every season of a cycle shares: its type, name and ID, creators,
+  /// genres, original title, country and cover. A new season starts with
+  /// these; the newest card that has a value supplies it.
+  Map<String, dynamic> cycleDefaults(String key) {
+    final parts = cycle(key);
+    if (parts.isEmpty) return const {};
+    final newest = [...parts]
+      ..sort((a, b) => b.item.modifiedAt.compareTo(a.item.modifiedAt));
+    Object? shared(Object? Function(LibraryItem) read) {
+      for (final entry in newest) {
+        final value = read(entry.item);
+        if (value is List
+            ? value.isNotEmpty
+            : '${value ?? ''}'.trim().isNotEmpty) {
+          return value;
+        }
+      }
+      return null;
+    }
+
+    final first = parts.first.item;
+    return {
+      'series': '${first.value('series')}'.trim(),
+      'pepehub_series_id': first.values['pepehub_series_id'],
+      'author': shared((item) => item.value('author')) ?? <String>[],
+      'genre': shared((item) => item.value('genre')) ?? <String>[],
+      'originalTitle': ?shared((item) => item.values['originalTitle']),
+      'country': ?shared((item) => item.values['country']),
+      'cover': ?shared((item) => item.value('cover')),
+    };
+  }
+
+  /// Shared details of a whole cycle, written into every season at once:
+  /// a series is described once.
+  Future<void> updateCycle(
+    String key, {
+    required String type,
+    required Map<String, dynamic> values,
+  }) async {
+    final ids = {for (final e in cycle(key)) e.item.id};
+    if (ids.isEmpty) return;
+    final name = '${values['series'] ?? ''}'.trim();
+    if (name.isEmpty || name.length > 300) {
+      throw ArgumentError('Название: от 1 до 300 знаков');
+    }
+    if (!mediaLibraryTypes.containsKey(type)) {
+      throw ArgumentError('Неизвестный тип: $type');
+    }
+    await repository.mutate((cards) async {
+      for (final id in ids) {
+        final card = cards[id];
+        if (card == null) continue;
+        cards[id] = LibraryEntry(
+          personalLibraryItem(id, type, {
+            ...card.item.values,
+            ...values,
+            'unit': mediaUnit(type),
+          }),
+        );
+      }
+    });
+    await loadCached();
+  }
+
   // --- links to media files on this device ---------------------------------
 
   static const _linkPrefix = 'media-library-link:';
@@ -498,4 +586,24 @@ class MediaLibraryLink {
   /// Module of the season inside the item («Сезон 2»), if the card is one.
   final String? season;
   const MediaLibraryLink(this.itemId, {this.season});
+}
+
+/// A series (or a cycle of films or courses) in the library.
+class MediaCycle {
+  final String key, name, type;
+  final List<LibraryEntry> entries;
+  const MediaCycle(this.key, this.name, this.type, this.entries);
+
+  /// Season numbers of its cards.
+  Set<num> get parts => {
+    for (final e in entries)
+      ?num.tryParse('${e.item.value('seriesIndex') ?? ''}'),
+  };
+
+  /// The card of season [index], if the cycle has one.
+  LibraryEntry? part(num index) => entries
+      .where(
+        (e) => num.tryParse('${e.item.value('seriesIndex') ?? ''}') == index,
+      )
+      .firstOrNull;
 }

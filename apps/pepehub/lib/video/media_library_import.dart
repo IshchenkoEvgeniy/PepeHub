@@ -29,7 +29,7 @@ class MediaLibraryProposal {
 }
 
 final _season = RegExp(
-  r'(?:сезон|season|s)\s*0*(\d{1,3})',
+  r'(?:^|[\s._\-\[(])(?:сезон|season|s)\s*0*(\d{1,3})(?!\d)',
   caseSensitive: false,
 );
 
@@ -197,4 +197,135 @@ Future<String?> _cover(
     // A card without a cover is still worth saving.
     return null;
   }
+}
+
+/// A series of the library the folder [title] most likely belongs to: the
+/// same name, or a name the folder's title contains («Dark Season 1» →
+/// «Dark»). Only series and anime cycles qualify.
+MediaCycle? mediaMatchingCycle(MediaLibrary library, String title) {
+  final folder = seriesTextKey(title);
+  if (folder.isEmpty) return null;
+  MediaCycle? best;
+  for (final cycle in library.cycles) {
+    if (cycle.type != 'series' && cycle.type != 'anime') continue;
+    final name = seriesTextKey(cycle.name);
+    if (name.isEmpty) continue;
+    if (name == folder) return cycle;
+    final related = folder.contains(name) || name.contains(folder);
+    if (related && (best == null || name.length > best.name.length)) {
+      best = cycle;
+    }
+  }
+  return best;
+}
+
+/// One season of a folder as it will be saved: a new card of the series or
+/// an update of the season card it already has.
+class MediaSeasonPlan {
+  final MediaLibraryProposal proposal;
+  final LibraryItem item;
+  final num season;
+
+  /// The series already had this season: its rating, notes and details
+  /// stay, the watch history only moves it forward.
+  final bool updates;
+  const MediaSeasonPlan(
+    this.proposal,
+    this.item,
+    this.season, {
+    required this.updates,
+  });
+}
+
+int _rank(String status) => switch (status) {
+  'finished' => 3,
+  'abandoned' => 2,
+  'paused' => 1,
+  _ => 0,
+};
+
+/// Seasons of a folder placed into a series: [cycle] of the library, or a
+/// new series named [name]. Details shared by the series (creators, genres,
+/// cover…) come from it; the files give the season, its status, dates and
+/// episodes. [whole] is the season of a folder not split into seasons.
+List<MediaSeasonPlan> mediaPlanSeasons(
+  MediaLibrary library,
+  List<MediaLibraryProposal> proposals, {
+  MediaCycle? cycle,
+  String? name,
+  String type = 'series',
+  num whole = 1,
+}) {
+  final defaults = cycle == null
+      ? <String, dynamic>{
+          'series': (name ?? '').trim(),
+          'pepehub_series_id': uuid.v4(),
+        }
+      : library.cycleDefaults(cycle.key);
+  final kind = cycle?.type ?? type;
+  final result = <MediaSeasonPlan>[];
+  for (final proposal in proposals) {
+    final from = proposal.item;
+    final season = num.tryParse('${from.value('seriesIndex') ?? ''}') ?? whole;
+    final existing = cycle?.part(season)?.item;
+    final status = '${from.value('status')}';
+    if (existing != null) {
+      final before = mediaStatus(existing);
+      final next = _rank(status) > _rank(before) ? status : before;
+      num? most(String field) {
+        final a = num.tryParse('${existing.value(field) ?? ''}'),
+            b = num.tryParse('${from.value(field) ?? ''}');
+        return a == null ? b : (b == null || a >= b ? a : b);
+      }
+
+      String? date(String field, {required bool earliest}) {
+        final a = '${existing.value(field) ?? ''}'.trim(),
+            b = '${from.value(field) ?? ''}'.trim();
+        if (a.isEmpty) return b.isEmpty ? null : b;
+        if (b.isEmpty) return a;
+        return (a.compareTo(b) < 0) == earliest ? a : b;
+      }
+
+      result.add(
+        MediaSeasonPlan(
+          proposal,
+          existing.withValues({
+            ...existing.values,
+            'status': next,
+            'total': most('total'),
+            'progress': most('progress'),
+            'startDate': date('startDate', earliest: true),
+            'endDate': next == 'finished'
+                ? date('endDate', earliest: false)
+                : existing.value('endDate'),
+            if ('${existing.value('cover') ?? ''}'.isEmpty)
+              'cover': from.value('cover'),
+          }),
+          season,
+          updates: true,
+        ),
+      );
+      continue;
+    }
+    result.add(
+      MediaSeasonPlan(
+        proposal,
+        mediaLibraryItem(kind, {
+          ...mediaDraftValues(kind, status: status),
+          ...defaults,
+          'title': mediaPartLabel(kind, season),
+          'seriesIndex': season,
+          'status': status,
+          'total': from.value('total'),
+          'progress': from.value('progress'),
+          'startDate': from.value('startDate'),
+          'endDate': from.value('endDate'),
+          'cover': defaults['cover'] ?? from.value('cover'),
+        }),
+        season,
+        updates: false,
+      ),
+    );
+  }
+  return result;
 }

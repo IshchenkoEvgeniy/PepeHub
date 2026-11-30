@@ -9,6 +9,7 @@ import '../library/personal_library.dart';
 import '../ui/shelf_components.dart';
 import 'media_editor_page.dart';
 import 'media_library.dart';
+import 'media_series_editor_page.dart';
 
 /// Opens the files of a linked video item, if this device has them.
 typedef MediaOpenFiles = Future<void> Function(MediaLibraryLink link);
@@ -370,7 +371,25 @@ class MediaCyclePage extends StatelessWidget {
           ? 1
           : indexes.reduce((a, b) => a > b ? a : b).floor() + 1;
       return Scaffold(
-        appBar: AppBar(title: Text(name)),
+        appBar: AppBar(
+          title: Text(name),
+          actions: [
+            IconButton(
+              key: const ValueKey('media-cycle-edit'),
+              tooltip: 'Изменить сериал',
+              onPressed: () => Navigator.push<bool>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => MediaSeriesEditorPage(
+                    library: library,
+                    cycleKey: cycleKey,
+                  ),
+                ),
+              ),
+              icon: const Icon(Icons.edit_outlined),
+            ),
+          ],
+        ),
         floatingActionButton: FloatingActionButton.extended(
           key: const ValueKey('media-cycle-add'),
           onPressed: () => openMediaEditor(

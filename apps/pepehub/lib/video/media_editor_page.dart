@@ -119,6 +119,34 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
     return ids.length == 1 ? ids.single : uuid.v4();
   }
 
+  /// A season joining a series of the library takes what the series shares:
+  /// type, creators, genres, original title and cover — where this card
+  /// has nothing of its own yet.
+  void _fromCycle(String value) {
+    final key = seriesTextKey(value);
+    final match = widget.library.cycles
+        .where((c) => seriesTextKey(c.name) == key)
+        .firstOrNull;
+    if (match == null) return;
+    final shared = widget.library.cycleDefaults(match.key);
+    type = match.type;
+    if (creator.text.trim().isEmpty) {
+      creator.text = metadataStrings(shared['author']).join(', ');
+    }
+    if (genre.text.trim().isEmpty) {
+      genre.text = metadataStrings(shared['genre']).join(', ');
+    }
+    if (original.text.trim().isEmpty) {
+      original.text = '${shared['originalTitle'] ?? ''}';
+    }
+    cover ??= CoverSync.referenceHash('${shared['cover'] ?? ''}');
+    if (part.text.trim().isEmpty) {
+      final parts = match.parts;
+      part.text =
+          '${parts.isEmpty ? 1 : parts.reduce((a, b) => a > b ? a : b) + 1}';
+    }
+  }
+
   Future<void> _save() async {
     final name = cycle.text.trim();
     num? number(TextEditingController c) =>
@@ -355,7 +383,10 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
                           (name) => name.toLowerCase().contains(needle),
                         );
                       },
-                      onSelected: (value) => setState(() => cycle.text = value),
+                      onSelected: (value) => setState(() {
+                        cycle.text = value;
+                        _fromCycle(value);
+                      }),
                       fieldViewBuilder: (context, controller, focus, submit) {
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 12),

@@ -1608,9 +1608,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/video_library_page.dart": {
-    "mtime": 1796060041.1618333,
-    "seen": 1796060110.3385417,
-    "ast_hash": "1e8b526f80d1bb2ecbe6535c054dc2c8",
+    "mtime": 1796062188.2528155,
+    "seen": 1796062698.119818,
+    "ast_hash": "ac5d720ec4f22537284d9862713941c2",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/video_mini_player.dart": {
@@ -1710,9 +1710,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/pubspec.yaml": {
-    "mtime": 1796056391.2675357,
-    "seen": 1796060110.3385704,
-    "ast_hash": "fe2b60519707d0c76173f8c13500879e",
+    "mtime": 1796060255.5838597,
+    "seen": 1796062698.1198468,
+    "ast_hash": "b2463f6909ef3fdfc590178ba614988c",
     "semantic_hash": ""
   },
   "apps/pepehub/test/android_book_files_test.dart": {
@@ -5574,51 +5574,69 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_editor_page.dart": {
-    "mtime": 1796059053.669088,
-    "seen": 1796060110.3384998,
-    "ast_hash": "a79d2f00d981e31b5effd7a7df479381",
+    "mtime": 1796062256.6688962,
+    "seen": 1796062698.1197705,
+    "ast_hash": "2e97df47ecfd7e86949b7febc0dc3e95",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_library.dart": {
-    "mtime": 1796058818.676331,
-    "seen": 1796060110.3385031,
-    "ast_hash": "530560404055e949645203512ef01696",
+    "mtime": 1796062055.8250046,
+    "seen": 1796062698.1197748,
+    "ast_hash": "e5a3bf4f11eb92ba32be34e104e40ac0",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_library_import.dart": {
-    "mtime": 1796059465.1073225,
-    "seen": 1796060110.338504,
-    "ast_hash": "2e6891312808170c0c4ba6eadb1fb7b3",
+    "mtime": 1796062168.6988442,
+    "seen": 1796062698.119776,
+    "ast_hash": "27bd68a4870909f283bf6ecfb47a5040",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_library_page.dart": {
-    "mtime": 1796059444.0770369,
-    "seen": 1796060110.3385055,
-    "ast_hash": "50a09069a07369560b5b58c7d1e12e99",
+    "mtime": 1796062256.6669025,
+    "seen": 1796062698.1197777,
+    "ast_hash": "049f37caf3cc270defe3ee1c7306c898",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_work_page.dart": {
-    "mtime": 1796059443.3267024,
-    "seen": 1796060110.3385065,
-    "ast_hash": "aa677eaab8892419f0499a10f6b799cc",
+    "mtime": 1796062256.6678994,
+    "seen": 1796062698.1197822,
+    "ast_hash": "6314d7e6e543197649faef8faa314ca8",
     "semantic_hash": ""
   },
   "apps/pepehub/test/media_library_test.dart": {
-    "mtime": 1796059755.5617292,
-    "seen": 1796060110.3386595,
-    "ast_hash": "d88958a3f328b82bdb9f989a3093edd3",
+    "mtime": 1796062388.6452377,
+    "seen": 1796062698.119936,
+    "ast_hash": "0a991fe8f728b2a2572e98de6e4bb21f",
     "semantic_hash": ""
   },
   "apps/pepehub/test/media_library_widget_test.dart": {
-    "mtime": 1796059582.2888336,
-    "seen": 1796060110.338661,
-    "ast_hash": "687ecb1e8b1edd2c0488a5510aa8ba30",
+    "mtime": 1796062429.726637,
+    "seen": 1796062698.1199372,
+    "ast_hash": "9a695ef85189c85532e6e535b48fcc64",
     "semantic_hash": ""
   },
   "docs/releases/RELEASE_0342.md": {
     "mtime": 1796056381.9448614,
     "seen": 1796060110.339265,
     "ast_hash": "0813b7932b610a1a1cf8fb486286044c",
+    "semantic_hash": ""
+  },
+  "apps/pepehub/lib/video/media_series_dialog.dart": {
+    "mtime": 1796062168.7752619,
+    "seen": 1796062698.1197793,
+    "ast_hash": "031c2afac15c8a60eacddbd7f82180a9",
+    "semantic_hash": ""
+  },
+  "apps/pepehub/lib/video/media_series_editor_page.dart": {
+    "mtime": 1796062234.4564657,
+    "seen": 1796062698.1197808,
+    "ast_hash": "1797bd44887ba19dd9ed9a2e7d8cb534",
+    "semantic_hash": ""
+  },
+  "docs/releases/RELEASE_0350.md": {
+    "mtime": 1796060247.2266328,
+    "seen": 1796062698.1204453,
+    "ast_hash": "51aba0c08ef06515696ea7c6eace9755",
     "semantic_hash": ""
   },
   "package-lock.json": {

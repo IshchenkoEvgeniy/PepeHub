@@ -6,6 +6,7 @@ import '../library/metadata_values.dart';
 import '../library/models.dart';
 import '../ui/shelf_components.dart';
 import 'media_library.dart';
+import 'media_series_editor_page.dart';
 import 'media_work_page.dart';
 
 /// Orders of the media library, as the sort menu names them.
@@ -62,8 +63,55 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
   String get _sortKey =>
       widget.planned ? 'media-planned-sort' : 'media-library-sort';
 
-  /// Opens the editor for a new card of this tab.
-  Future<void> add() => openMediaEditor(
+  /// A new card of this tab. The library asks first: one card (a film, a
+  /// course) or a series described once with its seasons.
+  Future<void> add() async {
+    if (!widget.planned) {
+      final choice = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        builder: (sheet) => SafeArea(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                key: const ValueKey('media-add-single'),
+                leading: const Icon(Icons.movie_outlined),
+                title: const Text('Фильм, курс или отдельная карточка'),
+                onTap: () => Navigator.pop(sheet, 'single'),
+              ),
+              ListTile(
+                key: const ValueKey('media-add-series'),
+                leading: const Icon(Icons.live_tv_outlined),
+                title: const Text('Сериал или аниме по сезонам'),
+                subtitle: const Text(
+                  'Данные сериала заполняются один раз — сезоны из «Медиа» '
+                  'подхватят их сами',
+                ),
+                onTap: () => Navigator.pop(sheet, 'series'),
+              ),
+            ],
+          ),
+        ),
+      );
+      if (choice == null || !mounted) return;
+      if (choice == 'series') {
+        await Navigator.push<bool>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => MediaSeriesEditorPage(
+              library: widget.library,
+              type: type == 'anime' ? 'anime' : 'series',
+            ),
+          ),
+        );
+        return;
+      }
+    }
+    await _single();
+  }
+
+  Future<void> _single() => openMediaEditor(
     context,
     widget.library,
     mediaLibraryItem(type == 'all' ? 'movie' : type, {
