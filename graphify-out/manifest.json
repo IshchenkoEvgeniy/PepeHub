@@ -552,9 +552,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/media/audio_controller.dart": {
-    "mtime": 1794160569.4326432,
-    "seen": 1795159690.6286583,
-    "ast_hash": "2512ea946fbc83bd38336fcfa564b2fb",
+    "mtime": 1796042995.8346715,
+    "seen": 1796043516.9288735,
+    "ast_hash": "81beac103d7abbf8e4592c42d58f73de",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/media/audio_focus.dart": {
@@ -1710,9 +1710,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/pubspec.yaml": {
-    "mtime": 1795791355.6057858,
-    "seen": 1795792786.9628713,
-    "ast_hash": "51eecd88b036734c742640dc539dc63f",
+    "mtime": 1795811182.9770977,
+    "seen": 1796043516.929489,
+    "ast_hash": "e4568f1e3988891a937c903c22a603f2",
     "semantic_hash": ""
   },
   "apps/pepehub/test/android_book_files_test.dart": {
@@ -4584,9 +4584,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/ui/audio_timeline.dart": {
-    "mtime": 1795555468.6930747,
-    "seen": 1795555803.1516266,
-    "ast_hash": "3559bc989c588f687f3fe9c40bda49d8",
+    "mtime": 1796042888.3783188,
+    "seen": 1796043516.929184,
+    "ast_hash": "0396bc0c314af1b38b0578a07c42b979",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/ui/navigation_layout.dart": {
@@ -5556,9 +5556,15 @@
     "semantic_hash": ""
   },
   "docs/releases/RELEASE_0340.md": {
-    "mtime": 1795792836.1523547,
-    "seen": 1795792962.568171,
-    "ast_hash": "3e52a84481e13ecd615694091e18de3d",
+    "mtime": 1795811174.5273254,
+    "seen": 1796043516.9308023,
+    "ast_hash": "d6116298b54ed00f41944e92a7b214c6",
+    "semantic_hash": ""
+  },
+  "apps/pepehub/test/audio_write_queue_test.dart": {
+    "mtime": 1796042970.1985042,
+    "seen": 1796043516.9295614,
+    "ast_hash": "496945b080036651fdc0de7a798ae7a3",
     "semantic_hash": ""
   },
   "package-lock.json": {

@@ -1441,18 +1441,32 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
       _journalPending.add(() => journal.appendListening(segment));
     }
     sampler.pending.clear();
-    _journalWrites = _journalWrites
-        .then((_) async {
-          while (_journalPending.isNotEmpty) {
-            await _journalPending.first();
-            _journalPending.removeAt(0);
-          }
-        })
-        .catchError((Object e) {
-          error = 'Не удалось записать подробный журнал: ${describeError(e)}';
-          _notify();
-        });
+    _journalWrites = _journalWrites.then((_) async {
+      // A write that fails is dropped: kept at the head, it would fail again
+      // on every flush and hold back everything heard after it.
+      final failure = await _drain(_journalPending);
+      if (failure != null) {
+        error =
+            'Не удалось записать подробный журнал: ${describeError(failure)}';
+        _notify();
+      }
+    });
     return _journalWrites;
+  }
+
+  /// Runs queued writes in order. Each one leaves the queue whether it
+  /// succeeds or not; the first failure is returned after the rest ran.
+  static Future<Object?> _drain(List<Future<void> Function()> queue) async {
+    Object? failure;
+    while (queue.isNotEmpty) {
+      final write = queue.removeAt(0);
+      try {
+        await write();
+      } catch (e) {
+        failure ??= e;
+      }
+    }
+    return failure;
   }
 
   Future<void> _loadChapters(LocalAsset asset) async {
@@ -1828,29 +1842,34 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
             ),
           );
         }
-        if (id != null && start != null && activeSeconds > 0) {
-          await assets.repository.put('session', id, {
-            'bookId': asset.bookId,
-            'kind': 'listening',
-            'startedAt': start.toIso8601String(),
-            'endedAt': end.toIso8601String(),
-            'activeSeconds': activeSeconds,
-            // The protocol requires an IANA zone. Platform abbreviations and
-            // Windows display names are not IANA IDs; retain the actual local
-            // offset separately for the journal's day boundaries.
-            'timezone': 'UTC',
-            'offsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
-            'source': 'player',
-          }, coalesce: true);
-        }
       });
     });
+    // The statistics session is written apart from the position: a session
+    // that cannot be saved (deleted in statistics meanwhile) must not take
+    // the listening position down with it.
+    if (id != null && start != null && activeSeconds > 0) {
+      _pendingWrites.add(
+        () => assets.repository.put('session', id, {
+          'bookId': asset.bookId,
+          'kind': 'listening',
+          'startedAt': start.toIso8601String(),
+          'endedAt': end.toIso8601String(),
+          'activeSeconds': activeSeconds,
+          // The protocol requires an IANA zone. Platform abbreviations and
+          // Windows display names are not IANA IDs; retain the actual local
+          // offset separately for the journal's day boundaries.
+          'timezone': 'UTC',
+          'offsetMinutes': DateTime.now().timeZoneOffset.inMinutes,
+          'source': 'player',
+        }, coalesce: true),
+      );
+    }
     _writes = _writes
         .then((_) async {
-          while (_pendingWrites.isNotEmpty) {
-            await _pendingWrites.first();
-            _pendingWrites.removeAt(0);
-          }
+          // A failed write leaves the queue: kept at its head, it would fail
+          // again before every later save, so no newer position would ever
+          // be stored and the book would reopen at the old place.
+          final failure = await _drain(_pendingWrites);
           await flushJournal();
           // Folder snapshots are independent of the durable local checkpoint.
           // A slow SAF provider must not hold Pause, Play or the command queue.
@@ -1866,6 +1885,7 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
                   if (!_closed) _notify();
                 }),
           );
+          if (failure != null) throw failure;
         })
         .catchError((Object e) {
           error =

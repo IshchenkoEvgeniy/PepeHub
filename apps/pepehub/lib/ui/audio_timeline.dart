@@ -22,6 +22,9 @@ class AudioTimeline extends StatefulWidget {
   /// Journal rows read for the list: about two weeks of daily listening.
   static const limit = 800;
 
+  /// Delay between a journal change and the list refresh.
+  static const refreshDelay = Duration(seconds: 30);
+
   @override
   State<AudioTimeline> createState() => _AudioTimelineState();
 }
@@ -55,15 +58,20 @@ class _AudioTimelineState extends State<AudioTimeline> {
     super.dispose();
   }
 
-  /// Listening is journaled every few seconds; refresh calmly.
+  /// Listening is journaled every ten seconds while playing; refresh calmly.
+  /// A pending refresh is kept rather than restarted, so steady playback
+  /// still updates the list, at most twice a minute.
   void _journalChanged() {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(seconds: 5), () {
-      if (mounted) _load();
+    if (_debounce?.isActive ?? false) return;
+    _debounce = Timer(AudioTimeline.refreshDelay, () {
+      if (mounted) _load(flush: false);
     });
   }
 
-  void _load() {
+  /// [flush] writes what was just heard before reading. Only the first load
+  /// does it: a flush is itself a journal change, so flushing on refresh
+  /// kept the list reloading for as long as the book played.
+  void _load({bool flush = true}) {
     final id = controller.current?.bookId;
     book = id;
     if (id == null) {
@@ -71,7 +79,13 @@ class _AudioTimelineState extends State<AudioTimeline> {
       return;
     }
     final next = () async {
-      await controller.flushJournal();
+      if (flush) {
+        // Show the journal even if a slow write holds the queue.
+        await controller.flushJournal().timeout(
+          const Duration(seconds: 2),
+          onTimeout: () {},
+        );
+      }
       final rows = await controller.journal.list(
         'audio_event',
         bookId: id,
