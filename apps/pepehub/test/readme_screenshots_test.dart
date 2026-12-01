@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/foundation.dart' show debugPrintSynchronously;
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/testing.dart';
 import 'package:pepehub/audio/audio_journal.dart';
@@ -17,7 +18,6 @@ import 'package:pepehub/audio/m4b_chapters.dart';
 import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
 import 'package:pepehub/library/library_service.dart';
-import 'package:pepehub/library/models.dart';
 import 'package:pepehub/main.dart';
 import 'package:pepehub/media/asset_store.dart';
 import 'package:pepehub/media/audio_controller.dart';
@@ -58,6 +58,9 @@ import 'package:pepehub/ui/statistics_exchange_page.dart';
 import 'package:pepehub/diagnostics/error_log_page.dart';
 import 'package:pepehub/ui/import_folder_page.dart';
 import 'package:pepehub/video/video_repository.dart';
+import 'package:pepehub/video/media_library.dart';
+import 'package:pepehub/video/models.dart';
+import 'package:pepehub/video/video_thumbnails.dart';
 import 'package:pepehub/vocabulary/vocabulary_repository.dart';
 
 class DocumentationPlayer extends ChangeNotifier implements AudioController {
@@ -236,9 +239,121 @@ Future<File> demoCover(Directory directory, int index) async {
   return file;
 }
 
+const demoPalette = [
+  Color(0xff315263),
+  Color(0xff6d463f),
+  Color(0xff38594e),
+  Color(0xff5b486d),
+  Color(0xff78603b),
+  Color(0xff374574),
+  Color(0xff6a3550),
+  Color(0xff2f5d62),
+];
+
+/// A 2:3 poster of a demo film or series: a colour field and its title.
+Future<Uint8List> demoPoster(String title, String top, int index) async {
+  final recorder = ui.PictureRecorder();
+  final painter = Canvas(recorder);
+  final color = demoPalette[index % demoPalette.length];
+  painter.drawRect(const Rect.fromLTWH(0, 0, 360, 540), Paint()..color = color);
+  painter.drawCircle(
+    Offset(80.0 + index * 37 % 200, 150),
+    170,
+    Paint()..color = const Color(0xfff3e3c3).withValues(alpha: .12),
+  );
+  painter.drawRect(
+    const Rect.fromLTWH(0, 380, 360, 160),
+    Paint()..color = const Color(0xff0b1219).withValues(alpha: .45),
+  );
+  void text(String value, double y, double size, String family) {
+    (TextPainter(
+      text: TextSpan(
+        text: value,
+        style: TextStyle(
+          fontFamily: family,
+          fontSize: size,
+          color: const Color(0xfffbefda),
+          height: 1.1,
+        ),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout(maxWidth: 300)).paint(painter, Offset(30, y));
+  }
+
+  text(top.toUpperCase(), 40, 15, 'Onest');
+  text(title, 400, 40, 'CormorantGaramond');
+  final picture = recorder.endRecording(),
+      image = await picture.toImage(360, 540);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  picture.dispose();
+  return bytes!.buffer.asUint8List();
+}
+
+/// A 16:9 «frame» of a demo video: sky, sun and hills in [seed]'s colours.
+Future<Uint8List> demoFrame(int seed) async {
+  const skies = [
+    (Color(0xff1d3557), Color(0xffe9a66b)),
+    (Color(0xff0f2a3d), Color(0xff6fa8c8)),
+    (Color(0xff3a2348), Color(0xffd98479)),
+    (Color(0xff16302b), Color(0xff9cc49a)),
+    (Color(0xff2b2d42), Color(0xffef8354)),
+    (Color(0xff22344a), Color(0xffc9d6df)),
+  ];
+  final sky = skies[seed % skies.length];
+  final recorder = ui.PictureRecorder();
+  final painter = Canvas(recorder);
+  painter.drawRect(
+    const Rect.fromLTWH(0, 0, 640, 360),
+    Paint()
+      ..shader = ui.Gradient.linear(Offset.zero, const Offset(0, 360), [
+        sky.$1,
+        sky.$2,
+      ]),
+  );
+  painter.drawCircle(
+    Offset(120.0 + seed * 53 % 400, 120.0 + seed * 17 % 60),
+    46,
+    Paint()..color = const Color(0xfffff1d6).withValues(alpha: .9),
+  );
+  for (var layer = 0; layer < 2; layer++) {
+    final path = Path()..moveTo(0, 360);
+    for (var x = 0; x <= 640; x += 80) {
+      path.lineTo(
+        x.toDouble(),
+        230.0 + layer * 50 + ((x + seed * 31 + layer * 90) % 160 - 80) * .5,
+      );
+    }
+    path
+      ..lineTo(640, 360)
+      ..close();
+    painter.drawPath(
+      path,
+      Paint()..color = Color.lerp(sky.$1, Colors.black, .35 + layer * .25)!,
+    );
+  }
+  final picture = recorder.endRecording(),
+      image = await picture.toImage(640, 360);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  picture.dispose();
+  return bytes!.buffer.asUint8List();
+}
+
+/// Frames painted while seeding; the gallery never decodes a real file.
+class DemoFrames implements VideoFrameSource {
+  final Map<String, Uint8List> frames;
+  DemoFrames(this.frames);
+  @override
+  int get concurrency => 4;
+  @override
+  Future<Uint8List?> frame(VideoLesson lesson) =>
+      Future.value(frames[lesson.id]);
+}
+
 void main() {
   testWidgets(
-    'render README gallery from actual 0.19.0 widgets',
+    'render README gallery from the current widgets',
     (tester) async {
       debugPrintSynchronously('Loading fonts');
       await tester.runAsync(() async {
@@ -282,6 +397,13 @@ void main() {
         ),
       );
       final service = LibraryService(repo, client, assets: assets);
+      final videos = VideoRepository(repo);
+      final media = MediaLibrary(repo, assets: assets);
+      final frames = <String, Uint8List>{};
+      final thumbnails = VideoThumbnails(
+        source: DemoFrames(frames),
+        directory: () async => null,
+      );
       final key = GlobalKey();
       final output = Directory(
         Platform.environment['PEPEHUB_SCREENSHOT_OUT'] ??
@@ -430,6 +552,244 @@ void main() {
               ),
             );
           }
+          // Personal library: outcomes of the year with ratings and dates.
+          final year = DateTime.now().year;
+          String day(int month, int d) =>
+              '$year-${month.toString().padLeft(2, '0')}-${d.toString().padLeft(2, '0')}';
+          final store2 = service.covers!;
+          const cards = [
+            (0, 'book', 'finished', 9, 11, 24, 'Морские истории', 1),
+            (1, 'book', 'finished', 8, 10, 30, 'Морские истории', 2),
+            (2, 'audiobook', 'finished', 10, 9, 12, null, null),
+            (3, 'book', 'finished', 7, 8, 3, null, null),
+            (4, 'audiobook', 'paused', null, 0, 0, null, null),
+            (5, 'book', 'abandoned', 5, 0, 0, null, null),
+          ];
+          for (final c in cards) {
+            final audio = c.$2 == 'audiobook';
+            final draft = service.emptyDraft(audio: audio);
+            final finished = c.$3 == 'finished';
+            await service.add(
+              draft.withValues({
+                ...draft.values,
+                'title': demoTitles[c.$1],
+                'author': [demoAuthors[c.$1]],
+                'status': c.$3,
+                'rating': c.$4,
+                'startDate': finished ? day(c.$5, 1) : day(7, 10),
+                if (finished) 'endDate': day(c.$5, c.$6),
+                'total': audio ? 540 : 320,
+                'progress': finished ? (audio ? 540 : 320) : (audio ? 210 : 96),
+                'genre': ['Современная проза'],
+                'cover':
+                    'pepehub-cover:${await store2.upload(await covers[c.$1].readAsBytes())}',
+                if (c.$7 != null) 'series': c.$7,
+                if (c.$8 != null) 'seriesIndex': c.$8,
+              }),
+              '',
+            );
+          }
+
+          // Media files: a series by seasons, a course, films, a folder.
+          final mediaRoot = Directory('${temporary.path}/media');
+          await mediaRoot.create();
+          var fileNo = 0;
+          Future<List<VideoLesson>> folder(
+            String title,
+            List<(String, String, int)> files, {
+            bool course = false,
+            bool single = false,
+          }) async {
+            final sources = <VideoSourceDraft>[];
+            for (final file in files) {
+              final path = '${mediaRoot.path}/video-${fileNo++}.mp4';
+              await File(path).writeAsString('demo');
+              sources.add(
+                VideoSourceDraft(
+                  path,
+                  file.$2,
+                  module: file.$1,
+                  durationMs: file.$3 * 60000,
+                  size: file.$3 * 9000000,
+                ),
+              );
+            }
+            final item = await videos.addSources(
+              title: title,
+              root: single ? null : '${mediaRoot.path}/$title',
+              single: single,
+              course: course,
+              sources: sources,
+            );
+            final lessons = await videos.lessons(itemId: item.id);
+            for (final lesson in lessons) {
+              frames[lesson.id] = await demoFrame(fileNo * 7 + lesson.ordinal);
+            }
+            return lessons;
+          }
+
+          final harbor = await folder('Тихая гавань', [
+            for (var e = 1; e <= 6; e++) ('Сезон 1', 'Серия $e', 45),
+            for (var e = 1; e <= 4; e++) ('Сезон 2', 'Серия $e', 48),
+          ]);
+          final photo = await folder('Основы фотографии', [
+            ('Модуль 1. Камера', 'Выдержка и диафрагма', 18),
+            ('Модуль 1. Камера', 'Светочувствительность', 14),
+            ('Модуль 1. Камера', 'Фокус и резкость', 21),
+            ('Модуль 2. Кадр', 'Композиция', 25),
+            ('Модуль 2. Кадр', 'Свет у окна', 19),
+            ('Модуль 2. Кадр', 'Портрет на улице', 23),
+            ('Модуль 3. Обработка', 'Цвет и баланс белого', 27),
+          ], course: true);
+          final aurora = await folder('Северное сияние', [
+            ('', 'Северное сияние', 128),
+          ], single: true);
+          final city = await folder('Город без сна', [
+            ('', 'Город без сна', 112),
+          ], single: true);
+          await folder('Лето на Байкале', [
+            for (var e = 1; e <= 5; e++) ('', 'Байкал $e', 3 + e),
+          ]);
+          Future<void> watch(
+            VideoLesson lesson,
+            int daysAgo,
+            int hour,
+            int from,
+            int to, {
+            double speed = 1,
+          }) {
+            final start = DateTime(
+              now.year,
+              now.month,
+              now.day - daysAgo,
+              hour,
+            );
+            final wall = ((to - from) * 60000 / speed).round();
+            return videos.checkpoint(
+              lesson: lesson,
+              durationMs: lesson.durationMs,
+              progress: VideoProgress(
+                lessonId: lesson.id,
+                mediaVersion: lesson.mediaVersion,
+                positionMs: to * 60000,
+                speed: speed,
+                updatedAt: start.add(Duration(milliseconds: wall)),
+              ),
+              intervals: [
+                VideoInterval(
+                  id: uuid.v4(),
+                  sessionId: uuid.v4(),
+                  lessonId: lesson.id,
+                  mediaVersion: lesson.mediaVersion,
+                  mode: VideoActivityMode.visual,
+                  startedAt: start,
+                  offsetMinutes: start.timeZoneOffset.inMinutes,
+                  startMs: from * 60000,
+                  endMs: to * 60000,
+                  wallMs: wall,
+                  speed: speed,
+                ),
+              ],
+            );
+          }
+
+          for (var e = 0; e < 6; e++) {
+            await watch(harbor[e], 26 - e * 2, 21, 0, 45);
+          }
+          await watch(harbor[6], 9, 22, 0, 48);
+          await watch(harbor[7], 6, 21, 0, 48);
+          await watch(harbor[8], 1, 22, 0, 22);
+          for (var l = 0; l < 5; l++) {
+            await watch(
+              photo[l],
+              20 - l * 3,
+              8,
+              0,
+              photo[l].durationMs! ~/ 60000,
+              speed: 1.5,
+            );
+          }
+          await watch(photo[5], 2, 8, 0, 9, speed: 1.5);
+          await watch(aurora.single, 12, 20, 0, 128);
+          await watch(city.single, 3, 19, 0, 41);
+
+          // Media library: what was watched, with posters and ratings.
+          Future<String> poster(String title, String top, int i) async =>
+              'pepehub-cover:${await media.covers!.upload(await demoPoster(title, top, i))}';
+          const harborId = '0d6c3f4e-9a51-4b8e-8f3a-5c1e2b7d9a10';
+          await media.saveAll([
+            mediaLibraryItem('movie', {
+              ...mediaDraftValues('movie'),
+              'title': 'Северное сияние',
+              'year': 2019,
+              'author': ['Ирина Белова'],
+              'genre': ['драма'],
+              'rating': 9,
+              'endDate': day(now.month, now.day > 12 ? now.day - 12 : 1),
+              'cover': await poster('Северное сияние', 'Ирина Белова', 0),
+            }),
+            mediaLibraryItem('movie', {
+              ...mediaDraftValues('movie'),
+              'title': 'Остров туманов',
+              'year': 2015,
+              'author': ['Пётр Самойлов'],
+              'rating': 8,
+              'endDate': day(10, 18),
+              'cover': await poster('Остров туманов', 'Пётр Самойлов', 2),
+            }),
+            for (var season = 1; season <= 3; season++)
+              mediaLibraryItem('series', {
+                ...mediaDraftValues(
+                  'series',
+                  status: season == 1
+                      ? 'finished'
+                      : season == 2
+                      ? 'paused'
+                      : mediaUnwatchedStatus,
+                ),
+                'title': 'Сезон $season',
+                'series': 'Тихая гавань',
+                'seriesIndex': season,
+                'pepehub_series_id': harborId,
+                'author': ['Анна Ветрова'],
+                'year': 2020 + season,
+                'total': 6,
+                'progress': season == 1 ? 6 : (season == 2 ? 2 : 0),
+                if (season == 1) 'rating': 9,
+                if (season == 1) 'endDate': day(11, 15),
+                'cover': await poster('Тихая гавань', 'Сериал', 5),
+              }),
+            mediaLibraryItem('anime', {
+              ...mediaDraftValues('anime'),
+              'title': 'Лунный сад',
+              'year': 2021,
+              'author': ['Студия Кицунэ'],
+              'rating': 10,
+              'endDate': day(9, 7),
+              'cover': await poster('Лунный сад', 'Студия Кицунэ', 6),
+            }),
+            mediaLibraryItem('course', {
+              ...mediaDraftValues('course', status: 'paused'),
+              'title': 'Основы фотографии',
+              'author': ['Олег Ясный'],
+              'total': 7,
+              'progress': 5,
+              'cover': await poster('Основы фотографии', 'Курс', 4),
+            }),
+            mediaLibraryItem('movie', {
+              ...mediaDraftValues('movie', status: 'abandoned'),
+              'title': 'Белый маяк',
+              'year': 2012,
+              'rating': 4,
+              'cover': await poster('Белый маяк', 'Мария Кедрова', 1),
+            }),
+            for (final title in ['Последний рейс', 'Ветер перемен'])
+              mediaLibraryItem('movie', {
+                ...mediaDraftValues('movie', status: mediaPlannedStatus),
+                'title': title,
+                'cover': await poster(title, 'Хочу посмотреть', 3),
+              }),
+          ]);
         });
         debugPrintSynchronously('Seed ready');
         ShelfNavigation nav(PepeSection section) => ShelfNavigation(
@@ -442,6 +802,7 @@ void main() {
           Widget page, {
           Size size = const Size(1440, 1000),
           bool app = false,
+          Future<void> Function()? prepare,
         }) async {
           final filter = Platform.environment['PEPEHUB_SCREENSHOT_FILTER'];
           if (filter != null && !filter.split(',').contains(name)) return;
@@ -462,6 +823,13 @@ void main() {
                       child: MaterialApp(
                         debugShowCheckedModeBanner: false,
                         theme: AppTheme.data(Brightness.dark),
+                        locale: const Locale('ru'),
+                        supportedLocales: const [Locale('ru')],
+                        localizationsDelegates: const [
+                          GlobalMaterialLocalizations.delegate,
+                          GlobalWidgetsLocalizations.delegate,
+                          GlobalCupertinoLocalizations.delegate,
+                        ],
                         home: page,
                       ),
                     ),
@@ -486,10 +854,15 @@ void main() {
               final source = provider is ResizeImage
                   ? provider.imageProvider
                   : provider;
-              if (source is! FileImage) continue;
-              final codec = await ui.instantiateImageCodec(
-                await source.file.readAsBytes(),
-              );
+              final Uint8List bytes;
+              if (source is FileImage) {
+                bytes = await source.file.readAsBytes();
+              } else if (source is MemoryImage) {
+                bytes = source.bytes;
+              } else {
+                continue;
+              }
+              final codec = await ui.instantiateImageCodec(bytes);
               final frame = await codec.getNextFrame();
               codec.dispose();
               final cacheKey = await provider.obtainKey(
@@ -515,6 +888,13 @@ void main() {
                       child: MaterialApp(
                         debugShowCheckedModeBanner: false,
                         theme: AppTheme.data(Brightness.dark),
+                        locale: const Locale('ru'),
+                        supportedLocales: const [Locale('ru')],
+                        localizationsDelegates: const [
+                          GlobalMaterialLocalizations.delegate,
+                          GlobalWidgetsLocalizations.delegate,
+                          GlobalCupertinoLocalizations.delegate,
+                        ],
                         home: page,
                       ),
                     ),
@@ -531,6 +911,16 @@ void main() {
           if (name == 'notes' &&
               find.text(demoParagraphs[2]).evaluate().isNotEmpty) {
             await tester.tap(find.text(demoParagraphs[2]).first);
+            await tester.pumpAndSettle();
+          }
+          if (prepare != null) {
+            await prepare();
+            for (var frame = 0; frame < 4; frame++) {
+              await tester.runAsync(
+                () => Future<void>.delayed(const Duration(milliseconds: 250)),
+              );
+              await tester.pump(const Duration(milliseconds: 100));
+            }
             await tester.pumpAndSettle();
           }
           await tester.runAsync(() async {
@@ -594,8 +984,14 @@ void main() {
           'statistics',
           StatisticsHubPage(
             repository: repo,
+            library: service,
             navigation: nav(PepeSection.statistics),
           ),
+          prepare: () async {
+            if (DateTime.now().day < 15) {
+              await tester.tap(find.byTooltip('Предыдущий месяц').first);
+            }
+          },
         );
         await capture(
           'recommendations',
@@ -628,43 +1024,8 @@ void main() {
           size: const Size(1200, 1000),
         );
         player.dispose();
-        service.entries = [
-          for (var i = 0; i < 6; i++)
-            LibraryEntry(
-              LibraryItem(
-                id: uuid.v4(),
-                path: 'Книги/${demoTitles[i]}.md',
-                collectionId: 'book',
-                mediaType: 'book',
-                values: {
-                  'Title': demoTitles[i],
-                  'Author': demoAuthors[i],
-                  'Status': i == 2
-                      ? 'finished'
-                      : i < 2
-                      ? 'active'
-                      : 'planned',
-                  'Progress': i == 2
-                      ? 320
-                      : i < 2
-                      ? 130
-                      : 0,
-                  'Total': 320,
-                  'Series': i < 2 ? 'Морские истории' : '',
-                },
-                fields: const [
-                  LibraryField('Title', 'title', 'text'),
-                  LibraryField('Author', 'author', 'text'),
-                  LibraryField('Status', 'status', 'text'),
-                  LibraryField('Progress', 'progress', 'number'),
-                  LibraryField('Total', 'total', 'number'),
-                  LibraryField('Series', 'series', 'text'),
-                ],
-              ),
-            ),
-        ];
         await capture(
-          'obsidian',
+          'library',
           LibraryArchivePage(
             service: service,
             navigation: nav(PepeSection.library),
@@ -675,6 +1036,32 @@ void main() {
           'settings',
           SettingsPage(library: service),
           size: const Size(1200, 1000),
+        );
+        await capture(
+          'settings-mobile',
+          SettingsPage(library: service),
+          size: const Size(430, 932),
+        );
+        Widget mediaPage() => VideoLibraryPage(
+          repository: videos,
+          navigation: nav(PepeSection.video),
+          thumbnails: thumbnails,
+          mediaLibrary: media,
+        );
+        await repo.setMeta('media-tab', 'files');
+        await capture('media-files', mediaPage());
+        await capture('media-mobile', mediaPage(), size: const Size(430, 932));
+        await repo.setMeta('media-tab', 'library');
+        await capture('media-library', mediaPage());
+        await capture(
+          'media-statistics',
+          VideoStatisticsPage(repository: videos),
+          size: const Size(1200, 1000),
+          prepare: () async {
+            if (DateTime.now().day < 15) {
+              await tester.tap(find.byTooltip('Предыдущий месяц').first);
+            }
+          },
         );
         // Extra windows for the FigCraft design file (design/figcraft). Only
         // rendered when named in PEPEHUB_SCREENSHOT_FILTER, so the README
@@ -834,6 +1221,7 @@ void main() {
         );
         await tester.runAsync(() async {
           service.dispose();
+          media.dispose();
           client.close();
           appearance.dispose();
           await db.close();
