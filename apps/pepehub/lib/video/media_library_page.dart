@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../diagnostics/user_message.dart';
 import '../library/library_dates.dart';
 import '../library/library_features.dart';
 import '../library/metadata_values.dart';
@@ -7,6 +8,7 @@ import '../library/models.dart';
 import '../ui/shelf_components.dart';
 import 'media_library.dart';
 import 'media_series_editor_page.dart';
+import 'video_media_views.dart' show VideoSelectionBar;
 import 'media_work_page.dart';
 
 /// Orders of the media library, as the sort menu names them.
@@ -41,10 +43,17 @@ class _MediaRow {
   final LibraryItem? item;
   const _MediaRow.cycle(this.cycle) : item = null;
   const _MediaRow.item(this.item) : cycle = null;
+
+  /// Selection key: a series is chosen as a whole.
+  String get key => cycle != null ? 'cycle:${cycle!.key}' : 'item:${item!.id}';
 }
 
 class MediaLibraryViewState extends State<MediaLibraryView> {
   String query = '', type = 'all', status = 'all', sort = 'added';
+
+  /// Rows chosen for an action on several cards; null outside selection.
+  Set<String>? chosen;
+  bool working = false;
 
   @override
   void initState() {
@@ -193,19 +202,173 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
   void _open(Widget page) =>
       Navigator.push<void>(context, MaterialPageRoute(builder: (_) => page));
 
+  void _toggle(_MediaRow row) => setState(() {
+    final set = chosen ??= {};
+    if (!set.remove(row.key)) set.add(row.key);
+  });
+
+  /// Cards behind the chosen rows: every season of a chosen series.
+  List<LibraryItem> _chosenCards() {
+    final set = chosen ?? const {};
+    final result = <String, LibraryItem>{};
+    for (final key in set) {
+      if (key.startsWith('cycle:')) {
+        for (final e in widget.library.cycle(key.substring(6))) {
+          result[e.item.id] = e.item;
+        }
+      } else {
+        final id = key.substring(5);
+        final entry = widget.library.entries
+            .where((e) => e.item.id == id)
+            .firstOrNull;
+        if (entry != null) result[id] = entry.item;
+      }
+    }
+    return result.values.toList();
+  }
+
+  Future<void> _batch(
+    String done,
+    Future<void> Function(List<String> ids) action, {
+    Future<void> Function(List<String> ids)? undo,
+  }) async {
+    final ids = [for (final item in _chosenCards()) item.id];
+    if (ids.isEmpty || working) return;
+    setState(() => working = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await action(ids);
+      if (!mounted) return;
+      setState(() => chosen = null);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            persist: false,
+            content: Text(done),
+            action: undo == null
+                ? null
+                : SnackBarAction(label: 'Вернуть', onPressed: () => undo(ids)),
+          ),
+        );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
+    } finally {
+      if (mounted) setState(() => working = false);
+    }
+  }
+
+  static String _cards(int n) =>
+      '$n ${_plural(n, 'карточка', 'карточки', 'карточек')}';
+
+  Widget _selectionBar(List<_MediaRow> rows) {
+    final set = chosen!;
+    final cards = _chosenCards();
+    final none = cards.isEmpty || working;
+    final favorite =
+        cards.isNotEmpty &&
+        cards.every((item) => item.values['pepehub_favorite'] == true);
+    final allInCycles =
+        cards.isNotEmpty &&
+        cards.every(
+          (item) => '${item.value('series') ?? ''}'.trim().isNotEmpty,
+        );
+    return VideoSelectionBar(
+      key: const ValueKey('media-library-selection'),
+      count: set.length,
+      total: rows.length,
+      onClose: () => setState(() => chosen = null),
+      onSelectAll: () => setState(() {
+        if (set.length == rows.length) {
+          set.clear();
+        } else {
+          set.addAll(rows.map((row) => row.key));
+        }
+      }),
+      actions: [
+        if (widget.planned)
+          IconButton(
+            key: const ValueKey('media-batch-watched'),
+            tooltip: 'Просмотрено — в библиотеку',
+            onPressed: none
+                ? null
+                : () => _batch(
+                    'В библиотеку: ${_cards(cards.length)}',
+                    (ids) => widget.library.setStatus(ids, 'finished'),
+                    undo: (ids) =>
+                        widget.library.setStatus(ids, mediaPlannedStatus),
+                  ),
+            icon: const Icon(Icons.check_circle_outline),
+          )
+        else ...[
+          PopupMenuButton<String>(
+            key: const ValueKey('media-batch-status'),
+            tooltip: 'Изменить результат',
+            enabled: !none,
+            icon: const Icon(Icons.flag_outlined),
+            onSelected: (value) => _batch(
+              '${mediaStatusLabel(value)}: ${_cards(cards.length)}',
+              (ids) => widget.library.setStatus(ids, value),
+            ),
+            itemBuilder: (_) => [
+              for (final entry in mediaArchiveStatuses.entries)
+                PopupMenuItem(value: entry.key, child: Text(entry.value)),
+              if (allInCycles)
+                PopupMenuItem(
+                  value: mediaUnwatchedStatus,
+                  child: Text(mediaStatusLabel(mediaUnwatchedStatus)),
+                ),
+            ],
+          ),
+          IconButton(
+            key: const ValueKey('media-batch-favorite'),
+            tooltip: favorite ? 'Убрать из избранного' : 'В избранное',
+            onPressed: none
+                ? null
+                : () => _batch(
+                    favorite
+                        ? 'Убрано из избранного: ${_cards(cards.length)}'
+                        : 'В избранном: ${_cards(cards.length)}',
+                    (ids) => widget.library.setFavorite(ids, !favorite),
+                  ),
+            icon: Icon(favorite ? Icons.star : Icons.star_outline),
+          ),
+        ],
+        IconButton(
+          key: const ValueKey('media-batch-delete'),
+          tooltip: 'Удалить в корзину',
+          onPressed: none
+              ? null
+              : () => _batch(
+                  'В корзине: ${_cards(cards.length)}',
+                  widget.library.delete,
+                  undo: widget.library.restore,
+                ),
+          icon: const Icon(Icons.delete_outline),
+        ),
+      ],
+    );
+  }
+
   Widget _row(BuildContext context, _MediaRow row) {
     final item = row.item;
+    final set = chosen;
+    final selected = set?.contains(row.key);
     if (item != null) {
       return MediaLibraryRow(
         library: widget.library,
         item: item,
-        onTap: () => _open(
-          MediaWorkPage(
-            library: widget.library,
-            id: item.id,
-            openFiles: widget.openFiles,
-          ),
-        ),
+        selected: selected,
+        onLongPress: set == null ? () => _toggle(row) : null,
+        onTap: set != null
+            ? () => _toggle(row)
+            : () => _open(
+                MediaWorkPage(
+                  library: widget.library,
+                  id: item.id,
+                  openFiles: widget.openFiles,
+                ),
+              ),
       );
     }
     final cycle = row.cycle!;
@@ -231,14 +394,18 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
         if (average != null) 'оценка ${average.toStringAsFixed(1)}',
       ].join(' · '),
       showRating: false,
-      trailing: const Icon(Icons.chevron_right),
-      onTap: () => _open(
-        MediaCyclePage(
-          library: widget.library,
-          cycleKey: cycle.key,
-          openFiles: widget.openFiles,
-        ),
-      ),
+      selected: selected,
+      onLongPress: set == null ? () => _toggle(row) : null,
+      trailing: set == null ? const Icon(Icons.chevron_right) : null,
+      onTap: set != null
+          ? () => _toggle(row)
+          : () => _open(
+              MediaCyclePage(
+                library: widget.library,
+                cycleKey: cycle.key,
+                openFiles: widget.openFiles,
+              ),
+            ),
     );
   }
 
@@ -282,7 +449,7 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
       }
       final rows = _rows(source);
       final trash = widget.library.trash.length;
-      return CustomScrollView(
+      final list = CustomScrollView(
         slivers: [
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -384,6 +551,17 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                             ),
                       ],
                     ),
+                    IconButton(
+                      key: const ValueKey('media-select'),
+                      tooltip: 'Выбрать несколько',
+                      isSelected: chosen != null,
+                      onPressed: rows.isEmpty
+                          ? null
+                          : () => setState(
+                              () => chosen = chosen == null ? {} : null,
+                            ),
+                      icon: const Icon(Icons.checklist_rounded),
+                    ),
                     if (!widget.planned)
                       IconButton(
                         tooltip: trash == 0
@@ -450,6 +628,15 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
               itemBuilder: (context, i) => _row(context, rows[i]),
             ),
           ),
+        ],
+      );
+      if (chosen == null) return list;
+      // Rows filtered away are not acted on.
+      chosen!.retainAll(rows.map((row) => row.key));
+      return Column(
+        children: [
+          _selectionBar(rows),
+          Expanded(child: list),
         ],
       );
     },

@@ -19,10 +19,12 @@ Future<LibraryItem?> openMediaEditor(
   MediaLibrary library,
   LibraryItem item, {
   bool isNew = false,
+  MediaLibraryLink? link,
 }) => Navigator.push<LibraryItem>(
   context,
   MaterialPageRoute(
-    builder: (_) => MediaEditorPage(library: library, item: item, isNew: isNew),
+    builder: (_) =>
+        MediaEditorPage(library: library, item: item, isNew: isNew, link: link),
   ),
 );
 
@@ -478,11 +480,14 @@ class MediaLibraryRow extends StatelessWidget {
   final MediaLibrary library;
   final LibraryItem item;
   final String? title, subtitle;
-  final VoidCallback? onTap;
+  final VoidCallback? onTap, onLongPress;
   final Widget? trailing;
 
   /// A cycle row names its average in [subtitle] instead.
   final bool showRating;
+
+  /// Selection mode: whether the row is chosen; null outside it.
+  final bool? selected;
   const MediaLibraryRow({
     super.key,
     required this.library,
@@ -490,8 +495,10 @@ class MediaLibraryRow extends StatelessWidget {
     this.title,
     this.subtitle,
     this.onTap,
+    this.onLongPress,
     this.trailing,
     this.showRating = true,
+    this.selected,
   });
   @override
   Widget build(BuildContext context) {
@@ -514,16 +521,25 @@ class MediaLibraryRow extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: palette.panel,
+        color: selected == true ? palette.selected : palette.panel,
         borderRadius: BorderRadius.circular(14),
         child: InkWell(
           key: ValueKey('media-row:${item.id}'),
           borderRadius: BorderRadius.circular(14),
           onTap: onTap,
+          onLongPress: onLongPress,
           child: Padding(
             padding: const EdgeInsets.all(10),
             child: Row(
               children: [
+                if (selected != null)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Checkbox(
+                      value: selected,
+                      onChanged: onTap == null ? null : (_) => onTap!(),
+                    ),
+                  ),
                 MediaPoster(
                   path: library.coverPath(item),
                   type: item.mediaType,

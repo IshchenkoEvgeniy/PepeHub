@@ -26,6 +26,7 @@ import 'video_media_views.dart';
 import 'video_covers.dart';
 import 'video_media_status.dart';
 import 'video_media_tools.dart';
+import 'media_cover_frames.dart';
 import 'media_library.dart';
 import 'media_library_import.dart';
 import 'media_library_page.dart';
@@ -125,6 +126,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
   void initState() {
     super.initState();
     widget.repository.repository.externalChanges.addListener(_load);
+    widget.mediaLibrary?.videoFiles ??= MediaVideoFiles(widget.repository);
     _lifecycle = AppLifecycleListener(onResume: _upkeep);
     _load().then((_) => _upkeep());
   }
@@ -1779,6 +1781,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
       library,
       proposals.first.item,
       isNew: true,
+      link: proposals.first.link,
     );
     if (saved != null) {
       await library.setLink(saved.id, proposals.first.link);

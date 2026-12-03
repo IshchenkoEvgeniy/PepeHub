@@ -108,9 +108,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/android/app/src/main/kotlin/app/pepehub/pepehub/VideoFilesChannel.kt": {
-    "mtime": 1795809402.6686423,
-    "seen": 1795809560.8371553,
-    "ast_hash": "9470519957374d3ec46a1eac8829bcea",
+    "mtime": 1796151220.4344418,
+    "seen": 1796151879.8297052,
+    "ast_hash": "a6205b5308be0290a469e4636d87dbd3",
     "semantic_hash": ""
   },
   "apps/pepehub/android/app/src/main/kotlin/app/pepehub/pepehub/VideoWindowChannel.kt": {
@@ -1608,9 +1608,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/video_library_page.dart": {
-    "mtime": 1796062188.2528155,
-    "seen": 1796062698.119818,
-    "ast_hash": "ac5d720ec4f22537284d9862713941c2",
+    "mtime": 1796151350.0578384,
+    "seen": 1796151879.8300657,
+    "ast_hash": "29e33d01f85d5c717d3efe7f56b25d0f",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/video_mini_player.dart": {
@@ -1638,9 +1638,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/video_seek_previews.dart": {
-    "mtime": 1792004024.9358077,
-    "seen": 1795159690.6288905,
-    "ast_hash": "c4b3e74076cb1fba54c871b9793e199f",
+    "mtime": 1796151436.3111284,
+    "seen": 1796151879.8300798,
+    "ast_hash": "0aa2fd52aa8b072aaa1500353ad57667",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/video_session.dart": {
@@ -1710,9 +1710,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/pubspec.yaml": {
-    "mtime": 1796060255.5838597,
-    "seen": 1796062698.1198468,
-    "ast_hash": "b2463f6909ef3fdfc590178ba614988c",
+    "mtime": 1796062750.679057,
+    "seen": 1796151879.830114,
+    "ast_hash": "7141d14d5c42c74cc4d23d504671a376",
     "semantic_hash": ""
   },
   "apps/pepehub/test/android_book_files_test.dart": {
@@ -2442,9 +2442,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/test/readme_screenshots_test.dart": {
-    "mtime": 1794840193.8311777,
-    "seen": 1795159690.6290503,
-    "ast_hash": "02c495ba05d957febee8e2e913e08a40",
+    "mtime": 1796156546.0765166,
+    "seen": 1796156723.0059745,
+    "ast_hash": "9efda951b8a89f847b2ca9150b1bfe07",
     "semantic_hash": ""
   },
   "apps/pepehub/test/recommendations_actions_test.dart": {
@@ -3090,9 +3090,9 @@
     "semantic_hash": "d2e35d2bc7e42202583e3ee73841473e"
   },
   "README.md": {
-    "mtime": 1794329510.2663546,
-    "seen": 1795159690.629171,
-    "ast_hash": "d0faaeada1ac77e713e39ef5e058319f",
+    "mtime": 1796156675.1519344,
+    "seen": 1796156723.006196,
+    "ast_hash": "08e296cf8958e8c467433ccf1460a9d4",
     "semantic_hash": ""
   },
   "apps/pepehub/README.md": {
@@ -4236,99 +4236,51 @@
     "semantic_hash": ""
   },
   "docs/screenshots/books-desktop.png": {
-    "mtime": 1792782264.2559702,
-    "seen": 1795189708.448082,
-    "ast_hash": "fe0f54a5748c937ea4f735b5f0ecc4c4",
+    "mtime": 1796156461.3980472,
+    "seen": 1796156723.0066872,
+    "ast_hash": "cc4d2d83210543e5a2c96d5833a9c27a",
     "semantic_hash": ""
   },
   "docs/screenshots/books-mobile.png": {
-    "mtime": 1792782268.7792397,
-    "seen": 1795189708.448083,
-    "ast_hash": "2d531ab865f2b3e8262e2294181dec20",
-    "semantic_hash": ""
-  },
-  "docs/screenshots/devices.png": {
-    "mtime": 1792782322.359568,
-    "seen": 1795189708.448084,
-    "ast_hash": "0c5ca84fcdb6d2740e390ef65fa0bf15",
-    "semantic_hash": ""
-  },
-  "docs/screenshots/media.png": {
-    "mtime": 1792782321.0932505,
-    "seen": 1795189708.448085,
-    "ast_hash": "a8c7c6490921e30e01d19653fdf52cec",
-    "semantic_hash": ""
-  },
-  "docs/screenshots/music-mobile.png": {
-    "mtime": 1792782318.431002,
-    "seen": 1795189708.4480863,
-    "ast_hash": "803340f8ae11fcbdedb76cc1ad56f7ba",
-    "semantic_hash": ""
-  },
-  "docs/screenshots/music-statistics.png": {
-    "mtime": 1792782319.6722221,
-    "seen": 1795189708.4480872,
-    "ast_hash": "b5742063fdbc354ea1e1fbb464b952c8",
-    "semantic_hash": ""
-  },
-  "docs/screenshots/music.png": {
-    "mtime": 1792782317.2893512,
-    "seen": 1795189708.4480884,
-    "ast_hash": "caf91d731ffa5a484fa9d948c37ebb23",
+    "mtime": 1796156465.8512678,
+    "seen": 1796156723.0066884,
+    "ast_hash": "b5693a8587fe5b7ea8e20ef1dbbc1bb4",
     "semantic_hash": ""
   },
   "docs/screenshots/notes.png": {
-    "mtime": 1792782277.153198,
-    "seen": 1795189708.4480891,
-    "ast_hash": "e87884998dbe9a8c35236d44f238f9a3",
-    "semantic_hash": ""
-  },
-  "docs/screenshots/obsidian.png": {
-    "mtime": 1792782293.6437328,
-    "seen": 1795189708.4480903,
-    "ast_hash": "361d827fd1dd3b6b9f9d70da79c9464a",
+    "mtime": 1796156474.0824502,
+    "seen": 1796156723.0066967,
+    "ast_hash": "c5e896901e5b70513459b95d39d4ccc1",
     "semantic_hash": ""
   },
   "docs/screenshots/player.png": {
-    "mtime": 1792782289.421322,
-    "seen": 1795189708.4480915,
-    "ast_hash": "5b997ef3b4f9d013d9e6ae222ab2ed1a",
+    "mtime": 1796156488.3584313,
+    "seen": 1796156723.0066998,
+    "ast_hash": "18b789c7bc8f45f8a86e6e2a40cc6860",
     "semantic_hash": ""
   },
   "docs/screenshots/reader.png": {
-    "mtime": 1792782273.1139421,
-    "seen": 1795189708.4480927,
-    "ast_hash": "d5d8888621dcf711dee8230d42eef537",
+    "mtime": 1796156469.918579,
+    "seen": 1796156723.0067015,
+    "ast_hash": "9620c71651a9708ff9224737f54f07f3",
     "semantic_hash": ""
   },
   "docs/screenshots/recommendations.png": {
-    "mtime": 1792782285.4458778,
-    "seen": 1795189708.4480937,
-    "ast_hash": "4724886ca2a113e048300f45ce714011",
-    "semantic_hash": ""
-  },
-  "docs/screenshots/settings-catalog-desktop.png": {
-    "mtime": 1792964225.739655,
-    "seen": 1795189708.448095,
-    "ast_hash": "5a4d60f1c093773da372d3ae84f575d3",
-    "semantic_hash": ""
-  },
-  "docs/screenshots/settings-catalog-phone.png": {
-    "mtime": 1792964224.8258438,
-    "seen": 1795189708.4480965,
-    "ast_hash": "e0fc300a04d32e6e644d43b05b3ec7f5",
+    "mtime": 1796156484.0930274,
+    "seen": 1796156723.006703,
+    "ast_hash": "63701b809ec9577ef3e0311dcf6eb46c",
     "semantic_hash": ""
   },
   "docs/screenshots/settings.png": {
-    "mtime": 1792782297.642577,
-    "seen": 1795189708.4480975,
-    "ast_hash": "98559a5da961d95253171aae7c177b5b",
+    "mtime": 1796156496.8518615,
+    "seen": 1796156723.0067055,
+    "ast_hash": "f08e15ed837e18179fc945eab55bd68e",
     "semantic_hash": ""
   },
   "docs/screenshots/statistics.png": {
-    "mtime": 1792782281.4609382,
-    "seen": 1795189708.448099,
-    "ast_hash": "200b00b9b256f7bce967fd70f1bd47d4",
+    "mtime": 1796156479.9234552,
+    "seen": 1796156723.006707,
+    "ast_hash": "f25a536125a6d913427b47fcf9c8bdc9",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/pets/pet_rules.dart": {
@@ -5574,15 +5526,15 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_editor_page.dart": {
-    "mtime": 1796062256.6688962,
-    "seen": 1796062698.1197705,
-    "ast_hash": "2e97df47ecfd7e86949b7febc0dc3e95",
+    "mtime": 1796151812.2430239,
+    "seen": 1796151879.8300216,
+    "ast_hash": "3ff204e1e654f43f5bc3f7ce563d11ad",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_library.dart": {
-    "mtime": 1796062055.8250046,
-    "seen": 1796062698.1197748,
-    "ast_hash": "e5a3bf4f11eb92ba32be34e104e40ac0",
+    "mtime": 1796151377.5952969,
+    "seen": 1796151879.8300245,
+    "ast_hash": "5f973929addc1d477db735b268055291",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_library_import.dart": {
@@ -5592,15 +5544,15 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_library_page.dart": {
-    "mtime": 1796062256.6669025,
-    "seen": 1796062698.1197777,
-    "ast_hash": "049f37caf3cc270defe3ee1c7306c898",
+    "mtime": 1796151436.20773,
+    "seen": 1796151879.8300276,
+    "ast_hash": "675515fa3a404872aece0cbdfaffdb7c",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_work_page.dart": {
-    "mtime": 1796062256.6678994,
-    "seen": 1796062698.1197822,
-    "ast_hash": "6314d7e6e543197649faef8faa314ca8",
+    "mtime": 1796151377.9348614,
+    "seen": 1796151879.8300319,
+    "ast_hash": "b6ab369fa2de6cf4744e7ce0a3c89ac7",
     "semantic_hash": ""
   },
   "apps/pepehub/test/media_library_test.dart": {
@@ -5628,15 +5580,75 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_series_editor_page.dart": {
-    "mtime": 1796062234.4564657,
-    "seen": 1796062698.1197808,
-    "ast_hash": "1797bd44887ba19dd9ed9a2e7d8cb534",
+    "mtime": 1796151730.1570325,
+    "seen": 1796151879.830031,
+    "ast_hash": "385962284c2c041a4f97338a5829a6d4",
     "semantic_hash": ""
   },
   "docs/releases/RELEASE_0350.md": {
     "mtime": 1796060247.2266328,
     "seen": 1796062698.1204453,
     "ast_hash": "51aba0c08ef06515696ea7c6eace9755",
+    "semantic_hash": ""
+  },
+  "apps/pepehub/lib/video/media_cover_frames.dart": {
+    "mtime": 1796151614.93741,
+    "seen": 1796151879.8300195,
+    "ast_hash": "5a840fc950eb4e69d17c4f0afe71f01d",
+    "semantic_hash": ""
+  },
+  "apps/pepehub/test/media_library_batch_frames_test.dart": {
+    "mtime": 1796152366.6463308,
+    "seen": 1796152666.554844,
+    "ast_hash": "d2c2d60e0cf1a63547ee6e27fb7b5640",
+    "semantic_hash": ""
+  },
+  "docs/releases/RELEASE_0351.md": {
+    "mtime": 1796062743.3401432,
+    "seen": 1796151879.8307962,
+    "ast_hash": "4a7ec5758cd9a0624a2d0c30728a65b3",
+    "semantic_hash": ""
+  },
+  "docs/screenshots/library.png": {
+    "mtime": 1796156492.7341597,
+    "seen": 1796156723.0066898,
+    "ast_hash": "b4da421241ef17f7ae59879f64b0bb83",
+    "semantic_hash": ""
+  },
+  "docs/screenshots/media-files.png": {
+    "mtime": 1796156505.1227295,
+    "seen": 1796156723.0066917,
+    "ast_hash": "64edbb3835e727a507fca9cb4fa87835",
+    "semantic_hash": ""
+  },
+  "docs/screenshots/media-library.png": {
+    "mtime": 1796156513.453448,
+    "seen": 1796156723.0066926,
+    "ast_hash": "324b60595b658b15c7a13d07d23101f0",
+    "semantic_hash": ""
+  },
+  "docs/screenshots/media-mobile.png": {
+    "mtime": 1796156509.301924,
+    "seen": 1796156723.0066936,
+    "ast_hash": "0bdb16b515aac980fbc82736f2fe7ae2",
+    "semantic_hash": ""
+  },
+  "docs/screenshots/media-statistics.png": {
+    "mtime": 1796156562.247078,
+    "seen": 1796156723.0066948,
+    "ast_hash": "8d07b2720d5d285a249c659026a8ff00",
+    "semantic_hash": ""
+  },
+  "docs/screenshots/pets.png": {
+    "mtime": 1796156690.7324197,
+    "seen": 1796156723.006698,
+    "ast_hash": "0d58c90f75f5541729c3b9cee5d763de",
+    "semantic_hash": ""
+  },
+  "docs/screenshots/settings-mobile.png": {
+    "mtime": 1796156500.714679,
+    "seen": 1796156723.006704,
+    "ast_hash": "ae96517b4e85cac649eafe82c81a8c32",
     "semantic_hash": ""
   },
   "package-lock.json": {

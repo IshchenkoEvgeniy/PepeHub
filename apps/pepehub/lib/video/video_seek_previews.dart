@@ -13,6 +13,9 @@ abstract class VideoPreviewDecoder {
 
 /// An independent paused decoder: never takes audio focus or writes activity.
 class NativeVideoPreviewDecoder implements VideoPreviewDecoder {
+  /// Width of the frames: small for seek previews, large for covers.
+  final int width;
+  NativeVideoPreviewDecoder({this.width = 320});
   NativeVideoEngine? _engine;
   String? _source;
   @override
@@ -27,7 +30,10 @@ class NativeVideoPreviewDecoder implements VideoPreviewDecoder {
       await player.setAudioTrack(AudioTrack.no());
       await player.setSubtitleTrack(SubtitleTrack.no());
       await player.setVideoTrack(VideoTrack.auto());
-      await (player.platform as NativePlayer).setProperty('vf', 'scale=320:-2');
+      await (player.platform as NativePlayer).setProperty(
+        'vf',
+        'scale=$width:-2',
+      );
     }
     final source = '${lesson.id}:${lesson.mediaVersion}:${lesson.source}';
     if (_source != source) {

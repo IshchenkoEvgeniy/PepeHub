@@ -10,6 +10,7 @@ import '../library/metadata_values.dart';
 import '../library/models.dart';
 import '../library/personal_library.dart';
 import '../ui/shelf_components.dart';
+import 'media_cover_frames.dart';
 import 'media_library.dart';
 
 /// Adds or edits one card of the media library: a film, a season, an anime
@@ -20,11 +21,15 @@ class MediaEditorPage extends StatefulWidget {
 
   /// A card not saved yet (a new one or a proposal from files).
   final bool isNew;
+
+  /// Files a proposal comes from; a saved card finds its own.
+  final MediaLibraryLink? link;
   const MediaEditorPage({
     super.key,
     required this.library,
     required this.item,
     this.isNew = false,
+    this.link,
   });
   @override
   State<MediaEditorPage> createState() => _MediaEditorPageState();
@@ -58,6 +63,17 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
   late String end = '${widget.item.value('endDate') ?? ''}'.trim();
   bool saving = false;
   String? error;
+  late MediaLibraryLink? _link = widget.link;
+
+  @override
+  void initState() {
+    super.initState();
+    if (_link == null && !widget.isNew) {
+      widget.library.link(widget.item.id).then((link) {
+        if (mounted && link != null) setState(() => _link = link);
+      });
+    }
+  }
 
   static TextEditingController _text(Object? value) =>
       TextEditingController(text: value == null ? '' : '$value');
@@ -216,6 +232,22 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
     }
   }
 
+  /// A cover cut out of a frame of the card's files: the files it was
+  /// added from, otherwise a folder of the same name.
+  Future<void> _frameCover() async {
+    try {
+      final hash = await chooseMediaFrameCover(
+        context,
+        widget.library,
+        links: [?_link],
+        title: cycle.text.trim().isNotEmpty ? cycle.text : title.text,
+      );
+      if (hash != null && mounted) setState(() => cover = hash);
+    } catch (e) {
+      if (mounted) setState(() => error = describeError(e));
+    }
+  }
+
   Future<void> _date(bool first) async {
     final current = DateTime.tryParse(first ? start : end) ?? DateTime.now();
     final picked = await showDatePicker(
@@ -337,10 +369,13 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _CoverBox(
+                      MediaCoverBox(
                         path: coverPath,
                         type: type,
                         onChoose: saving ? null : _chooseCover,
+                        onFrame: widget.library.videoFiles == null || saving
+                            ? null
+                            : _frameCover,
                         onClear: cover == null || saving
                             ? null
                             : () => setState(() => cover = null),
@@ -513,28 +548,92 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
   }
 }
 
-class _CoverBox extends StatelessWidget {
+/// The poster of an editor with what can be done to it: a picture from
+/// disk, a frame of the video, or no cover. One choice is a button, several
+/// are a menu, so the column stays as wide as the poster.
+class MediaCoverBox extends StatelessWidget {
   final String? path;
   final String type;
-  final VoidCallback? onChoose, onClear;
-  const _CoverBox({
+  final VoidCallback? onChoose, onClear, onFrame;
+  const MediaCoverBox({
+    super.key,
     required this.path,
     required this.type,
     this.onChoose,
     this.onClear,
+    this.onFrame,
   });
   @override
-  Widget build(BuildContext context) => Column(
-    children: [
-      MediaPoster(path: path, type: type, width: 96),
-      TextButton(
-        onPressed: onChoose,
-        child: Text(path == null ? 'Обложка…' : 'Заменить…'),
+  Widget build(BuildContext context) {
+    final label = path == null ? 'Обложка' : 'Заменить';
+    final actions = <(String, String, IconData, VoidCallback)>[
+      if (onChoose != null)
+        ('file', 'Картинка с диска…', Icons.image_outlined, onChoose!),
+      if (onFrame != null)
+        ('frame', 'Кадр из видео…', Icons.movie_filter_outlined, onFrame!),
+      if (onClear != null && path != null)
+        ('clear', 'Убрать обложку', Icons.hide_image_outlined, onClear!),
+    ];
+    return SizedBox(
+      width: 112,
+      child: Column(
+        children: [
+          MediaPoster(path: path, type: type, width: 96),
+          const SizedBox(height: 4),
+          if (actions.length < 2)
+            TextButton(
+              key: const ValueKey('media-cover-menu'),
+              onPressed: actions.firstOrNull?.$4,
+              child: Text('$label…'),
+            )
+          else
+            PopupMenuButton<String>(
+              key: const ValueKey('media-cover-menu'),
+              tooltip: 'Обложка',
+              onSelected: (value) =>
+                  actions.firstWhere((a) => a.$1 == value).$4(),
+              itemBuilder: (_) => [
+                for (final (value, text, icon, _) in actions)
+                  PopupMenuItem(
+                    key: ValueKey('media-cover-$value'),
+                    value: value,
+                    child: Row(
+                      children: [
+                        Icon(icon, size: 20),
+                        const SizedBox(width: 12),
+                        Flexible(child: Text(text)),
+                      ],
+                    ),
+                  ),
+              ],
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    Icon(
+                      Icons.arrow_drop_down,
+                      color: Theme.of(context).colorScheme.primary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+        ],
       ),
-      if (onClear != null)
-        TextButton(onPressed: onClear, child: const Text('Убрать')),
-    ],
-  );
+    );
+  }
 }
 
 class _DateField extends StatelessWidget {

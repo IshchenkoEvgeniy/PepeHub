@@ -5,6 +5,7 @@ import '../diagnostics/user_message.dart';
 import '../library/cover_sync.dart';
 import '../library/metadata_values.dart';
 import '../ui/shelf_components.dart';
+import 'media_cover_frames.dart';
 import 'media_editor_page.dart';
 import 'media_library.dart';
 
@@ -52,6 +53,39 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
   String? error;
 
   bool get creating => widget.cycleKey == null;
+
+  /// Files the seasons were added from: frames for the cover.
+  List<MediaLibraryLink> links = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    final key = widget.cycleKey;
+    if (key != null) _links(key);
+  }
+
+  Future<void> _links(String key) async {
+    final found = <MediaLibraryLink>[];
+    for (final entry in widget.library.cycle(key)) {
+      final link = await widget.library.link(entry.item.id);
+      if (link != null) found.add(link);
+    }
+    if (mounted) setState(() => links = found);
+  }
+
+  Future<void> _frameCover() async {
+    try {
+      final hash = await chooseMediaFrameCover(
+        context,
+        widget.library,
+        links: links,
+        title: name.text,
+      );
+      if (hash != null && mounted) setState(() => cover = hash);
+    } catch (e) {
+      if (mounted) setState(() => error = describeError(e));
+    }
+  }
 
   @override
   void dispose() {
@@ -209,27 +243,18 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Column(
-                        children: [
-                          MediaPoster(
-                            path: cover == null
-                                ? null
-                                : widget.library.covers?.path(cover!),
-                            type: type,
-                            width: 96,
-                          ),
-                          TextButton(
-                            onPressed: saving ? null : _chooseCover,
-                            child: Text(
-                              cover == null ? 'Обложка…' : 'Заменить…',
-                            ),
-                          ),
-                          if (cover != null)
-                            TextButton(
-                              onPressed: () => setState(() => cover = null),
-                              child: const Text('Убрать'),
-                            ),
-                        ],
+                      MediaCoverBox(
+                        path: cover == null
+                            ? null
+                            : widget.library.covers?.path(cover!),
+                        type: type,
+                        onChoose: saving ? null : _chooseCover,
+                        onFrame: widget.library.videoFiles == null || saving
+                            ? null
+                            : _frameCover,
+                        onClear: saving
+                            ? null
+                            : () => setState(() => cover = null),
                       ),
                       const SizedBox(width: 16),
                       Expanded(

@@ -90,10 +90,12 @@ class VideoFilesChannel(activity: Activity, messenger: BinaryMessenger) {
             }
             if (call.method == "thumbnail") {
                 val source = call.argument<String>("uri")
-                val size = (call.argument<Int>("size") ?: 320).coerceIn(64, 640)
+                val size = (call.argument<Int>("size") ?: 320).coerceIn(64, 1280)
+                // A frame at a chosen moment (covers); otherwise the list preview.
+                val atMs = call.argument<Number>("positionMs")?.toLong()
                 if (source == null) { result.success(null); return@setMethodCallHandler }
                 thumbnailWorker.execute {
-                    val bytes = runCatching { thumbnail(Uri.parse(source), size) }.getOrNull()
+                    val bytes = runCatching { thumbnail(Uri.parse(source), size, atMs) }.getOrNull()
                     main.post { if (!disposed) result.success(bytes) }
                 }
                 return@setMethodCallHandler
@@ -512,10 +514,10 @@ class VideoFilesChannel(activity: Activity, messenger: BinaryMessenger) {
     }
 
     /** A small JPEG frame: the system thumbnail when there is one, else a decoded frame. */
-    private fun thumbnail(uri: Uri, size: Int): ByteArray? {
+    private fun thumbnail(uri: Uri, size: Int, atMs: Long? = null): ByteArray? {
         check(!disposed) { "Приложение закрыто" }
         var bitmap: android.graphics.Bitmap? = null
-        if (Build.VERSION.SDK_INT >= 29 && uri.authority == MediaStore.AUTHORITY) {
+        if (atMs == null && Build.VERSION.SDK_INT >= 29 && uri.authority == MediaStore.AUTHORITY) {
             bitmap = runCatching { context.contentResolver.loadThumbnail(uri, android.util.Size(size, size), null) }.getOrNull()
         }
         if (bitmap == null) {
@@ -524,7 +526,7 @@ class VideoFilesChannel(activity: Activity, messenger: BinaryMessenger) {
                 retriever.setDataSource(context, uri)
                 val duration = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
                 // A tenth in, at most 30 s: past black intros, never past the end.
-                val atUs = minOf(duration / 10, 30_000L).coerceAtLeast(0L) * 1000
+                val atUs = (atMs ?: minOf(duration / 10, 30_000L)).coerceAtLeast(0L) * 1000
                 val option = android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
                 bitmap = if (Build.VERSION.SDK_INT >= 27) retriever.getScaledFrameAtTime(atUs, option, size, size)
                     else retriever.getFrameAtTime(atUs, option)
@@ -537,7 +539,7 @@ class VideoFilesChannel(activity: Activity, messenger: BinaryMessenger) {
         val scale = minOf(1f, size.toFloat() / maxOf(frame.width, frame.height))
         val scaled = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(frame, maxOf(1, (frame.width * scale).toInt()), maxOf(1, (frame.height * scale).toInt()), true) else frame
         val out = java.io.ByteArrayOutputStream()
-        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
+        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, if (atMs == null) 80 else 90, out)
         if (scaled !== frame) scaled.recycle()
         frame.recycle()
         return out.toByteArray()

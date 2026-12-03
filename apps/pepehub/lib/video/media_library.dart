@@ -15,6 +15,7 @@ import '../library/note_store.dart';
 import '../library/metadata_values.dart';
 import '../library/personal_library.dart';
 import '../media/asset_store.dart';
+import 'media_cover_frames.dart';
 
 /// Kinds of watched works. A series or an anime is kept a season per card;
 /// seasons share a cycle (`series` + `pepehub_series_id`), like book volumes.
@@ -196,6 +197,10 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
   final Repository local;
   final AssetStore? assets;
   MediaLibrary(this.local, {this.assets});
+
+  /// Video files of the «Файлы» tab, for covers from a frame. Set by the
+  /// media section; null where it was not opened.
+  MediaVideoFiles? videoFiles;
 
   late final folderStorage = LibraryFolderStorage(
     this,
@@ -393,6 +398,10 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
   Future<void> favorite(String id) => _update([id], (item) {
     return {'pepehub_favorite': item.values['pepehub_favorite'] != true};
   });
+
+  /// Several cards into or out of the favourites at once.
+  Future<void> setFavorite(Iterable<String> ids, bool value) =>
+      _update(ids, (_) => {'pepehub_favorite': value ? true : null});
 
   Future<void> delete(Iterable<String> ids) => _update(ids, (_) {
     return {'pepehub_deleted_at': DateTime.now().toUtc().toIso8601String()};
