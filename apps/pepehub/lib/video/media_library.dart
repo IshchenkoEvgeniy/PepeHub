@@ -533,6 +533,39 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
     await loadCached();
   }
 
+  /// Values of their own for several cards, and new cards, in one write:
+  /// the seasons of a series filled from an online catalog.
+  Future<void> updateParts(
+    Map<String, Map<String, dynamic>> byId, {
+    List<LibraryItem> added = const [],
+  }) async {
+    if (byId.isEmpty && added.isEmpty) return;
+    await repository.mutate((cards) async {
+      for (final entry in byId.entries) {
+        final card = cards[entry.key];
+        if (card == null) continue;
+        final values = {...card.item.values, ...entry.value};
+        _check(card.item.mediaType, values);
+        cards[entry.key] = LibraryEntry(
+          personalLibraryItem(entry.key, card.item.mediaType, values),
+        );
+      }
+      for (final item in added) {
+        final values = {
+          ...item.values,
+          'pepehub_added_at':
+              item.values['pepehub_added_at'] ??
+              DateTime.now().toUtc().toIso8601String(),
+        };
+        _check(item.mediaType, values);
+        cards[item.id] = LibraryEntry(
+          personalLibraryItem(item.id, item.mediaType, values),
+        );
+      }
+    });
+    await loadCached();
+  }
+
   // --- links to media files on this device ---------------------------------
 
   static const _linkPrefix = 'media-library-link:';

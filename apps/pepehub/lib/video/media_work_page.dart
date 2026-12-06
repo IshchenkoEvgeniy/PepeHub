@@ -9,6 +9,8 @@ import '../library/personal_library.dart';
 import '../ui/shelf_components.dart';
 import 'media_editor_page.dart';
 import 'media_library.dart';
+import 'media_online.dart';
+import 'media_online_page.dart';
 import 'media_series_editor_page.dart';
 
 /// Opens the files of a linked video item, if this device has them.
@@ -92,6 +94,11 @@ class MediaWorkPage extends StatelessWidget {
       final genres = metadataStrings(item.value('genre'));
       final notes = '${item.value('notes') ?? ''}'.trim();
       final original = mediaOriginalTitle(item);
+      final description = '${item.values['description'] ?? ''}'.trim();
+      final country = '${item.values['country'] ?? ''}'.trim();
+      final cast = metadataStrings(item.values['cast']);
+      final episodes = mediaEpisodes(item.values);
+      final source = mediaOnlineSummary(item.values);
       Widget fact(String label, String value) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Row(
@@ -307,6 +314,52 @@ class MediaWorkPage extends StatelessWidget {
                         mediaCreatorLabel(item.mediaType),
                         metadataStrings(item.value('author')).join(', '),
                       ),
+                    if (country.isNotEmpty) fact('Страна', country),
+                    if (_date(item.values['releaseDate']).isNotEmpty)
+                      fact('Дата выхода', _date(item.values['releaseDate'])),
+                    if (description.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        'Описание',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      SelectableText(description),
+                    ],
+                    if (cast.isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Text(
+                        item.mediaType == 'anime' ? 'Персонажи' : 'В ролях',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      SelectableText(cast.join('\n')),
+                    ],
+                    if (episodes.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 12),
+                        child: _EpisodeList(
+                          episodes: episodes,
+                          watched: item.mediaType == 'movie'
+                              ? 0
+                              : (progress ?? 0).floor(),
+                        ),
+                      ),
+                    if (source != null && !deleted)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 8),
+                        child: Wrap(
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          spacing: 8,
+                          children: [
+                            Text(
+                              source,
+                              style: TextStyle(color: palette.muted),
+                            ),
+                            _OnlineRefreshButton(library: library, item: item),
+                          ],
+                        ),
+                      ),
                     if (notes.isNotEmpty) ...[
                       const SizedBox(height: 12),
                       Text(
@@ -330,6 +383,99 @@ class MediaWorkPage extends StatelessWidget {
     final now = DateTime.now();
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
+}
+
+/// A season's episodes with their air dates; the watched ones ticked.
+class _EpisodeList extends StatelessWidget {
+  final List<MediaOnlineEpisode> episodes;
+  final int watched;
+  const _EpisodeList({required this.episodes, required this.watched});
+  @override
+  Widget build(BuildContext context) {
+    final palette = ShelfPalette.of(context);
+    final today = DateTime.now();
+    final upcoming = episodes.where((e) {
+      final date = DateTime.tryParse(e.date ?? '');
+      return date != null && date.isAfter(today);
+    }).length;
+    return Card(
+      margin: EdgeInsets.zero,
+      child: ExpansionTile(
+        key: const ValueKey('media-work-episodes'),
+        leading: const Icon(Icons.format_list_numbered),
+        title: Text('Серии: ${episodes.length}'),
+        subtitle: upcoming == 0 ? null : Text('Ещё не вышло: $upcoming'),
+        children: [
+          for (final episode in episodes)
+            ListTile(
+              dense: true,
+              leading: Icon(
+                episode.number <= watched
+                    ? Icons.check_circle
+                    : Icons.radio_button_unchecked,
+                size: 18,
+                color: episode.number <= watched
+                    ? palette.accent
+                    : palette.muted,
+              ),
+              title: Text(
+                [
+                  '${episode.number}.',
+                  if (episode.title.isNotEmpty) episode.title,
+                ].join(' '),
+              ),
+              trailing: episode.date == null
+                  ? null
+                  : Text(
+                      _date(episode.date),
+                      style: TextStyle(color: palette.muted),
+                    ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Re-reads the card from its source: new episodes, updated counts.
+class _OnlineRefreshButton extends StatefulWidget {
+  final MediaLibrary library;
+  final LibraryItem item;
+  const _OnlineRefreshButton({required this.library, required this.item});
+  @override
+  State<_OnlineRefreshButton> createState() => _OnlineRefreshButtonState();
+}
+
+class _OnlineRefreshButtonState extends State<_OnlineRefreshButton> {
+  bool busy = false;
+
+  Future<void> _refresh() async {
+    setState(() => busy = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await refreshMediaOnline(widget.library, widget.item);
+      messenger.showSnackBar(
+        const SnackBar(content: Text('Данные карточки обновлены')),
+      );
+    } catch (e) {
+      messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => TextButton.icon(
+    key: const ValueKey('media-work-online-refresh'),
+    onPressed: busy ? null : _refresh,
+    icon: busy
+        ? const SizedBox.square(
+            dimension: 16,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          )
+        : const Icon(Icons.refresh),
+    label: const Text('Обновить из интернета'),
+  );
 }
 
 /// Seasons (or parts) of one cycle in order, unwatched ones included.

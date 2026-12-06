@@ -12,6 +12,8 @@ import '../library/personal_library.dart';
 import '../ui/shelf_components.dart';
 import 'media_cover_frames.dart';
 import 'media_library.dart';
+import 'media_online.dart';
+import 'media_online_page.dart';
 
 /// Adds or edits one card of the media library: a film, a season, an anime
 /// or a course. Returns the saved card.
@@ -59,6 +61,15 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
     libraryRereads(widget.item) == 0 ? '' : libraryRereads(widget.item),
   );
   late final notes = _text(widget.item.value('notes'));
+  late final description = _text(widget.item.values['description']);
+
+  /// What only the online search fills: cast, country, episodes, the
+  /// release date and the source. Kept as the card has them otherwise.
+  late Map<String, dynamic> online = {
+    for (final key in mediaOnlineOnlyKeys)
+      if (widget.item.values[key] != null) key: widget.item.values[key],
+  };
+  bool filling = false;
   late String start = '${widget.item.value('startDate') ?? ''}'.trim();
   late String end = '${widget.item.value('endDate') ?? ''}'.trim();
   bool saving = false;
@@ -92,6 +103,7 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
       progress,
       rewatches,
       notes,
+      description,
     ]) {
       controller.dispose();
     }
@@ -181,6 +193,10 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
     if (chosen == mediaUnwatchedStatus && name.isEmpty) chosen = 'finished';
     final values = <String, dynamic>{
       ...widget.item.values,
+      ...online,
+      'description': description.text.trim().isEmpty
+          ? null
+          : description.text.trim(),
       'title': title.text.trim(),
       'originalTitle': original.text.trim(),
       'year': yearValue,
@@ -216,6 +232,102 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
           error = describeError(e);
         });
       }
+    }
+  }
+
+  /// Fills the card from an online catalog: a film, or one season of a
+  /// series. Empty fields are filled; filled ones only when the user asks.
+  Future<void> _fillOnline() async {
+    final inCycle = cycle.text.trim().isNotEmpty;
+    final query = [
+      if (inCycle) cycle.text,
+      title.text,
+      original.text,
+    ].map((t) => t.trim()).firstWhere((t) => t.isNotEmpty, orElse: () => '');
+    final details = await searchMediaOnline(
+      context,
+      library: widget.library,
+      type: type,
+      query: query,
+    );
+    if (details == null || !mounted) return;
+    final series = details.type != 'movie' && details.seasons.isNotEmpty;
+    final season = series
+        ? await chooseMediaOnlineSeason(
+            context,
+            details,
+            preferred: int.tryParse(part.text.trim()),
+          )
+        : null;
+    if (series && season == null) return;
+    if (!mounted) return;
+    final filled = [
+      title,
+      original,
+      year,
+      creator,
+      genre,
+      total,
+      description,
+    ].any((c) => c.text.trim().isNotEmpty);
+    final replace = !filled
+        ? false
+        : await askMediaOnlineReplace(context, details);
+    if (replace == null || !mounted) return;
+    final values = details.cardValues(season: season == 0 ? null : season);
+    void put(TextEditingController c, Object? value) {
+      final text = value is List ? value.join(', ') : '${value ?? ''}';
+      if (text.trim().isNotEmpty && (replace || c.text.trim().isEmpty)) {
+        c.text = text.trim();
+      }
+    }
+
+    setState(() {
+      if (type != 'course' && details.type != type) type = details.type;
+      final part0 = season == null || season == 0
+          ? null
+          : details.season(season);
+      if (part0 != null && details.seasons.length > 1 && !inCycle) {
+        // A season of a series with several: the card joins its cycle.
+        cycle.text = details.title;
+        part.text = '$season';
+        _fromCycle(details.title);
+        put(title, mediaOnlineSeasonTitle(details.type, part0));
+      } else if (part0 != null && inCycle) {
+        if (part.text.trim().isEmpty) part.text = '$season';
+        put(title, mediaOnlineSeasonTitle(details.type, part0));
+      } else {
+        put(title, details.title);
+      }
+      put(original, values['originalTitle']);
+      put(year, values['year']);
+      put(creator, values['author']);
+      put(genre, values['genre']);
+      put(total, values['total']);
+      put(description, values['description']);
+      for (final key in mediaOnlineOnlyKeys) {
+        final value = values[key];
+        if (value != null && (replace || online[key] == null)) {
+          online[key] = value;
+        }
+      }
+      filling = cover == null || replace;
+      error = null;
+    });
+    if (!filling) return;
+    try {
+      final hash = await downloadMediaOnlinePoster(
+        widget.library,
+        details,
+        season: season == 0 ? null : season,
+      );
+      if (hash != null && mounted) setState(() => cover = hash);
+    } catch (e) {
+      if (mounted) {
+        setState(() => error = 'Постер не скачался: ${describeError(e)}');
+      }
+    } finally {
+      if (mounted) setState(() => filling = false);
     }
   }
 
@@ -365,6 +477,31 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
                         ),
                     ],
                   ),
+                  if (type != 'course') ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 12,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        OutlinedButton.icon(
+                          key: const ValueKey('media-online-fill'),
+                          onPressed: saving || filling ? null : _fillOnline,
+                          icon: filling
+                              ? const SizedBox.square(
+                                  dimension: 16,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                  ),
+                                )
+                              : const Icon(Icons.travel_explore),
+                          label: const Text('Найти в интернете'),
+                        ),
+                        if (mediaOnlineSummary(online) case final summary?)
+                          Text(summary, style: TextStyle(color: palette.muted)),
+                      ],
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -403,6 +540,7 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
                     hint: 'Через запятую',
                   ),
                   field(genre, 'Жанры', hint: 'Через запятую'),
+                  field(description, 'Описание', lines: 3),
                   heading(
                     type == 'series' || type == 'anime'
                         ? 'Сериал и сезон'

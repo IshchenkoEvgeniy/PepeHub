@@ -8,6 +8,8 @@ import '../ui/shelf_components.dart';
 import 'media_cover_frames.dart';
 import 'media_editor_page.dart';
 import 'media_library.dart';
+import 'media_online.dart';
+import 'media_online_page.dart';
 
 /// A series described once: its name, type, creators, genres, original
 /// title and cover belong to every season. New: also how many seasons it has
@@ -51,6 +53,16 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
   late String? cover = CoverSync.referenceHash('${shared['cover'] ?? ''}');
   bool saving = false;
   String? error;
+
+  /// The work found online: each season takes its own episodes and dates.
+  MediaOnlineDetails? found;
+
+  /// Filled fields of the seasons are replaced too, not only empty ones.
+  bool replace = false;
+
+  /// Seasons the source knows and the library does not: added unwatched.
+  bool addMissing = true;
+  bool filling = false;
 
   bool get creating => widget.cycleKey == null;
 
@@ -100,6 +112,100 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
       if (part.trim().isNotEmpty) part.trim(),
   ];
 
+  Set<int> get _ownSeasons => {
+    if (!creating)
+      for (final e in widget.library.cycle(widget.cycleKey!))
+        ?num.tryParse('${e.item.value('seriesIndex') ?? ''}')?.toInt(),
+  };
+
+  List<MediaOnlineSeason> get _missing => [
+    for (final season in found?.seasons ?? const <MediaOnlineSeason>[])
+      if (!_ownSeasons.contains(season.number)) season,
+  ];
+
+  Future<void> _fillOnline() async {
+    final details = await searchMediaOnline(
+      context,
+      library: widget.library,
+      type: type,
+      query: name.text.trim().isNotEmpty ? name.text : original.text,
+    );
+    if (details == null || !mounted) return;
+    final filled = [
+      name,
+      original,
+      creator,
+      genre,
+    ].any((c) => c.text.trim().isNotEmpty);
+    final overwrite = !filled
+        ? false
+        : await askMediaOnlineReplace(context, details);
+    if (overwrite == null || !mounted) return;
+    void put(TextEditingController c, Object? value) {
+      final text = value is List ? value.join(', ') : '${value ?? ''}';
+      if (text.trim().isNotEmpty && (overwrite || c.text.trim().isEmpty)) {
+        c.text = text.trim();
+      }
+    }
+
+    setState(() {
+      found = details;
+      replace = overwrite;
+      if (details.type == 'series' || details.type == 'anime') {
+        type = details.type;
+      }
+      put(name, details.title);
+      put(original, details.originalTitle);
+      put(creator, details.creators);
+      put(genre, details.genres);
+      if (creating) {
+        if (details.year != null) year.text = '${details.year}';
+        final count = details.seasons.length;
+        if (count > 0) {
+          seasons.text = '$count';
+          final done = int.tryParse(watched.text.trim()) ?? 0;
+          if (done > count) watched.text = '$count';
+        }
+      }
+      filling = cover == null || overwrite;
+      error = null;
+    });
+    if (!filling) return;
+    try {
+      final hash = await downloadMediaOnlinePoster(widget.library, details);
+      if (hash != null && mounted) setState(() => cover = hash);
+    } catch (e) {
+      if (mounted) {
+        setState(() => error = 'Постер не скачался: ${describeError(e)}');
+      }
+    } finally {
+      if (mounted) setState(() => filling = false);
+    }
+  }
+
+  /// What season [number] takes from [found]: its own episodes, count,
+  /// year and description; [current] keeps what the user wrote unless
+  /// [replace].
+  Map<String, dynamic> _seasonValues(int number, [Map? current]) {
+    final details = found;
+    if (details == null || details.season(number) == null) return const {};
+    final fresh = details.cardValues(season: number)
+      ..remove('author')
+      ..remove('genre')
+      ..remove('originalTitle');
+    bool empty(Object? value) =>
+        value == null ||
+        (value is List ? value.isEmpty : '$value'.trim().isEmpty);
+    return {
+      for (final e in fresh.entries)
+        if (current == null ||
+            replace ||
+            mediaOnlineOnlyKeys.contains(e.key) ||
+            empty(current[e.key]))
+          e.key: e.value,
+    };
+  }
+
   Future<void> _save() async {
     final title = name.text.trim();
     if (title.isEmpty) {
@@ -123,6 +229,10 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
       'author': _list(creator),
       'genre': _list(genre),
       'cover': cover == null ? null : 'pepehub-cover:$cover',
+      if (found != null) ...{
+        'cast': ?found!.sharedValues()['cast'],
+        'country': ?found!.sharedValues()['country'],
+      },
     };
     setState(() {
       saving = true;
@@ -131,26 +241,64 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
     try {
       if (creating) {
         final id = uuid.v4();
+        final known = found?.seasons ?? const <MediaOnlineSeason>[];
+        // The source's season numbers when they match the count; otherwise
+        // the seasons are simply numbered.
+        final numbers = known.length == count
+            ? [for (final s in known) s.number]
+            : [for (var n = 1; n <= count; n++) n];
         await widget.library.saveAll([
-          for (var season = 1; season <= count; season++)
+          for (final (i, season) in numbers.indexed)
             mediaLibraryItem(type, {
               ...mediaDraftValues(
                 type,
-                status: season <= done ? 'finished' : mediaUnwatchedStatus,
+                status: i < done ? 'finished' : mediaUnwatchedStatus,
               ),
+              if (first != null) 'year': first + i,
+              ..._seasonValues(season),
               ...values,
-              'title': mediaPartLabel(type, season),
+              'title': switch (found?.season(season)) {
+                final MediaOnlineSeason s => mediaOnlineSeasonTitle(type, s),
+                null => mediaPartLabel(type, season),
+              },
               'seriesIndex': season,
               'pepehub_series_id': id,
-              if (first != null) 'year': first + season - 1,
             }),
         ]);
       } else {
+        final parts = widget.library.cycle(widget.cycleKey!);
+        final missing = addMissing ? _missing : const <MediaOnlineSeason>[];
+        final seriesId =
+            parts.first.item.values['pepehub_series_id'] as String? ??
+            uuid.v4();
         await widget.library.updateCycle(
           widget.cycleKey!,
           type: type,
-          values: values,
+          values: {...values, 'pepehub_series_id': seriesId},
         );
+        if (found != null) {
+          await widget.library.updateParts(
+            {
+              for (final e in parts)
+                if (num.tryParse('${e.item.value('seriesIndex') ?? ''}')
+                    case final index?)
+                  if (_seasonValues(index.toInt(), e.item.values) case final own
+                      when own.isNotEmpty)
+                    e.item.id: own,
+            },
+            added: [
+              for (final season in missing)
+                mediaLibraryItem(type, {
+                  ...mediaDraftValues(type, status: mediaUnwatchedStatus),
+                  ..._seasonValues(season.number),
+                  ...values,
+                  'title': mediaOnlineSeasonTitle(type, season),
+                  'seriesIndex': season.number,
+                  'pepehub_series_id': seriesId,
+                }),
+            ],
+          );
+        }
       }
       if (mounted) Navigator.pop(context, true);
     } catch (e) {
@@ -239,6 +387,33 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
                         ),
                     ],
                   ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 12,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('media-series-online'),
+                        onPressed: saving || filling ? null : _fillOnline,
+                        icon: filling
+                            ? const SizedBox.square(
+                                dimension: 16,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.travel_explore),
+                        label: const Text('Найти в интернете'),
+                      ),
+                      if (found case final details?)
+                        Text(
+                          'Данные: ${details.sourceLabel} · '
+                          'сезонов: ${details.seasons.length}',
+                          style: TextStyle(color: palette.muted),
+                        ),
+                    ],
+                  ),
                   const SizedBox(height: 16),
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -307,12 +482,32 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
                       'нему сами: данные сериала заполнятся автоматически.',
                       style: TextStyle(color: palette.muted, fontSize: 12),
                     ),
-                  ] else
+                  ] else ...[
+                    if (found != null && _missing.isNotEmpty)
+                      CheckboxListTile(
+                        key: const ValueKey('media-series-add-missing'),
+                        contentPadding: EdgeInsets.zero,
+                        value: addMissing,
+                        onChanged: saving
+                            ? null
+                            : (value) =>
+                                  setState(() => addMissing = value ?? false),
+                        title: Text(
+                          'Добавить недостающие сезоны: '
+                          '${_missing.map((s) => s.number).join(', ')}',
+                        ),
+                        subtitle: const Text('Со статусом «Не просмотрено»'),
+                      ),
                     Text(
-                      'Изменения войдут во все сезоны сериала. Оценки, даты и '
-                      'впечатления сезонов не меняются.',
+                      found == null
+                          ? 'Изменения войдут во все сезоны сериала. Оценки, '
+                                'даты и впечатления сезонов не меняются.'
+                          : 'Каждый сезон получит свои серии с датами выхода. '
+                                'Оценки, даты просмотра и впечатления сезонов '
+                                'не меняются.',
                       style: TextStyle(color: palette.muted, fontSize: 12),
                     ),
+                  ],
                 ],
               ),
             ),
