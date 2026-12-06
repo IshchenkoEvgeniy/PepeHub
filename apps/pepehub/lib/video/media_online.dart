@@ -721,8 +721,10 @@ class MediaOnlineCatalog {
     _byDate(parts);
     final name = _text(data['name'])
         .replaceAll(
-          RegExp(r'\s*[(\[]?(коллекция|collection)[)\]]?\s*$',
-              caseSensitive: false),
+          RegExp(
+            r'\s*[(\[]?(коллекция|collection)[)\]]?\s*$',
+            caseSensitive: false,
+          ),
           '',
         )
         .trim();
@@ -865,9 +867,7 @@ class MediaOnlineCatalog {
       cast: characters.where((c) => c.isNotEmpty).toList(),
       countries: const ['Япония'],
       runtime: type == 'movie' ? (data['duration'] as num?)?.toInt() : null,
-      episodeRuntime: type == 'movie'
-          ? null
-          : _positive(data['duration']),
+      episodeRuntime: type == 'movie' ? null : _positive(data['duration']),
       ageRating: _shikimoriRatings[data['rating']],
       ratings: ratings,
       posterUrl: _shikimoriImage(data['image']),

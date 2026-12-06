@@ -258,7 +258,10 @@ class MediaWorkPage extends StatelessWidget {
                                       ),
                                       label: const Text('IMDb'),
                                       onPressed: () => launchUrl(
-                                        Uri.https('www.imdb.com', '/title/$imdb/'),
+                                        Uri.https(
+                                          'www.imdb.com',
+                                          '/title/$imdb/',
+                                        ),
                                         mode: LaunchMode.externalApplication,
                                       ),
                                     ),
