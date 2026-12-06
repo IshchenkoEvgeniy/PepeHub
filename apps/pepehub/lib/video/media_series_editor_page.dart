@@ -170,16 +170,90 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
       filling = cover == null || overwrite;
       error = null;
     });
-    if (!filling) return;
-    try {
-      final hash = await downloadMediaOnlinePoster(widget.library, details);
-      if (hash != null && mounted) setState(() => cover = hash);
-    } catch (e) {
-      if (mounted) {
-        setState(() => error = 'Постер не скачался: ${describeError(e)}');
+    if (filling) {
+      try {
+        final hash = await downloadMediaOnlinePoster(widget.library, details);
+        if (hash != null && mounted) setState(() => cover = hash);
+      } catch (e) {
+        if (mounted) {
+          setState(() => error = 'Постер не скачался: ${describeError(e)}');
+        }
+      } finally {
+        if (mounted) setState(() => filling = false);
       }
+    }
+    if (details.malId != null && mounted) {
+      await _franchiseSeasons(details, renamed: overwrite || !filled);
+    }
+  }
+
+  String? progressText;
+
+  /// An anime is a season per entry: its sequels and prequels become the
+  /// seasons of this series.
+  Future<void> _franchiseSeasons(
+    MediaOnlineDetails details, {
+    required bool renamed,
+  }) async {
+    setState(() => filling = true);
+    final token = await readMediaTmdbToken(widget.library.local);
+    MediaOnlineFranchise? franchise;
+    final client = mediaOnlineHttpClient();
+    try {
+      franchise = await MediaOnlineCatalog(
+        client,
+        tmdbToken: token,
+      ).franchise(details);
+    } catch (_) {
+      // The series keeps the one season it was found with.
     } finally {
+      client.close();
       if (mounted) setState(() => filling = false);
+    }
+    if (franchise == null || !mounted) return;
+    final chosen = await chooseMediaOnlineFranchise(
+      context,
+      franchise,
+      known: const {},
+      seasons: true,
+    );
+    if (chosen == null || chosen.length < 2 || !mounted) return;
+    setState(() {
+      filling = true;
+      progressText = 'Загружаю сезоны…';
+    });
+    try {
+      final seasons = await mediaFranchiseSeasons(
+        chosen,
+        tmdbToken: token,
+        progress: (done) {
+          if (mounted) {
+            setState(
+              () => progressText = 'Загружаю сезоны: $done из ${chosen.length}',
+            );
+          }
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        found = details.withSeasons(seasons);
+        if (renamed) name.text = franchise!.name;
+        if (creating) {
+          this.seasons.text = '${seasons.length}';
+          year.text = '${seasons.first.year ?? details.year ?? ''}';
+          final done = int.tryParse(watched.text.trim()) ?? 0;
+          if (done > seasons.length) watched.text = '${seasons.length}';
+        }
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = describeError(e));
+    } finally {
+      if (mounted) {
+        setState(() {
+          filling = false;
+          progressText = null;
+        });
+      }
     }
   }
 
@@ -406,7 +480,9 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
                             : const Icon(Icons.travel_explore),
                         label: const Text('Найти в интернете'),
                       ),
-                      if (found case final details?)
+                      if (progressText != null)
+                        Text(progressText!)
+                      else if (found case final details?)
                         Text(
                           'Данные: ${details.sourceLabel} · '
                           'сезонов: ${details.seasons.length}',

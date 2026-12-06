@@ -3,10 +3,10 @@ import 'package:flutter/material.dart';
 import '../diagnostics/user_message.dart';
 import '../library/library_dates.dart';
 import '../library/library_features.dart';
-import '../library/metadata_values.dart';
 import '../library/models.dart';
 import '../ui/shelf_components.dart';
 import 'media_library.dart';
+import 'media_library_filters.dart';
 import 'media_series_editor_page.dart';
 import 'video_media_views.dart' show VideoSelectionBar;
 import 'media_work_page.dart';
@@ -16,8 +16,10 @@ const mediaLibrarySorts = {
   'added': 'Недавно добавленные',
   'watched': 'Недавно досмотренные',
   'title': 'По названию',
-  'rating': 'По оценке',
-  'year': 'По году выхода',
+  'rating': 'По моей оценке',
+  'score': 'По рейтингу источников',
+  'year': 'По дате выхода',
+  'runtime': 'По длительности',
 };
 
 /// The «Библиотека» and «Хочу посмотреть» tabs of the media section: cards
@@ -50,6 +52,11 @@ class _MediaRow {
 
 class MediaLibraryViewState extends State<MediaLibraryView> {
   String query = '', type = 'all', status = 'all', sort = 'added';
+  MediaLibraryFilter filter = MediaLibraryFilter.none;
+
+  /// The chosen order turned round: oldest, lowest, shortest first.
+  bool reversed = false;
+  final facts = MediaFactsCache();
 
   /// Rows chosen for an action on several cards; null outside selection.
   Set<String>? chosen;
@@ -64,9 +71,12 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
 
   Future<void> _restore() async {
     final saved = await widget.library.local.meta(_sortKey);
-    if (mounted && mediaLibrarySorts.containsKey(saved)) {
-      setState(() => sort = saved!);
-    }
+    final turned = await widget.library.local.meta('$_sortKey-reversed');
+    if (!mounted) return;
+    setState(() {
+      if (mediaLibrarySorts.containsKey(saved)) sort = saved!;
+      reversed = turned == '1';
+    });
   }
 
   String get _sortKey =>
@@ -138,21 +148,24 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
   }
 
+  /// Type, outcome, the filter sheet and the search box: every word of the
+  /// query is found somewhere in the card — title, people, genres,
+  /// channel, country or description.
   bool _matches(LibraryItem item) {
     if (type != 'all' && item.mediaType != type) return false;
     if (!widget.planned && status != 'all' && mediaStatus(item) != status) {
       return false;
     }
+    if (!filter.isEmpty && !filter.matches(item, facts.facts(item))) {
+      return false;
+    }
     if (query.isEmpty) return true;
-    final needle = query.toLowerCase();
-    return [
-      item.title,
-      mediaOriginalTitle(item),
-      '${item.value('series') ?? ''}',
-      ...metadataStrings(item.value('author')),
-      ...metadataStrings(item.value('genre')),
-      '${mediaYear(item) ?? ''}',
-    ].any((text) => text.toLowerCase().contains(needle));
+    final haystack = facts.haystack(item);
+    return query
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((word) => word.isNotEmpty)
+        .every(haystack.contains);
   }
 
   int _compare(LibraryItem a, LibraryItem b) {
@@ -172,14 +185,35 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
         a,
       ).toLowerCase().compareTo(mediaDisplayTitle(b).toLowerCase()),
       'rating' => (libraryRating(b) ?? -1).compareTo(libraryRating(a) ?? -1),
-      'year' => (mediaYear(b) ?? 0).compareTo(mediaYear(a) ?? 0),
+      'score' => (facts.facts(b).score ?? -1).compareTo(
+        facts.facts(a).score ?? -1,
+      ),
+      'year' => _released(b).compareTo(_released(a)),
+      'runtime' => (facts.facts(b).runtime ?? -1).compareTo(
+        facts.facts(a).runtime ?? -1,
+      ),
       _ => date(libraryAddedAt(a), libraryAddedAt(b)),
     };
     return order != 0
-        ? order
+        ? (reversed ? -order : order)
         : mediaDisplayTitle(a)
               .toLowerCase()
               .compareTo(mediaDisplayTitle(b).toLowerCase());
+  }
+
+  /// «2021-09-15», or the year alone: a sortable release date.
+  String _released(LibraryItem item) {
+    final known = facts.facts(item);
+    return known.release ?? (known.year == null ? '' : '${known.year}');
+  }
+
+  Future<void> _filters(List<LibraryEntry> source) async {
+    final chosen = await showMediaLibraryFilters(
+      context,
+      filter: filter,
+      options: MediaFilterOptions.of(source.map((e) => e.item), facts),
+    );
+    if (chosen != null && mounted) setState(() => filter = chosen);
   }
 
   List<_MediaRow> _rows(List<LibraryEntry> source) {
@@ -465,7 +499,7 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                     prefixIcon: const Icon(Icons.search),
                     hintText: widget.planned
                         ? 'Поиск в «Хочу посмотреть»'
-                        : 'Поиск в библиотеке',
+                        : 'Название, актёр, жанр, канал, страна…',
                   ),
                   onChanged: (value) => setState(() => query = value.trim()),
                 ),
@@ -501,11 +535,27 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                           mediaLibrarySorts[sort]!.toLowerCase(),
                           if (status != 'all')
                             mediaStatusLabel(status).toLowerCase(),
+                          if (reversed) 'обратный порядок',
                           ?widget.library.error,
                         ].join(' · '),
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: palette.muted, fontSize: 12),
+                      ),
+                    ),
+                    IconButton(
+                      key: const ValueKey('media-library-filters'),
+                      tooltip: filter.isEmpty
+                          ? 'Фильтры'
+                          : 'Фильтры · ${filter.count}',
+                      onPressed: source.isEmpty ? null : () => _filters(source),
+                      icon: Badge(
+                        isLabelVisible: !filter.isEmpty,
+                        label: Text('${filter.count}'),
+                        child: Icon(
+                          Icons.tune,
+                          color: filter.isEmpty ? null : palette.accent,
+                        ),
                       ),
                     ),
                     if (!widget.planned)
@@ -538,6 +588,14 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                       tooltip: 'Сортировка: ${mediaLibrarySorts[sort]}',
                       icon: const Icon(Icons.sort),
                       onSelected: (value) {
+                        if (value == 'reverse') {
+                          setState(() => reversed = !reversed);
+                          widget.library.local.setMeta(
+                            '$_sortKey-reversed',
+                            reversed ? '1' : '0',
+                          );
+                          return;
+                        }
                         setState(() => sort = value);
                         widget.library.local.setMeta(_sortKey, value);
                       },
@@ -549,6 +607,13 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                               checked: sort == entry.key,
                               child: Text(entry.value),
                             ),
+                        const PopupMenuDivider(),
+                        CheckedPopupMenuItem(
+                          key: const ValueKey('media-library-sort-reverse'),
+                          value: 'reverse',
+                          checked: reversed,
+                          child: const Text('Обратный порядок'),
+                        ),
                       ],
                     ),
                     IconButton(
@@ -577,6 +642,33 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                       ),
                   ],
                 ),
+                if (!filter.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 4),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 6,
+                      children: [
+                        for (final (label, without) in filter.describe(
+                          MediaFilterOptions.of(
+                            source.map((e) => e.item),
+                            facts,
+                          ),
+                        ))
+                          InputChip(
+                            label: Text(label),
+                            onPressed: () => _filters(source),
+                            onDeleted: () => setState(() => filter = without),
+                          ),
+                        ActionChip(
+                          key: const ValueKey('media-filter-clear'),
+                          label: const Text('Сбросить всё'),
+                          onPressed: () =>
+                              setState(() => filter = MediaLibraryFilter.none),
+                        ),
+                      ],
+                    ),
+                  ),
                 const SizedBox(height: 4),
                 if (source.isEmpty)
                   Padding(

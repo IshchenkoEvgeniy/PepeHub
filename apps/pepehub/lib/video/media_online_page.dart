@@ -61,17 +61,49 @@ class _MediaOnlineSearchPageState extends State<MediaOnlineSearchPage> {
   MediaOnlineCatalog get catalog =>
       MediaOnlineCatalog(client, tmdbToken: token);
 
+  /// The sources the user left checked, per type of work.
+  Map<String, Set<String>> remembered = {};
+
   @override
   void initState() {
     super.initState();
-    readMediaTmdbToken(widget.library.local).then((value) {
-      if (!mounted) return;
-      setState(() {
-        token = value;
-        sources = catalog.sourcesFor(type);
-      });
-      if (query.text.isNotEmpty) _search();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final value = await readMediaTmdbToken(widget.library.local);
+    final saved = await widget.library.local.metadataPrefixes([
+      mediaOnlineSourcesKey,
+    ]);
+    if (!mounted) return;
+    setState(() {
+      token = value;
+      remembered = {
+        for (final e in saved.entries)
+          e.key.substring(mediaOnlineSourcesKey.length): {
+            for (final s in e.value.split(','))
+              if (s.isNotEmpty) s,
+          },
+      };
+      sources = _sourcesFor(type);
     });
+    if (query.text.isNotEmpty) _search();
+  }
+
+  /// The type's remembered choice among the sources that can answer now;
+  /// all of them the first time, or when none of the chosen is left.
+  Set<String> _sourcesFor(String kind) {
+    final available = catalog.sourcesFor(kind);
+    final chosen = remembered[kind]?.intersection(available);
+    return chosen == null || chosen.isEmpty ? available : chosen;
+  }
+
+  void _remember() {
+    remembered[type] = {...sources};
+    widget.library.local.setMeta(
+      '$mediaOnlineSourcesKey$type',
+      sources.join(','),
+    );
   }
 
   @override
@@ -129,6 +161,7 @@ class _MediaOnlineSearchPageState extends State<MediaOnlineSearchPage> {
       token = changed.trim().isEmpty ? null : changed.trim();
       if (token != null && mediaOnlineSourceTypes['tmdb']!.contains(type)) {
         sources = {...sources, 'tmdb'};
+        _remember();
       } else {
         sources = {...sources}..remove('tmdb');
       }
@@ -191,12 +224,15 @@ class _MediaOnlineSearchPageState extends State<MediaOnlineSearchPage> {
                         selected: type == kind,
                         onSelected: busy
                             ? null
-                            : (_) => setState(() {
-                                type = kind;
-                                sources = catalog.sourcesFor(kind);
-                                hits = const [];
-                                searched = false;
-                              }),
+                            : (_) {
+                                setState(() {
+                                  type = kind;
+                                  sources = _sourcesFor(kind);
+                                  hits = const [];
+                                  searched = false;
+                                });
+                                if (query.text.trim().isNotEmpty) _search();
+                              },
                       ),
                   ],
                 ),
@@ -223,14 +259,16 @@ class _MediaOnlineSearchPageState extends State<MediaOnlineSearchPage> {
                                 selected
                                     ? sources.add(source)
                                     : sources.remove(source);
+                                _remember();
                               }),
                       ),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Запрос с названием уходит выбранным каталогам. Выбранные '
-                  'данные и постер сохраняются в карточке.',
+                  'Запрос с названием уходит выбранным каталогам. Выбор '
+                  'источников запоминается отдельно для фильмов, сериалов и '
+                  'аниме.',
                   style: TextStyle(color: palette.muted, fontSize: 12),
                 ),
               ],
@@ -508,8 +546,274 @@ const mediaOnlineOnlyKeys = {
   'country',
   'episodes',
   'releaseDate',
+  'episodeRuntime',
+  'ageRating',
+  'ratings',
+  'imdbId',
+  'network',
   'pepehub_online',
 };
+
+/// `source:id` of every work the library already has a card of.
+Set<String> mediaOnlineReferences(MediaLibrary library) => {
+  for (final entry in library.entries)
+    if (!isLibraryDeleted(entry.item) &&
+        entry.item.values['pepehub_online'] is Map)
+      '${(entry.item.values['pepehub_online'] as Map)['source']}:'
+          '${(entry.item.values['pepehub_online'] as Map)['id']}',
+};
+
+/// Which parts of [franchise] to keep. The current work is always kept;
+/// parts the library has are shown and not offered again. [seasons]: only
+/// TV seasons are checked at first, for a series made of them.
+Future<List<MediaOnlinePart>?> chooseMediaOnlineFranchise(
+  BuildContext context,
+  MediaOnlineFranchise franchise, {
+  required Set<String> known,
+  bool seasons = false,
+}) => showDialog<List<MediaOnlinePart>>(
+  context: context,
+  builder: (_) =>
+      _FranchiseDialog(franchise: franchise, known: known, seasons: seasons),
+);
+
+class _FranchiseDialog extends StatefulWidget {
+  final MediaOnlineFranchise franchise;
+  final Set<String> known;
+  final bool seasons;
+  const _FranchiseDialog({
+    required this.franchise,
+    required this.known,
+    required this.seasons,
+  });
+  @override
+  State<_FranchiseDialog> createState() => _FranchiseDialogState();
+}
+
+class _FranchiseDialogState extends State<_FranchiseDialog> {
+  late final Set<MediaOnlinePart> chosen = {
+    for (final part in widget.franchise.parts)
+      if (part.current ||
+          (part.main &&
+              !_known(part) &&
+              (!widget.seasons ||
+                  const {
+                    'TV Сериал',
+                    'ONA',
+                    'TV Спецвыпуск',
+                    '',
+                  }.contains(part.kind))))
+        part,
+  };
+  bool showAll = false;
+
+  bool _known(MediaOnlinePart part) =>
+      !part.current &&
+      widget.known.contains('${part.hit.source}:${part.hit.id}');
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = ShelfPalette.of(context);
+    final parts = [
+      for (final part in widget.franchise.parts)
+        if (showAll || part.main || chosen.contains(part)) part,
+    ];
+    final others = widget.franchise.parts.where((p) => !p.main).length;
+    return AlertDialog(
+      title: Text(
+        widget.seasons
+            ? 'Сезоны «${widget.franchise.name}»'
+            : 'Цикл «${widget.franchise.name}»',
+      ),
+      content: SizedBox(
+        width: 520,
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            Text(
+              widget.seasons
+                  ? 'Отмеченные части станут сезонами сериала, каждая со своими '
+                        'сериями и датами.'
+                  : 'Отмеченные части добавятся в библиотеку одним циклом со '
+                        'статусом «Не просмотрено».',
+              style: TextStyle(color: palette.muted),
+            ),
+            for (final part in parts)
+              CheckboxListTile(
+                key: ValueKey('media-franchise:${part.hit.id}'),
+                contentPadding: EdgeInsets.zero,
+                dense: true,
+                value: chosen.contains(part) || _known(part),
+                onChanged: part.current || _known(part)
+                    ? null
+                    : (value) => setState(
+                        () => value == true
+                            ? chosen.add(part)
+                            : chosen.remove(part),
+                      ),
+                title: Text(part.hit.title),
+                subtitle: Text(
+                  [
+                    ?part.hit.year?.toString(),
+                    if (part.kind.isNotEmpty) part.kind,
+                    if (part.current) 'эта карточка',
+                    if (_known(part)) 'уже в библиотеке',
+                  ].join(' · '),
+                ),
+              ),
+            if (others > 0 && !showAll)
+              TextButton(
+                key: const ValueKey('media-franchise-all'),
+                onPressed: () => setState(() => showAll = true),
+                child: Text('Показать спин-оффы и спецвыпуски: $others'),
+              ),
+          ],
+        ),
+      ),
+      actions: [
+        TextButton(
+          key: const ValueKey('media-franchise-skip'),
+          onPressed: () => Navigator.pop(context),
+          child: Text(widget.seasons ? 'Только эту часть' : 'Не добавлять'),
+        ),
+        FilledButton(
+          key: const ValueKey('media-franchise-add'),
+          onPressed: () => Navigator.pop(context, [
+            for (final part in widget.franchise.parts)
+              if (chosen.contains(part)) part,
+          ]),
+          child: Text(
+            widget.seasons
+                ? 'Сезонов: ${chosen.length}'
+                : 'Добавить: ${chosen.where((p) => !p.current).length}',
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Seasons of a series gathered from franchise [parts], each with what its
+/// own page in the source tells.
+Future<List<MediaOnlineSeason>> mediaFranchiseSeasons(
+  List<MediaOnlinePart> parts, {
+  required String? tmdbToken,
+  void Function(int done)? progress,
+  http.Client? client,
+}) async {
+  final own = client ?? mediaOnlineHttpClient();
+  try {
+    final found = await MediaOnlineCatalog(
+      own,
+      tmdbToken: tmdbToken,
+    ).partDetails(parts, progress: progress);
+    return [
+      for (final (i, part) in parts.indexed)
+        _franchiseSeason(i + 1, part, found[i]),
+    ];
+  } finally {
+    if (client == null) own.close();
+  }
+}
+
+MediaOnlineSeason _franchiseSeason(
+  int number,
+  MediaOnlinePart part,
+  MediaOnlineDetails? details,
+) {
+  final season = details?.seasons.firstOrNull;
+  return MediaOnlineSeason(
+    number,
+    title: details?.title ?? part.hit.title,
+    date: details?.date ?? part.date,
+    posterUrl: details?.posterUrl ?? part.hit.posterUrl,
+    description: details?.description,
+    episodeCount: season?.total,
+    episodes: season?.episodes ?? const [],
+    reference: {'source': part.hit.source, 'id': part.hit.id},
+    own: {
+      if (details != null && details.ratings.isNotEmpty)
+        'ratings': details.ratings,
+      'ageRating': ?details?.ageRating,
+      'episodeRuntime': ?details?.episodeRuntime,
+    },
+  );
+}
+
+/// Cards for the other parts of a franchise: one cycle, unwatched, each
+/// filled from its own page in the source. A part that fails gets what the
+/// franchise told about it.
+Future<List<LibraryItem>> mediaFranchiseItems(
+  MediaLibrary library,
+  List<(MediaOnlinePart, int)> parts, {
+  required String cycle,
+  required String seriesId,
+  required String? tmdbToken,
+  void Function(int done, int total)? progress,
+  http.Client? client,
+}) async {
+  final own = client ?? mediaOnlineHttpClient();
+  try {
+    final catalog = MediaOnlineCatalog(own, tmdbToken: tmdbToken);
+    final found = await catalog.partDetails([
+      for (final (part, _) in parts) part,
+    ], progress: (done) => progress?.call(done, parts.length * 2));
+    final items = <LibraryItem>[];
+    for (final (i, (part, index)) in parts.indexed) {
+      final details = found[i];
+      final type = details?.type ?? part.hit.type;
+      String? cover;
+      try {
+        cover = details == null
+            ? await _posterFrom(library, own, part.hit.posterUrl)
+            : await downloadMediaOnlinePoster(
+                library,
+                details,
+                season: details.seasons.isEmpty ? null : 1,
+                client: own,
+              );
+      } catch (_) {
+        // A part without a poster is still a part of the cycle.
+      }
+      progress?.call(parts.length + i + 1, parts.length * 2);
+      items.add(
+        mediaLibraryItem(type, {
+          ...mediaDraftValues(type, status: mediaUnwatchedStatus),
+          if (details != null)
+            ...details.cardValues(season: details.seasons.isEmpty ? null : 1)
+          else ...{
+            'year': ?part.hit.year,
+            'releaseDate': ?part.date,
+            'originalTitle': part.hit.originalTitle,
+            'pepehub_online': {'source': part.hit.source, 'id': part.hit.id},
+          },
+          'title': (details?.title ?? '').isNotEmpty
+              ? details!.title
+              : part.hit.title,
+          'series': cycle,
+          'seriesIndex': index,
+          'pepehub_series_id': seriesId,
+          'cover': cover == null ? null : 'pepehub-cover:$cover',
+        }),
+      );
+    }
+    return items;
+  } finally {
+    if (client == null) own.close();
+  }
+}
+
+Future<String?> _posterFrom(
+  MediaLibrary library,
+  http.Client client,
+  String? url,
+) async {
+  final store = library.covers;
+  if (store == null || url == null) return null;
+  return CoverSync.referenceHash(
+    'pepehub-cover:${await store.upload(await downloadMediaPoster(client, url))}',
+  );
+}
 
 /// Re-reads a card's work from the source it was filled from and writes the
 /// news into it: episodes, counts, cast. The user's own outcome, rating,

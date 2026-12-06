@@ -26,6 +26,10 @@ const mediaOnlineSourceTypes = {
 /// Makes the HTTP client of the online search; tests replace it.
 http.Client Function() mediaOnlineHttpClient = http.Client.new;
 
+/// Prefix of the sources left checked for each type of work, e.g.
+/// `media-online-sources:anime` = `shikimori,anilist`. Device-local.
+const mediaOnlineSourcesKey = 'media-online-sources:';
+
 /// Device-local: the token is a credential and never enters the library
 /// folder, a backup or another device.
 const mediaTmdbTokenKey = 'media-online-tmdb-token';
@@ -94,6 +98,11 @@ class MediaOnlineSeason {
   final String? date, posterUrl, description;
   final int? episodeCount;
   final List<MediaOnlineEpisode> episodes;
+
+  /// A season that is a work of its own in the source (an anime season
+  /// gathered from a franchise): its source, ID and own values.
+  final Map<String, dynamic>? reference;
+  final Map<String, dynamic> own;
   const MediaOnlineSeason(
     this.number, {
     this.title = '',
@@ -102,6 +111,8 @@ class MediaOnlineSeason {
     this.description,
     this.episodeCount,
     this.episodes = const [],
+    this.reference,
+    this.own = const {},
   });
 
   int? get year => _year(date);
@@ -121,10 +132,28 @@ class MediaOnlineDetails {
 
   /// A film's minutes.
   final int? runtime;
+
+  /// Minutes of one episode of a series.
+  final int? episodeRuntime;
+
+  /// «16+», «PG-13», «TV-MA».
+  final String? ageRating;
+
+  /// Scores out of ten by source key: `tmdb`, `shikimori`, `anilist`,
+  /// `tvmaze`.
+  final Map<String, double> ratings;
+  final String? imdbId;
+
+  /// A series' channels or platforms, a film's studios.
+  final List<String> networks;
   final String? posterUrl;
 
   /// A series' seasons; one for an anime entry, which is a season itself.
   final List<MediaOnlineSeason> seasons;
+
+  /// What the franchise is looked up by: a TMDB collection, a MyAnimeList
+  /// ID (Shikimori uses the same IDs).
+  final int? collectionId, malId;
   const MediaOnlineDetails({
     required this.source,
     required this.id,
@@ -139,9 +168,43 @@ class MediaOnlineDetails {
     this.cast = const [],
     this.countries = const [],
     this.runtime,
+    this.episodeRuntime,
+    this.ageRating,
+    this.ratings = const {},
+    this.imdbId,
+    this.networks = const [],
     this.posterUrl,
     this.seasons = const [],
+    this.collectionId,
+    this.malId,
   });
+
+  /// The same work with other seasons: an anime gathered from a franchise.
+  MediaOnlineDetails withSeasons(List<MediaOnlineSeason> seasons) =>
+      MediaOnlineDetails(
+        source: source,
+        id: id,
+        type: type,
+        title: title,
+        originalTitle: originalTitle,
+        year: year,
+        date: date,
+        description: description,
+        genres: genres,
+        creators: creators,
+        cast: cast,
+        countries: countries,
+        runtime: runtime,
+        episodeRuntime: episodeRuntime,
+        ageRating: ageRating,
+        ratings: ratings,
+        imdbId: imdbId,
+        networks: networks,
+        posterUrl: posterUrl,
+        seasons: seasons,
+        collectionId: collectionId,
+        malId: malId,
+      );
 
   String get sourceLabel => mediaOnlineSources[source] ?? source;
 
@@ -156,6 +219,11 @@ class MediaOnlineDetails {
     if (cast.isNotEmpty) 'cast': cast,
     if (countries.isNotEmpty) 'country': countries.join(', '),
     'description': ?_nonEmpty(description),
+    'episodeRuntime': ?(type == 'movie' ? null : episodeRuntime),
+    'ageRating': ?ageRating,
+    if (ratings.isNotEmpty) 'ratings': ratings,
+    'imdbId': ?imdbId,
+    if (networks.isNotEmpty) 'network': networks.join(', '),
   };
 
   /// Values of one card: a film, or the season [number] of a series.
@@ -172,7 +240,9 @@ class MediaOnlineDetails {
           ?(_nonEmpty(part?.description ?? '') ?? _nonEmpty(description)),
       if (episodes.isNotEmpty)
         'episodes': [for (final e in episodes) e.toJson()],
-      'pepehub_online': {'source': source, 'id': id, 'season': ?season},
+      'pepehub_online':
+          part?.reference ?? {'source': source, 'id': id, 'season': ?season},
+      ...?part?.own,
     };
   }
 }
@@ -182,6 +252,44 @@ class MediaOnlineSearch {
   final List<MediaOnlineHit> hits;
   final Map<String, String> failures;
   const MediaOnlineSearch(this.hits, this.failures);
+}
+
+/// One work of a franchise: a film of a collection, a season or a film of
+/// an anime.
+class MediaOnlinePart {
+  final MediaOnlineHit hit;
+  final String? date;
+
+  /// On the main line: the collection, or the anime's sequels and prequels.
+  /// Spin-offs, specials and side stories are offered unchecked.
+  final bool main;
+
+  /// The work the card was filled from.
+  final bool current;
+
+  /// «TV Сериал», «Фильм», «OVA».
+  final String kind;
+  const MediaOnlinePart(
+    this.hit, {
+    this.date,
+    this.main = true,
+    this.current = false,
+    this.kind = '',
+  });
+}
+
+class MediaOnlineFranchise {
+  /// The cycle's name: the collection, or the anime's first part.
+  final String name;
+
+  /// In release order.
+  final List<MediaOnlinePart> parts;
+  const MediaOnlineFranchise(this.name, this.parts);
+
+  List<MediaOnlinePart> get mainParts => [
+    for (final p in parts)
+      if (p.main) p,
+  ];
 }
 
 class MediaOnlineException implements Exception {
@@ -428,7 +536,9 @@ class MediaOnlineCatalog {
   Future<MediaOnlineDetails> _tmdbDetails(String id, String type) async {
     final movie = id.startsWith('movie/');
     final data = await _tmdb('/$id', {
-      'append_to_response': movie ? 'credits' : 'aggregate_credits',
+      'append_to_response': movie
+          ? 'credits,release_dates'
+          : 'aggregate_credits,content_ratings,external_ids',
     });
     final credits =
         (data[movie ? 'credits' : 'aggregate_credits'] as Map?) ?? const {};
@@ -442,6 +552,12 @@ class MediaOnlineCatalog {
             );
       cast.add(_person(_text(person['name']), role));
     }
+    final networks = _unique([
+      for (final n
+          in (data[movie ? 'production_companies' : 'networks'] as List?) ??
+              const [])
+        if (n is Map) _text(n['name']),
+    ]).take(3).toList();
     final creators = movie
         ? [
             for (final crew in (credits['crew'] as List?) ?? const [])
@@ -452,6 +568,7 @@ class MediaOnlineCatalog {
               if (c is Map) _text(c['name']),
           ];
     final seasons = <MediaOnlineSeason>[];
+    final runtimes = <int>[];
     if (!movie) {
       final rows = [
         for (final s in (data['seasons'] as List?) ?? const [])
@@ -463,8 +580,9 @@ class MediaOnlineCatalog {
         var episodes = const <MediaOnlineEpisode>[];
         try {
           final season = await _tmdb('/$id/season/$number');
+          final rows = (season['episodes'] as List?) ?? const [];
           episodes = [
-            for (final e in (season['episodes'] as List?) ?? const [])
+            for (final e in rows)
               if (e is Map && e['episode_number'] is num)
                 MediaOnlineEpisode(
                   (e['episode_number'] as num).toInt(),
@@ -472,6 +590,10 @@ class MediaOnlineCatalog {
                   date: _date(e['air_date']),
                 ),
           ].take(_episodeLimit).toList();
+          for (final e in rows) {
+            final minutes = e is Map ? e['runtime'] : null;
+            if (minutes is num && minutes > 0) runtimes.add(minutes.toInt());
+          }
         } on MediaOnlineException {
           // The season keeps its count; its episodes stay unknown.
         }
@@ -488,7 +610,16 @@ class MediaOnlineCatalog {
         );
       }
     }
+    final listed = [
+      for (final m in (data['episode_run_time'] as List?) ?? const [])
+        if (m is num && m > 0) m.toInt(),
+    ];
+    final votes = (data['vote_count'] as num?) ?? 0;
+    final score = (data['vote_average'] as num?)?.toDouble();
     final date = _date(data[movie ? 'release_date' : 'first_air_date']);
+    final imdb = movie
+        ? data['imdb_id']
+        : (data['external_ids'] as Map?)?['imdb_id'];
     return MediaOnlineDetails(
       source: 'tmdb',
       id: id,
@@ -502,16 +633,102 @@ class MediaOnlineCatalog {
         for (final g in (data['genres'] as List?) ?? const [])
           if (g is Map) _capitalize(_text(g['name'])),
       ].where((g) => g.isNotEmpty).toList(),
-      creators: _unique(creators),
+      // A reality show often names no creators: its channel stands in.
+      creators: _unique(creators).isEmpty ? networks : _unique(creators),
       cast: cast,
       countries: [
         for (final c in (data['production_countries'] as List?) ?? const [])
           if (c is Map) _text(c['name']),
       ].where((c) => c.isNotEmpty).toList(),
       runtime: movie ? (data['runtime'] as num?)?.toInt() : null,
+      episodeRuntime: movie
+          ? null
+          : listed.isNotEmpty
+          ? listed.first
+          : _median(runtimes),
+      ageRating: movie
+          ? _tmdbMovieCertification(data['release_dates'])
+          : _tmdbTvCertification(data['content_ratings']),
+      ratings: {
+        if (score != null && score > 0 && votes >= 5) 'tmdb': _round(score),
+      },
+      imdbId: imdb is String && imdb.startsWith('tt') ? imdb : null,
+      networks: networks,
       posterUrl: _tmdbPoster(data['poster_path']),
       seasons: seasons,
+      collectionId: movie
+          ? ((data['belongs_to_collection'] as Map?)?['id'] as num?)?.toInt()
+          : null,
     );
+  }
+
+  /// Russia's rating, else the US one: «16+», «PG-13».
+  static String? _tmdbMovieCertification(Object? value) {
+    final rows = (value is Map ? value['results'] : null) as List? ?? const [];
+    for (final country in ['RU', 'US']) {
+      for (final row in rows) {
+        if (row is! Map || row['iso_3166_1'] != country) continue;
+        for (final date in (row['release_dates'] as List?) ?? const []) {
+          final rating = date is Map ? _text(date['certification']) : '';
+          if (rating.isNotEmpty) return rating;
+        }
+      }
+    }
+    return null;
+  }
+
+  static String? _tmdbTvCertification(Object? value) {
+    final rows = (value is Map ? value['results'] : null) as List? ?? const [];
+    for (final country in ['RU', 'US']) {
+      for (final row in rows) {
+        if (row is Map && row['iso_3166_1'] == country) {
+          final rating = _text(row['rating']);
+          if (rating.isNotEmpty) return rating;
+        }
+      }
+    }
+    return null;
+  }
+
+  /// A TMDB collection in release order: «Дюна», parts one and two.
+  Future<MediaOnlineFranchise?> _tmdbCollection(
+    MediaOnlineDetails details,
+  ) async {
+    final data = await _tmdb('/collection/${details.collectionId}');
+    final parts = <MediaOnlinePart>[];
+    for (final row in (data['parts'] as List?) ?? const []) {
+      if (row is! Map || row['id'] == null) continue;
+      final date = _date(row['release_date']);
+      final id = 'movie/${row['id']}';
+      parts.add(
+        MediaOnlinePart(
+          MediaOnlineHit(
+            source: 'tmdb',
+            id: id,
+            type: 'movie',
+            title: _text(row['title']),
+            originalTitle: _text(row['original_title']),
+            year: _year(date),
+            posterUrl: _tmdbPoster(row['poster_path']),
+            note: 'Фильм',
+          ),
+          date: date,
+          current: id == details.id,
+          kind: 'Фильм',
+        ),
+      );
+    }
+    _byDate(parts);
+    final name = _text(data['name'])
+        .replaceAll(
+          RegExp(r'\s*[(\[]?(коллекция|collection)[)\]]?\s*$',
+              caseSensitive: false),
+          '',
+        )
+        .trim();
+    return parts.length < 2
+        ? null
+        : MediaOnlineFranchise(name.isEmpty ? details.title : name, parts);
   }
 
   // --- Shikimori -----------------------------------------------------------
@@ -568,7 +785,10 @@ class MediaOnlineCatalog {
     ];
   }
 
-  Future<MediaOnlineDetails> _shikimoriDetails(String id) async {
+  Future<MediaOnlineDetails> _shikimoriDetails(
+    String id, {
+    bool cross = true,
+  }) async {
     final data = await _json(Uri.parse('$shikimoriBase/api/animes/$id'));
     if (data is! Map) {
       throw const MediaOnlineException('Источник прислал непонятный ответ');
@@ -607,6 +827,24 @@ class MediaOnlineCatalog {
       for (final s in (data['studios'] as List?) ?? const [])
         if (s is Map) _text(s['name']),
     ];
+    final mal = (data['myanimelist_id'] as num?)?.toInt() ?? int.tryParse(id);
+    final score = double.tryParse('${data['score'] ?? ''}');
+    final ratings = <String, double>{
+      if (score != null && score > 0) 'shikimori': _round(score),
+    };
+    if (cross && mal != null) {
+      // The same anime on AniList, by its MyAnimeList ID: a second score.
+      try {
+        final found = await _anilistQuery(
+          r'query($m:Int){Media(idMal:$m,type:ANIME){averageScore}}',
+          {'m': mal},
+        );
+        final value = (found['Media'] as Map?)?['averageScore'];
+        if (value is num && value > 0) ratings['anilist'] = _round(value / 10);
+      } on MediaOnlineException {
+        // One score is enough.
+      }
+    }
     return MediaOnlineDetails(
       source: 'shikimori',
       id: id,
@@ -627,7 +865,13 @@ class MediaOnlineCatalog {
       cast: characters.where((c) => c.isNotEmpty).toList(),
       countries: const ['Япония'],
       runtime: type == 'movie' ? (data['duration'] as num?)?.toInt() : null,
+      episodeRuntime: type == 'movie'
+          ? null
+          : _positive(data['duration']),
+      ageRating: _shikimoriRatings[data['rating']],
+      ratings: ratings,
       posterUrl: _shikimoriImage(data['image']),
+      malId: mal,
       seasons: [
         if (type != 'movie')
           MediaOnlineSeason(
@@ -639,6 +883,132 @@ class MediaOnlineCatalog {
           ),
       ],
     );
+  }
+
+  static const _shikimoriRatings = {
+    'g': 'G',
+    'pg': 'PG',
+    'pg_13': 'PG-13',
+    'r': 'R-17+',
+    'r_plus': 'R+',
+    'rx': 'Rx',
+  };
+
+  /// Kinds of a franchise worth a card; clips and adverts are left out.
+  static const _franchiseKinds = {
+    'TV Сериал',
+    'Фильм',
+    'ONA',
+    'OVA',
+    'TV Спецвыпуск',
+    'Спецвыпуск',
+  };
+
+  /// An anime's franchise from Shikimori: the sequel and prequel line of
+  /// [malId] is the main one; other parts are offered unchecked.
+  Future<MediaOnlineFranchise?> _shikimoriFranchise(int malId) async {
+    final data = await _json(
+      Uri.parse('$shikimoriBase/api/animes/$malId/franchise'),
+    );
+    if (data is! Map) return null;
+    final nodes = <int, Map>{
+      for (final n in (data['nodes'] as List?) ?? const [])
+        if (n is Map && n['id'] is num) (n['id'] as num).toInt(): n,
+    };
+    final next = <int, Set<int>>{};
+    for (final link in (data['links'] as List?) ?? const []) {
+      if (link is! Map) continue;
+      if (link['relation'] != 'sequel' && link['relation'] != 'prequel') {
+        continue;
+      }
+      final a = (link['source_id'] as num?)?.toInt();
+      final b = (link['target_id'] as num?)?.toInt();
+      if (a == null || b == null) continue;
+      (next[a] ??= {}).add(b);
+      (next[b] ??= {}).add(a);
+    }
+    final main = <int>{malId};
+    final queue = [malId];
+    while (queue.isNotEmpty) {
+      for (final other in next[queue.removeLast()] ?? const <int>{}) {
+        if (main.add(other)) queue.add(other);
+      }
+    }
+    final parts = <MediaOnlinePart>[];
+    for (final MapEntry(key: id, value: node) in nodes.entries) {
+      final kind = _text(node['kind']);
+      if (!main.contains(id) && !_franchiseKinds.contains(kind)) continue;
+      if (main.contains(id) && (kind == 'Клип' || kind == 'Реклама')) continue;
+      final stamp = node['date'];
+      final date = stamp is num
+          ? _isoDate(
+              DateTime.fromMillisecondsSinceEpoch(
+                stamp.toInt() * 1000,
+                isUtc: true,
+              ),
+            )
+          : null;
+      final image = _text(node['image_url']);
+      parts.add(
+        MediaOnlinePart(
+          MediaOnlineHit(
+            source: 'shikimori',
+            id: '$id',
+            type: kind == 'Фильм' ? 'movie' : 'anime',
+            title: _text(node['name']),
+            year: (node['year'] as num?)?.toInt() ?? _year(date),
+            posterUrl: image.isEmpty || image.contains('missing_')
+                ? null
+                : image.replaceFirst('/x96/', '/original/'),
+            note: kind,
+          ),
+          date: date,
+          main: main.contains(id),
+          current: id == malId,
+          kind: kind,
+        ),
+      );
+    }
+    _byDate(parts);
+    final first = parts.where((p) => p.main).firstOrNull;
+    if (parts.where((p) => p.main).length < 2 || first == null) return null;
+    return MediaOnlineFranchise(first.hit.title, parts);
+  }
+
+  /// The franchise of a work, when its source knows one: a film's TMDB
+  /// collection, an anime's Shikimori franchise. Null otherwise.
+  Future<MediaOnlineFranchise?> franchise(MediaOnlineDetails details) async {
+    if (details.source == 'tmdb' && details.collectionId != null) {
+      return _tmdbCollection(details);
+    }
+    final mal = details.malId;
+    if ((details.source == 'shikimori' || details.source == 'anilist') &&
+        mal != null) {
+      return _shikimoriFranchise(mal);
+    }
+    return null;
+  }
+
+  /// Everything about the selected parts of a franchise, one after another;
+  /// a part that fails keeps what the franchise itself told.
+  Future<List<MediaOnlineDetails?>> partDetails(
+    List<MediaOnlinePart> parts, {
+    void Function(int done)? progress,
+  }) async {
+    final result = <MediaOnlineDetails?>[];
+    for (final part in parts) {
+      try {
+        result.add(
+          part.hit.source == 'shikimori'
+              ? await _shikimoriDetails(part.hit.id, cross: false)
+              : await details(part.hit),
+        );
+      } on MediaOnlineException {
+        result.add(null);
+      }
+      progress?.call(result.length);
+    }
+    return result;
   }
 
   // --- TVmaze --------------------------------------------------------------
@@ -710,6 +1080,17 @@ class MediaOnlineCatalog {
         ((data['network'] as Map?)?['country'] as Map?)?['name'] ??
         ((data['webChannel'] as Map?)?['country'] as Map?)?['name'];
     final date = _date(data['premiered']);
+    final networks = _unique([
+      _text((data['network'] as Map?)?['name']),
+      _text((data['webChannel'] as Map?)?['name']),
+    ]);
+    final creators = _unique([
+      for (final row in (embedded['crew'] as List?) ?? const [])
+        if (row is Map && row['type'] == 'Creator')
+          _text((row['person'] as Map?)?['name']),
+    ]);
+    final score = ((data['rating'] as Map?)?['average'] as num?)?.toDouble();
+    final imdb = (data['externals'] as Map?)?['imdb'];
     return MediaOnlineDetails(
       source: 'tvmaze',
       id: id,
@@ -722,13 +1103,14 @@ class MediaOnlineCatalog {
         for (final g in (data['genres'] as List?) ?? const [])
           if (g is String) g,
       ],
-      creators: _unique([
-        for (final row in (embedded['crew'] as List?) ?? const [])
-          if (row is Map && row['type'] == 'Creator')
-            _text((row['person'] as Map?)?['name']),
-      ]),
+      creators: creators.isEmpty ? networks : creators,
       cast: cast.where((c) => c.isNotEmpty).toList(),
       countries: [if (country is String && country.isNotEmpty) country],
+      episodeRuntime:
+          _positive(data['averageRuntime']) ?? _positive(data['runtime']),
+      ratings: {if (score != null && score > 0) 'tvmaze': _round(score)},
+      imdbId: imdb is String && imdb.startsWith('tt') ? imdb : null,
+      networks: networks,
       posterUrl: _https((data['image'] as Map?)?['original']),
       seasons: [
         for (final number in bySeason.keys.toList()..sort())
@@ -813,7 +1195,8 @@ class MediaOnlineCatalog {
 
   Future<MediaOnlineDetails> _anilistDetails(String id) async {
     final data = await _anilistQuery(
-      r'query($id:Int){Media(id:$id,type:ANIME){id format episodes duration '
+      r'query($id:Int){Media(id:$id,type:ANIME){id idMal format episodes '
+      r'duration averageScore isAdult '
       r'countryOfOrigin title{romaji english native} startDate{year month day} '
       r'description(asHtml:false) genres studios(isMain:true){nodes{name}} '
       r'coverImage{extraLarge large} '
@@ -868,6 +1251,23 @@ class MediaOnlineCatalog {
     ]..sort((a, b) => a.number.compareTo(b.number));
     final date = _anilistDate(media['startDate']);
     final cover = media['coverImage'] as Map?;
+    final mal = (media['idMal'] as num?)?.toInt();
+    final score = media['averageScore'];
+    final ratings = <String, double>{
+      if (score is num && score > 0) 'anilist': _round(score / 10),
+    };
+    if (mal != null) {
+      // Shikimori shares MyAnimeList's IDs: its score, by the same number.
+      try {
+        final found = await _json(Uri.parse('$shikimoriBase/api/animes/$mal'));
+        final value = double.tryParse(
+          '${found is Map ? found['score'] ?? '' : ''}',
+        );
+        if (value != null && value > 0) ratings['shikimori'] = _round(value);
+      } on MediaOnlineException {
+        // One score is enough.
+      }
+    }
     return MediaOnlineDetails(
       source: 'anilist',
       id: id,
@@ -887,6 +1287,10 @@ class MediaOnlineCatalog {
       cast: cast.where((c) => c.isNotEmpty).toList(),
       countries: [?_countries[media['countryOfOrigin']]],
       runtime: type == 'movie' ? (media['duration'] as num?)?.toInt() : null,
+      episodeRuntime: type == 'movie' ? null : _positive(media['duration']),
+      ageRating: media['isAdult'] == true ? '18+' : null,
+      ratings: ratings,
+      malId: mal,
       posterUrl: _https(cover?['extraLarge']) ?? _https(cover?['large']),
       seasons: [
         if (type != 'movie')
@@ -1017,6 +1421,30 @@ int? _year(Object? value) {
   return year != null && year > 1850 && year < 2200 ? year : null;
 }
 
+int? _positive(Object? value) =>
+    value is num && value > 0 ? value.round() : null;
+
+double _round(num value) => (value * 10).round() / 10;
+
+int? _median(List<int> values) {
+  if (values.isEmpty) return null;
+  final sorted = [...values]..sort();
+  return sorted[sorted.length ~/ 2];
+}
+
+/// Parts in release order; undated ones last, in the source's order.
+void _byDate(List<MediaOnlinePart> parts) {
+  final order = {for (final (i, p) in parts.indexed) p: i};
+  parts.sort((a, b) {
+    if (a.date == null || b.date == null) {
+      if (a.date != b.date) return a.date == null ? 1 : -1;
+      return order[a]!.compareTo(order[b]!);
+    }
+    final byDate = a.date!.compareTo(b.date!);
+    return byDate != 0 ? byDate : order[a]!.compareTo(order[b]!);
+  });
+}
+
 String _isoDate(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
@@ -1039,4 +1467,15 @@ String? mediaOnlineSummary(Map<String, dynamic> values) {
   return parts.isEmpty
       ? 'Данные: $source'
       : 'Данные: $source · ${parts.join(', ')}';
+}
+
+/// A card's scores out of ten from its sources, by source key.
+Map<String, double> mediaOnlineRatings(Map<String, dynamic> values) {
+  final raw = values['ratings'];
+  return {
+    if (raw is Map)
+      for (final e in raw.entries)
+        if (e.value is num && (e.value as num) > 0)
+          '${e.key}': (e.value as num).toDouble(),
+  };
 }

@@ -70,6 +70,26 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
       if (widget.item.values[key] != null) key: widget.item.values[key],
   };
   bool filling = false;
+
+  /// Other parts of the franchise to add with this card, by cycle index.
+  List<(MediaOnlinePart, int)> _franchiseParts = const [];
+  String? _franchiseName, _tmdbToken, progressText;
+
+  /// The text of the cycle field: [Autocomplete] keeps its own copy, so a
+  /// name set from code must be written there too to be seen.
+  TextEditingController? _cycleField;
+
+  void _setCycle(String value) {
+    cycle.text = value;
+    final field = _cycleField;
+    if (field != null && field.text != value) {
+      field.value = TextEditingValue(
+        text: value,
+        selection: TextSelection.collapsed(offset: value.length),
+      );
+    }
+  }
+
   late String start = '${widget.item.value('startDate') ?? ''}'.trim();
   late String end = '${widget.item.value('endDate') ?? ''}'.trim();
   bool saving = false;
@@ -224,6 +244,41 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
       final saved = await widget.library.save(
         personalLibraryItem(widget.item.id, type, values),
       );
+      final parts = name == _franchiseName
+          ? _franchiseParts
+          : const <(MediaOnlinePart, int)>[];
+      if (parts.isNotEmpty && values['pepehub_series_id'] is String) {
+        if (mounted) setState(() => progressText = 'Добавляю части цикла…');
+        try {
+          final items = await mediaFranchiseItems(
+            widget.library,
+            parts,
+            cycle: name,
+            seriesId: values['pepehub_series_id'] as String,
+            tmdbToken: _tmdbToken,
+            progress: (done, total) {
+              if (mounted) {
+                setState(
+                  () => progressText =
+                      'Добавляю части цикла: ${(done * 100 / total).round()}%',
+                );
+              }
+            },
+          );
+          await widget.library.saveAll(items);
+        } catch (e) {
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(
+                  'Карточка сохранена, части цикла не добавились: '
+                  '${describeError(e)}',
+                ),
+              ),
+            );
+          }
+        }
+      }
       if (mounted) Navigator.pop(context, saved);
     } catch (e) {
       if (mounted) {
@@ -289,7 +344,7 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
           : details.season(season);
       if (part0 != null && details.seasons.length > 1 && !inCycle) {
         // A season of a series with several: the card joins its cycle.
-        cycle.text = details.title;
+        _setCycle(details.title);
         part.text = '$season';
         _fromCycle(details.title);
         put(title, mediaOnlineSeasonTitle(details.type, part0));
@@ -314,21 +369,61 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
       filling = cover == null || replace;
       error = null;
     });
-    if (!filling) return;
-    try {
-      final hash = await downloadMediaOnlinePoster(
-        widget.library,
-        details,
-        season: season == 0 ? null : season,
-      );
-      if (hash != null && mounted) setState(() => cover = hash);
-    } catch (e) {
-      if (mounted) {
-        setState(() => error = 'Постер не скачался: ${describeError(e)}');
+    if (filling) {
+      try {
+        final hash = await downloadMediaOnlinePoster(
+          widget.library,
+          details,
+          season: season == 0 ? null : season,
+        );
+        if (hash != null && mounted) setState(() => cover = hash);
+      } catch (e) {
+        if (mounted) {
+          setState(() => error = 'Постер не скачался: ${describeError(e)}');
+        }
+      } finally {
+        if (mounted) setState(() => filling = false);
       }
+    }
+    if (!inCycle && mounted) await _offerFranchise(details);
+  }
+
+  /// A film of a collection or a season of an anime franchise: offers the
+  /// other parts as one cycle with this card.
+  Future<void> _offerFranchise(MediaOnlineDetails details) async {
+    setState(() => filling = true);
+    MediaOnlineFranchise? franchise;
+    final token = await readMediaTmdbToken(widget.library.local);
+    final client = mediaOnlineHttpClient();
+    try {
+      franchise = await MediaOnlineCatalog(
+        client,
+        tmdbToken: token,
+      ).franchise(details);
+    } catch (_) {
+      // Without the franchise the card is still filled.
     } finally {
+      client.close();
       if (mounted) setState(() => filling = false);
     }
+    if (franchise == null || !mounted) return;
+    final chosen = await chooseMediaOnlineFranchise(
+      context,
+      franchise,
+      known: mediaOnlineReferences(widget.library),
+    );
+    if (chosen == null || chosen.length < 2 || !mounted) return;
+    final index = chosen.indexWhere((p) => p.current);
+    setState(() {
+      _setCycle(franchise!.name);
+      part.text = '${index + 1}';
+      _franchiseName = franchise.name;
+      _tmdbToken = token;
+      _franchiseParts = [
+        for (final (i, p) in chosen.indexed)
+          if (!p.current) (p, i + 1),
+      ];
+    });
   }
 
   Future<void> _chooseCover() async {
@@ -501,6 +596,24 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
                           Text(summary, style: TextStyle(color: palette.muted)),
                       ],
                     ),
+                    if (_franchiseParts.isNotEmpty &&
+                        cycle.text.trim() == _franchiseName)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 6),
+                        child: Text(
+                          'При сохранении добавятся ещё '
+                          '${_franchiseParts.length} частей цикла '
+                          '«$_franchiseName» со статусом «Не просмотрено».',
+                          key: const ValueKey('media-franchise-pending'),
+                          style: TextStyle(color: palette.muted),
+                        ),
+                      ),
+                  ],
+                  if (progressText != null) ...[
+                    const SizedBox(height: 12),
+                    const LinearProgressIndicator(),
+                    const SizedBox(height: 4),
+                    Text(progressText!),
                   ],
                   const SizedBox(height: 16),
                   Row(
@@ -561,6 +674,7 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
                         _fromCycle(value);
                       }),
                       fieldViewBuilder: (context, controller, focus, submit) {
+                        _cycleField = controller;
                         return Padding(
                           padding: const EdgeInsets.only(bottom: 12),
                           child: TextField(

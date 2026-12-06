@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import '../diagnostics/user_message.dart';
 import '../library/library_dates.dart';
@@ -99,6 +100,11 @@ class MediaWorkPage extends StatelessWidget {
       final cast = metadataStrings(item.values['cast']);
       final episodes = mediaEpisodes(item.values);
       final source = mediaOnlineSummary(item.values);
+      final ratings = mediaOnlineRatings(item.values);
+      final imdb = '${item.values['imdbId'] ?? ''}'.trim();
+      final network = '${item.values['network'] ?? ''}'.trim();
+      final runtime = num.tryParse('${item.values['episodeRuntime'] ?? ''}');
+      final age = '${item.values['ageRating'] ?? ''}'.trim();
       Widget fact(String label, String value) => Padding(
         padding: const EdgeInsets.only(bottom: 8),
         child: Row(
@@ -227,6 +233,35 @@ class MediaWorkPage extends StatelessWidget {
                                     Chip(
                                       label: Text('Пересмотров: $rewatches'),
                                     ),
+                                  for (final MapEntry(:key, :value)
+                                      in ratings.entries)
+                                    Chip(
+                                      key: ValueKey('media-work-rating:$key'),
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(
+                                        '${mediaOnlineSources[key] ?? key} '
+                                        '${value.toStringAsFixed(1)}',
+                                      ),
+                                    ),
+                                  if (age.isNotEmpty)
+                                    Chip(
+                                      visualDensity: VisualDensity.compact,
+                                      label: Text(age),
+                                    ),
+                                  if (RegExp(r'^ttd+$').hasMatch(imdb))
+                                    ActionChip(
+                                      key: const ValueKey('media-work-imdb'),
+                                      visualDensity: VisualDensity.compact,
+                                      avatar: const Icon(
+                                        Icons.open_in_new,
+                                        size: 16,
+                                      ),
+                                      label: const Text('IMDb'),
+                                      onPressed: () => launchUrl(
+                                        Uri.https('www.imdb.com', '/title/$imdb/'),
+                                        mode: LaunchMode.externalApplication,
+                                      ),
+                                    ),
                                 ],
                               ),
                               const SizedBox(height: 10),
@@ -314,6 +349,15 @@ class MediaWorkPage extends StatelessWidget {
                         mediaCreatorLabel(item.mediaType),
                         metadataStrings(item.value('author')).join(', '),
                       ),
+                    if (network.isNotEmpty &&
+                        network !=
+                            metadataStrings(item.value('author')).join(', '))
+                      fact(
+                        item.mediaType == 'movie' ? 'Студия' : 'Канал',
+                        network,
+                      ),
+                    if (runtime != null && runtime > 0)
+                      fact('Длительность серии', '${runtime.round()} мин'),
                     if (country.isNotEmpty) fact('Страна', country),
                     if (_date(item.values['releaseDate']).isNotEmpty)
                       fact('Дата выхода', _date(item.values['releaseDate'])),

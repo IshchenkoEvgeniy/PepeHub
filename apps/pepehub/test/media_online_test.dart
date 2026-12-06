@@ -12,6 +12,7 @@ import 'package:pepehub/ui/app_theme.dart';
 import 'package:pepehub/video/media_editor_page.dart';
 import 'package:pepehub/video/media_library.dart';
 import 'package:pepehub/video/media_online.dart';
+import 'package:pepehub/video/media_online_page.dart';
 import 'package:pepehub/video/media_series_editor_page.dart';
 
 http.Response _json(Object value, [int status = 200]) => http.Response.bytes(
@@ -125,6 +126,14 @@ void main() {
     test('Shikimori: Russian titles, studio as creator, no BBCode', () async {
       final catalog = MediaOnlineCatalog(
         MockClient((request) async {
+          if (request.url.host == 'graphql.anilist.co') {
+            expect(jsonDecode(request.body)['variables'], {'m': 52991});
+            return _json({
+              'data': {
+                'Media': {'averageScore': 90},
+              },
+            });
+          }
           expect(request.url.host, 'shikimori.io');
           expect(request.headers['User-Agent'], contains('PepeHub'));
           return switch (request.url.path) {
@@ -147,6 +156,9 @@ void main() {
               'episodes': 28,
               'aired_on': '2023-09-29',
               'duration': 24,
+              'score': '9.24',
+              'rating': 'pg_13',
+              'myanimelist_id': 52991,
               'description':
                   'Отряд героя [character=186854]Химмеля[/character] вернулся.',
               'genres': [
@@ -189,6 +201,14 @@ void main() {
       expect(details.cast, ['Фрирен']);
       expect(details.description, 'Отряд героя Химмеля вернулся.');
       expect(details.cardValues(season: 1)['total'], 28);
+      expect(details.ratings, {'shikimori': 9.2, 'anilist': 9.0});
+      expect(details.ageRating, 'PG-13');
+      expect(details.episodeRuntime, 24);
+      expect(details.malId, 52991);
+      final card = details.cardValues(season: 1);
+      expect(card['ratings'], {'shikimori': 9.2, 'anilist': 9.0});
+      expect(card['episodeRuntime'], 24);
+      expect(card['ageRating'], 'PG-13');
     });
 
     test(
@@ -376,6 +396,208 @@ void main() {
       },
     );
 
+    test('TMDB film: Russian age rating, IMDb, score, collection', () async {
+      final catalog = MediaOnlineCatalog(
+        MockClient((request) async {
+          switch (request.url.path) {
+            case '/3/movie/438631':
+              expect(
+                request.url.queryParameters['append_to_response'],
+                'credits,release_dates',
+              );
+              return _json({
+                'title': 'Дюна',
+                'original_title': 'Dune',
+                'release_date': '2021-09-15',
+                'runtime': 155,
+                'vote_average': 7.786,
+                'vote_count': 12000,
+                'imdb_id': 'tt1160419',
+                'genres': [],
+                'production_companies': [
+                  {'name': 'Legendary Pictures'},
+                ],
+                'belongs_to_collection': {'id': 726871},
+                'credits': {
+                  'cast': [],
+                  'crew': [
+                    {'job': 'Director', 'name': 'Дени Вильнёв'},
+                  ],
+                },
+                'release_dates': {
+                  'results': [
+                    {
+                      'iso_3166_1': 'US',
+                      'release_dates': [
+                        {'certification': 'PG-13'},
+                      ],
+                    },
+                    {
+                      'iso_3166_1': 'RU',
+                      'release_dates': [
+                        {'certification': ''},
+                        {'certification': '12+'},
+                      ],
+                    },
+                  ],
+                },
+              });
+            case '/3/collection/726871':
+              return _json({
+                'name': 'Дюна (Коллекция)',
+                'parts': [
+                  {
+                    'id': 693134,
+                    'title': 'Дюна: Часть вторая',
+                    'release_date': '2024-02-27',
+                  },
+                  {'id': 438631, 'title': 'Дюна', 'release_date': '2021-09-15'},
+                  {'id': 1, 'title': 'Дюна: Мессия'},
+                ],
+              });
+          }
+          return _json({}, 404);
+        }),
+        tmdbToken: 'long-bearer-token-for-tests',
+      );
+      final details = await catalog.details(
+        const MediaOnlineHit(
+          source: 'tmdb',
+          id: 'movie/438631',
+          type: 'movie',
+          title: '',
+        ),
+      );
+      expect(details.ageRating, '12+');
+      expect(details.imdbId, 'tt1160419');
+      expect(details.ratings, {'tmdb': 7.8});
+      expect(details.networks, ['Legendary Pictures']);
+      expect(details.creators, ['Дени Вильнёв']);
+      expect(details.cardValues()['total'], 155);
+      expect(details.cardValues()['network'], 'Legendary Pictures');
+
+      final franchise = (await catalog.franchise(details))!;
+      expect(franchise.name, 'Дюна');
+      expect(franchise.parts.map((p) => p.hit.title), [
+        'Дюна',
+        'Дюна: Часть вторая',
+        'Дюна: Мессия',
+      ], reason: 'release order, undated last');
+      expect(franchise.parts.first.current, isTrue);
+    });
+
+    test('TMDB series without creators names its channel', () async {
+      final catalog = MediaOnlineCatalog(
+        MockClient((request) async {
+          if (request.url.path == '/3/tv/34634') {
+            return _json({
+              'name': 'Золотая лихорадка',
+              'first_air_date': '2010-12-03',
+              'created_by': [],
+              'networks': [
+                {'name': 'Discovery'},
+              ],
+              'episode_run_time': [],
+              'vote_average': 7.4,
+              'vote_count': 2,
+              'seasons': [
+                {'season_number': 1, 'episode_count': 3},
+              ],
+              'content_ratings': {
+                'results': [
+                  {'iso_3166_1': 'US', 'rating': 'TV-PG'},
+                ],
+              },
+              'external_ids': {'imdb_id': 'tt1800864'},
+            });
+          }
+          return _json({
+            'episodes': [
+              for (final (n, minutes) in [(1, 43), (2, 44), (3, 90)].indexed)
+                {'episode_number': n + 1, 'runtime': minutes.$2},
+            ],
+          });
+        }),
+        tmdbToken: 'long-bearer-token-for-tests',
+      );
+      final details = await catalog.details(
+        const MediaOnlineHit(
+          source: 'tmdb',
+          id: 'tv/34634',
+          type: 'series',
+          title: '',
+        ),
+      );
+      expect(details.creators, ['Discovery']);
+      expect(details.networks, ['Discovery']);
+      expect(details.episodeRuntime, 44, reason: 'median of the episodes');
+      expect(details.ageRating, 'TV-PG');
+      expect(details.imdbId, 'tt1800864');
+      expect(details.ratings, isEmpty, reason: 'two votes are not a score');
+      expect(await catalog.franchise(details), isNull);
+    });
+
+    test(
+      'a Shikimori franchise keeps the sequel line as the main one',
+      () async {
+        final catalog = MediaOnlineCatalog(
+          MockClient((request) async {
+            expect(request.url.path, '/api/animes/2/franchise');
+            Map node(int id, String kind, int year) => {
+              'id': id,
+              'name': 'Часть $id',
+              'kind': kind,
+              'year': year,
+              'date': DateTime.utc(year).millisecondsSinceEpoch ~/ 1000,
+              'image_url': 'https://shikimori.io/system/animes/x96/$id.jpg',
+            };
+            Map link(int a, int b, String relation) => {
+              'source_id': a,
+              'target_id': b,
+              'relation': relation,
+            };
+            return _json({
+              'current_id': 2,
+              'nodes': [
+                node(3, 'TV Сериал', 2015),
+                node(1, 'TV Сериал', 2013),
+                node(2, 'TV Сериал', 2014),
+                node(4, 'Клип', 2014),
+                node(5, 'TV Сериал', 2016),
+                node(6, 'OVA', 2014),
+              ],
+              'links': [
+                link(1, 2, 'sequel'),
+                link(3, 2, 'prequel'),
+                link(1, 5, 'spin_off'),
+                link(2, 6, 'side_story'),
+                link(2, 4, 'other'),
+              ],
+            });
+          }),
+        );
+        const details = MediaOnlineDetails(
+          source: 'anilist',
+          id: '99',
+          type: 'anime',
+          title: 'Часть 2',
+          malId: 2,
+        );
+        final franchise = (await catalog.franchise(details))!;
+        expect(franchise.name, 'Часть 1');
+        expect(franchise.mainParts.map((p) => p.hit.id), ['1', '2', '3']);
+        expect(franchise.parts.where((p) => !p.main).map((p) => p.hit.id), [
+          '6',
+          '5',
+        ], reason: 'spin-off and OVA offered, the clip left out');
+        expect(franchise.parts.firstWhere((p) => p.current).hit.id, '2');
+        expect(
+          franchise.parts.first.hit.posterUrl,
+          'https://shikimori.io/system/animes/original/1.jpg',
+        );
+      },
+    );
+
     test('a wrong TMDB key fails TMDB only; no key means no TMDB', () async {
       final catalog = MediaOnlineCatalog(
         MockClient((request) async {
@@ -530,6 +752,14 @@ void main() {
       // The title was filled: replace or keep — keep the rest.
       await tester.tap(find.byKey(const ValueKey('media-online-keep')));
       await _settle(tester);
+      final seriesField = find.byWidgetPredicate(
+        (w) => w is TextField && w.decoration?.labelText == 'Название сериала',
+      );
+      expect(
+        tester.widget<TextField>(seriesField).controller!.text,
+        'Breaking Bad',
+        reason: 'the series name is visible, not only stored',
+      );
       expect(find.text('Vince Gilligan'), findsOneWidget);
       expect(find.text('Drama, Crime'), findsOneWidget);
       expect(find.text('13'), findsOneWidget);
@@ -610,8 +840,218 @@ void main() {
       expect(mediaEpisodes(second.values).last.date, '2009-03-13');
       expect(second.value('author'), ['Vince Gilligan']);
     });
+
+    testWidgets('an anime from Shikimori adds its franchise as one cycle', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final previous = mediaOnlineHttpClient;
+      mediaOnlineHttpClient = () => _franchiseClient();
+      addTearDown(() => mediaOnlineHttpClient = previous);
+
+      final item = mediaLibraryItem('anime', {
+        ...mediaDraftValues('anime'),
+        'title': 'Титаны 2',
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.data(Brightness.dark),
+          home: MediaEditorPage(library: media, item: item, isNew: true),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('media-online-fill')));
+      await _settle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('media-online-hit:shikimori:2')),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('media-online-keep')));
+      await _settle(tester);
+      // The franchise: parts 1 and 3 are offered and checked.
+      expect(find.byKey(const ValueKey('media-franchise:1')), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('media-franchise-add')));
+      await _settle(tester);
+      expect(
+        find.byKey(const ValueKey('media-franchise-pending')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('media-editor-save')));
+      await _settle(tester);
+
+      final cycle = media.cycles.single;
+      expect(cycle.name, 'Титаны');
+      final parts = {
+        for (final e in cycle.entries) e.item.value('seriesIndex'): e.item,
+      };
+      expect(parts.keys.toSet(), {1, 2, 3});
+      expect(parts[2]!.id, item.id);
+      expect(parts[2]!.value('status'), 'finished');
+      expect(parts[1]!.value('status'), mediaUnwatchedStatus);
+      expect(parts[3]!.value('title'), 'Титаны 3');
+      expect(parts[3]!.value('total'), 12);
+      expect(parts[3]!.values['ratings'], {'shikimori': 8.0});
+      expect({
+        for (final p in parts.values) p.values['pepehub_series_id'],
+      }, hasLength(1));
+    });
+
+    testWidgets('an anime series takes its seasons from the franchise', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final previous = mediaOnlineHttpClient;
+      mediaOnlineHttpClient = () => _franchiseClient();
+      addTearDown(() => mediaOnlineHttpClient = previous);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.data(Brightness.dark),
+          home: MediaSeriesEditorPage(library: media, type: 'anime'),
+        ),
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('media-series-title')),
+        'Титаны',
+      );
+      await tester.tap(find.byKey(const ValueKey('media-series-online')));
+      await _settle(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('media-online-hit:shikimori:2')),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('media-online-replace')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('media-franchise-add')));
+      await _settle(tester);
+      expect(
+        tester
+            .widget<TextField>(find.byKey(const ValueKey('media-series-count')))
+            .controller!
+            .text,
+        '3',
+      );
+      await tester.tap(find.byKey(const ValueKey('media-series-save')));
+      await _settle(tester);
+
+      final seasons = {
+        for (final e in media.cycles.single.entries)
+          e.item.value('seriesIndex'): e.item,
+      };
+      expect(media.cycles.single.name, 'Титаны');
+      expect(seasons.keys.toSet(), {1, 2, 3});
+      expect(seasons[3]!.value('title'), 'Титаны 3');
+      expect(seasons[3]!.value('total'), 12);
+      expect(seasons[3]!.values['pepehub_online'], {
+        'source': 'shikimori',
+        'id': '3',
+      });
+      expect(seasons[1]!.values['year'], 2013);
+    });
+
+    testWidgets('unchecked sources stay unchecked per type, across visits', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final client = MockClient((_) async => _json([]));
+      Future<void> openSearch() async {
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.data(Brightness.dark),
+            home: MediaOnlineSearchPage(
+              library: media,
+              type: 'anime',
+              query: '',
+              client: client,
+            ),
+          ),
+        );
+        await _settle(tester);
+      }
+
+      bool checked(String source) => tester
+          .widget<FilterChip>(
+            find.byKey(ValueKey('media-online-source:$source')),
+          )
+          .selected;
+
+      await openSearch();
+      expect(checked('tvmaze'), isTrue, reason: 'all at first');
+      await tester.tap(
+        find.byKey(const ValueKey('media-online-source:tvmaze')),
+      );
+      await tester.pumpAndSettle();
+      expect(checked('tvmaze'), isFalse);
+
+      await tester.tap(find.byKey(const ValueKey('media-online-type:series')));
+      await tester.pumpAndSettle();
+      expect(checked('tvmaze'), isTrue, reason: 'series keep their own choice');
+      await tester.tap(find.byKey(const ValueKey('media-online-type:anime')));
+      await tester.pumpAndSettle();
+      expect(checked('tvmaze'), isFalse);
+      expect(checked('shikimori'), isTrue);
+
+      await openSearch();
+      expect(checked('tvmaze'), isFalse, reason: 'remembered on the device');
+      expect(checked('anilist'), isTrue);
+      expect(
+        await media.local.meta('${mediaOnlineSourcesKey}anime'),
+        'shikimori,anilist',
+      );
+    });
   });
 }
+
+/// Shikimori with a franchise of three TV seasons, ids 1–3.
+MockClient _franchiseClient() => MockClient((request) async {
+  if (request.url.host != 'shikimori.io') return _json({'data': {}});
+  final path = request.url.path;
+  Map anime(int id) => {
+    'id': id,
+    'name': 'Titans $id',
+    'russian': id == 1 ? 'Титаны' : 'Титаны $id',
+    'kind': 'tv',
+    'episodes': 12,
+    'aired_on': '${2012 + id}-04-01',
+    'score': '8.0',
+    'myanimelist_id': id,
+    'studios': [
+      {'name': 'Wit'},
+    ],
+    'image': {'original': '/assets/globals/missing_original.jpg'},
+  };
+  if (path == '/api/animes') return _json([anime(2)]);
+  if (path.endsWith('/roles')) return _json([]);
+  if (path.endsWith('/franchise')) {
+    return _json({
+      'nodes': [
+        for (final id in [1, 2, 3])
+          {
+            'id': id,
+            'name': id == 1 ? 'Титаны' : 'Титаны $id',
+            'kind': 'TV Сериал',
+            'year': 2012 + id,
+            'date': DateTime.utc(2012 + id).millisecondsSinceEpoch ~/ 1000,
+          },
+      ],
+      'links': [
+        {'source_id': 1, 'target_id': 2, 'relation': 'sequel'},
+        {'source_id': 2, 'target_id': 3, 'relation': 'sequel'},
+      ],
+    });
+  }
+  final id = int.tryParse(path.split('/').last);
+  return id == null ? _json({}, 404) : _json(anime(id));
+});
 
 String librarySeriesKeyOf(MediaLibrary media, String id) =>
     media.cycles.firstWhere((c) => c.entries.any((e) => e.item.id == id)).key;
