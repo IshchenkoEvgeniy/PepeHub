@@ -9,7 +9,10 @@ import '../library/models.dart';
 import '../library/personal_library.dart';
 import '../ui/shelf_components.dart';
 import 'media_editor_page.dart';
+import 'media_franchise.dart';
 import 'media_library.dart';
+import 'media_library_filters.dart';
+import 'media_library_page.dart';
 import 'media_online.dart';
 import 'media_online_page.dart';
 import 'media_series_editor_page.dart';
@@ -118,6 +121,61 @@ class MediaWorkPage extends StatelessWidget {
           ],
         ),
       );
+      void browse(String title, MediaLibraryFilter filter) =>
+          Navigator.push<void>(
+            context,
+            MaterialPageRoute(
+              builder: (_) => MediaFilteredLibraryPage(
+                library: library,
+                filter: filter,
+                title: title,
+                openFiles: openFiles,
+              ),
+            ),
+          );
+      // Each value opens the library filtered by it.
+      Widget linked(
+        String label,
+        List<String> values,
+        MediaLibraryFilter Function(String value) filterFor,
+      ) => Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox(
+              width: 150,
+              child: Text(label, style: TextStyle(color: palette.muted)),
+            ),
+            Expanded(
+              child: Wrap(
+                spacing: 4,
+                runSpacing: 2,
+                children: [
+                  for (final (i, value) in values.indexed)
+                    InkWell(
+                      key: ValueKey('media-work-link:$label:$value'),
+                      borderRadius: BorderRadius.circular(4),
+                      onTap: () => browse(value, filterFor(value)),
+                      child: Text(
+                        i < values.length - 1 ? '$value,' : value,
+                        style: TextStyle(
+                          color: palette.accent,
+                          decoration: TextDecoration.underline,
+                          decorationColor: palette.accent.withValues(alpha: .4),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      );
+      List<String> split(String value) => [
+        for (final part in value.split(','))
+          if (part.trim().isNotEmpty) part.trim(),
+      ];
       return Scaffold(
         appBar: AppBar(
           title: Text(
@@ -157,6 +215,14 @@ class MediaWorkPage extends StatelessWidget {
                     if (context.mounted) Navigator.pop(context);
                   case 'restore':
                     await library.restore([id]);
+                  case 'franchise':
+                    if (context.mounted) {
+                      await editMediaFranchise(
+                        context,
+                        library,
+                        MediaFranchiseMember(mediaDisplayTitle(item), [entry]),
+                      );
+                    }
                 }
               }),
               itemBuilder: (_) => [
@@ -164,6 +230,16 @@ class MediaWorkPage extends StatelessWidget {
                   const PopupMenuItem(
                     value: 'rewatch',
                     child: Text('Пересмотрел ещё раз'),
+                  ),
+                if (!deleted && cycle.isEmpty)
+                  PopupMenuItem(
+                    key: const ValueKey('media-work-franchise'),
+                    value: 'franchise',
+                    child: Text(
+                      mediaFranchiseId(item) == null
+                          ? 'Во франшизу…'
+                          : 'Франшиза «${mediaFranchiseName(item)}»…',
+                    ),
                   ),
                 if (deleted)
                   const PopupMenuItem(
@@ -346,22 +422,34 @@ class MediaWorkPage extends StatelessWidget {
                         status == 'finished' ? 'Досмотрели' : 'Последний раз',
                         _date(item.value('endDate')),
                       ),
-                    if (genres.isNotEmpty) fact('Жанры', genres.join(', ')),
+                    if (genres.isNotEmpty)
+                      linked(
+                        'Жанры',
+                        genres,
+                        (g) => MediaLibraryFilter(genres: {g.toLowerCase()}),
+                      ),
                     if (metadataStrings(item.value('author')).isNotEmpty)
-                      fact(
+                      linked(
                         mediaCreatorLabel(item.mediaType),
-                        metadataStrings(item.value('author')).join(', '),
+                        metadataStrings(item.value('author')),
+                        (p) => MediaLibraryFilter(people: {p}),
                       ),
                     if (network.isNotEmpty &&
                         network !=
                             metadataStrings(item.value('author')).join(', '))
-                      fact(
+                      linked(
                         item.mediaType == 'movie' ? 'Студия' : 'Канал',
-                        network,
+                        split(network),
+                        (n) => MediaLibraryFilter(networks: {n.toLowerCase()}),
                       ),
                     if (runtime != null && runtime > 0)
                       fact('Длительность серии', '${runtime.round()} мин'),
-                    if (country.isNotEmpty) fact('Страна', country),
+                    if (country.isNotEmpty)
+                      linked(
+                        'Страна',
+                        split(country),
+                        (c) => MediaLibraryFilter(countries: {c.toLowerCase()}),
+                      ),
                     if (_date(item.values['releaseDate']).isNotEmpty)
                       fact('Дата выхода', _date(item.values['releaseDate'])),
                     if (description.isNotEmpty) ...[
@@ -380,7 +468,33 @@ class MediaWorkPage extends StatelessWidget {
                         style: Theme.of(context).textTheme.titleSmall,
                       ),
                       const SizedBox(height: 6),
-                      SelectableText(cast.join('\n')),
+                      for (final line in cast)
+                        InkWell(
+                          key: ValueKey('media-work-cast:$line'),
+                          onTap: () => browse(
+                            mediaPersonName(line),
+                            MediaLibraryFilter(people: {mediaPersonName(line)}),
+                          ),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 3),
+                            child: Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: mediaPersonName(line),
+                                    style: TextStyle(color: palette.accent),
+                                  ),
+                                  if (line.contains(' — '))
+                                    TextSpan(
+                                      text:
+                                          ' — ${line.split(' — ').skip(1).join(' — ')}',
+                                      style: TextStyle(color: palette.muted),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
                     if (episodes.isNotEmpty)
                       Padding(
@@ -583,6 +697,38 @@ class MediaCyclePage extends StatelessWidget {
               ),
               icon: const Icon(Icons.edit_outlined),
             ),
+            PopupMenuButton<String>(
+              key: const ValueKey('media-cycle-menu'),
+              tooltip: 'Ещё',
+              onSelected: (action) => switch (action) {
+                'extend' => extendMediaCycle(context, library, cycleKey),
+                _ => editMediaFranchise(
+                  context,
+                  library,
+                  MediaFranchiseMember(
+                    name,
+                    library.cycle(cycleKey),
+                    cycle: true,
+                  ),
+                ),
+              },
+              itemBuilder: (_) => [
+                const PopupMenuItem(
+                  key: ValueKey('media-cycle-extend'),
+                  value: 'extend',
+                  child: Text('Дополнить из франшизы'),
+                ),
+                PopupMenuItem(
+                  key: const ValueKey('media-cycle-franchise'),
+                  value: 'franchise',
+                  child: Text(
+                    mediaFranchiseId(first) == null
+                        ? 'Во франшизу…'
+                        : 'Франшиза «${mediaFranchiseName(first)}»…',
+                  ),
+                ),
+              ],
+            ),
           ],
         ),
         floatingActionButton: FloatingActionButton.extended(
@@ -681,6 +827,15 @@ class MediaLibraryRow extends StatelessWidget {
 
   /// Selection mode: whether the row is chosen; null outside it.
   final bool? selected;
+
+  /// A poster tile of the grid view instead of a list row.
+  final bool tile;
+
+  /// A cycle's tile names its size on the poster: «3 сезона».
+  final String? badge;
+
+  /// Episodes aired lately and not watched yet.
+  final int fresh;
   const MediaLibraryRow({
     super.key,
     required this.library,
@@ -692,9 +847,112 @@ class MediaLibraryRow extends StatelessWidget {
     this.trailing,
     this.showRating = true,
     this.selected,
+    this.tile = false,
+    this.badge,
+    this.fresh = 0,
   });
+
+  Widget _tile(BuildContext context) {
+    final palette = ShelfPalette.of(context);
+    final rating = showRating ? mediaRatingText(item) : null;
+    final status = mediaStatus(item);
+    final year = mediaYear(item);
+    return Material(
+      color: selected == true ? palette.selected : Colors.transparent,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        key: ValueKey('media-row:${item.id}'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: onTap,
+        onLongPress: onLongPress,
+        child: Padding(
+          padding: const EdgeInsets.all(4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              LayoutBuilder(
+                builder: (context, bounds) => Stack(
+                  children: [
+                    MediaPoster(
+                      path: library.coverPath(item),
+                      type: item.mediaType,
+                      width: bounds.maxWidth,
+                    ),
+                    if (rating != null)
+                      Positioned(
+                        left: 6,
+                        top: 6,
+                        child: _PosterBadge(
+                          icon: Icons.star_rounded,
+                          text: rating,
+                        ),
+                      ),
+                    if (badge != null)
+                      Positioned(
+                        left: 6,
+                        bottom: 6,
+                        child: _PosterBadge(text: badge!),
+                      ),
+                    if (fresh > 0)
+                      Positioned(
+                        right: 6,
+                        bottom: 6,
+                        child: _PosterBadge(
+                          icon: Icons.fiber_new,
+                          text: '+$fresh',
+                        ),
+                      ),
+                    if (selected != null)
+                      Positioned(
+                        right: 0,
+                        top: 0,
+                        child: Checkbox(
+                          value: selected,
+                          onChanged: onTap == null ? null : (_) => onTap!(),
+                        ),
+                      )
+                    else if (item.values['pepehub_favorite'] == true)
+                      Positioned(
+                        right: 6,
+                        top: 6,
+                        child: Icon(
+                          Icons.star,
+                          size: 18,
+                          color: palette.accent,
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                title ?? mediaDisplayTitle(item),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontWeight: FontWeight.w600,
+                  fontSize: 13,
+                ),
+              ),
+              Text(
+                [
+                  ?year?.toString(),
+                  if (status != 'finished') mediaStatusLabel(status),
+                ].join(' · '),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: palette.muted, fontSize: 11),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (tile) return _tile(context);
     final palette = ShelfPalette.of(context);
     final status = mediaStatus(item);
     final total = num.tryParse('${item.value('total') ?? ''}');
@@ -756,6 +1014,21 @@ class MediaLibraryRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(color: palette.muted, fontSize: 12),
                       ),
+                      if (fresh > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 3),
+                          child: Text(
+                            fresh == 1
+                                ? 'Вышла новая серия'
+                                : 'Новых серий: $fresh',
+                            key: ValueKey('media-row-fresh:${item.id}'),
+                            style: TextStyle(
+                              color: palette.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
                     ],
                   ),
                 ),
@@ -860,5 +1133,39 @@ class MediaTrashPage extends StatelessWidget {
               ),
       );
     },
+  );
+}
+
+/// A small label on a poster: the rating, the number of seasons.
+class _PosterBadge extends StatelessWidget {
+  final IconData? icon;
+  final String text;
+  const _PosterBadge({required this.text, this.icon});
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Colors.black.withValues(alpha: .72),
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon != null) ...[
+            Icon(icon, size: 13, color: Colors.amber),
+            const SizedBox(width: 2),
+          ],
+          Text(
+            text,
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    ),
   );
 }

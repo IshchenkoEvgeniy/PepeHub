@@ -11,6 +11,7 @@ import 'video_import.dart';
 import 'video_player_page.dart';
 import 'video_repository.dart';
 import 'video_statistics_page.dart';
+import 'media_statistics_page.dart';
 import 'video_folder_sync.dart';
 import 'video_folder_dialog.dart';
 import 'video_session.dart';
@@ -1197,12 +1198,16 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         actions: tab != 'files'
             ? [
                 IconButton(
-                  tooltip: 'Статистика видео',
+                  key: const ValueKey('media-statistics'),
+                  tooltip: 'Статистика библиотеки',
                   onPressed: () => Navigator.push<void>(
                     context,
                     MaterialPageRoute(
-                      builder: (_) =>
-                          VideoStatisticsPage(repository: widget.repository),
+                      builder: (_) => MediaStatisticsPage(
+                        library: widget.mediaLibrary!,
+                        fileStatistics: (_) =>
+                            VideoStatisticsPage(repository: widget.repository),
+                      ),
                     ),
                   ),
                   icon: const Icon(Icons.bar_chart),

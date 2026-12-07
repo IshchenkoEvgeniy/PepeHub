@@ -70,8 +70,6 @@ void main() {
     );
     await tester.tap(find.byKey(const ValueKey('media-library-add')));
     await settle(tester);
-    await tester.tap(find.byKey(const ValueKey('media-add-single')));
-    await settle(tester);
     await tester.enterText(
       find.widgetWithText(TextField, 'Название'),
       'Начало',
@@ -345,7 +343,10 @@ void main() {
     await open(tester);
     await tester.tap(find.byKey(const ValueKey('media-library-add')));
     await settle(tester);
-    await tester.tap(find.byKey(const ValueKey('media-add-series')));
+    // «+» opens the card editor; a series with seasons is one button away.
+    await tester.tap(find.byKey(const ValueKey('media-type:series')));
+    await settle(tester);
+    await tester.tap(find.byKey(const ValueKey('media-editor-whole-series')));
     await settle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('media-series-title')),

@@ -11,6 +11,9 @@ import 'media_online.dart';
 /// and sorting. Lists come split: «США, Великобритания» is two countries.
 class MediaFacts {
   final List<String> genres, countries, networks, cast;
+
+  /// Names of the cast (without their roles) and of the creators.
+  final List<String> people;
   final String ageRating;
   final int? year;
   final String? release;
@@ -26,6 +29,7 @@ class MediaFacts {
     this.countries = const [],
     this.networks = const [],
     this.cast = const [],
+    this.people = const [],
     this.ageRating = '',
     this.year,
     this.release,
@@ -49,6 +53,11 @@ class MediaFacts {
       countries: split(item.values['country']),
       networks: split(item.values['network']),
       cast: metadataStrings(item.values['cast']),
+      people: [
+        for (final person in metadataStrings(item.values['cast']))
+          mediaPersonName(person),
+        ...metadataStrings(item.value('author')),
+      ],
       ageRating: '${item.values['ageRating'] ?? ''}'.trim(),
       year: mediaYear(item),
       release: release.isEmpty ? null : release,
@@ -94,7 +103,12 @@ class MediaFactsCache {
 
 /// The filters of the media library beyond type and outcome.
 class MediaLibraryFilter {
+  /// Outcomes: `finished`, `paused`, `abandoned`, `unread`.
+  final Set<String> statuses;
   final Set<String> genres, countries, networks, ages;
+
+  /// Actors and creators, as the cards spell them.
+  final Set<String> people;
   final int? yearFrom, yearTo;
 
   /// Lowest score of the sources, and of the user's own rating.
@@ -103,10 +117,12 @@ class MediaLibraryFilter {
   /// `with`: filled from the internet; `without`: not yet.
   final String online;
   const MediaLibraryFilter({
+    this.statuses = const {},
     this.genres = const {},
     this.countries = const {},
     this.networks = const {},
     this.ages = const {},
+    this.people = const {},
     this.yearFrom,
     this.yearTo,
     this.minScore = 0,
@@ -118,10 +134,12 @@ class MediaLibraryFilter {
 
   /// How many conditions are set: the badge of the filter button.
   int get count => [
+    statuses.isNotEmpty,
     genres.isNotEmpty,
     countries.isNotEmpty,
     networks.isNotEmpty,
     ages.isNotEmpty,
+    people.isNotEmpty,
     yearFrom != null || yearTo != null,
     minScore > 0,
     minRating > 0,
@@ -134,9 +152,18 @@ class MediaLibraryFilter {
   bool matches(LibraryItem item, MediaFacts facts) {
     bool any(Set<String> chosen, List<String> values) =>
         chosen.isEmpty || values.any((v) => chosen.contains(v.toLowerCase()));
+    if (statuses.isNotEmpty && !statuses.contains(mediaStatus(item))) {
+      return false;
+    }
     if (!any(genres, facts.genres)) return false;
     if (!any(countries, facts.countries)) return false;
     if (!any(networks, facts.networks)) return false;
+    if (people.isNotEmpty) {
+      final wanted = {for (final p in people) p.toLowerCase()};
+      if (!facts.people.any((p) => wanted.contains(p.toLowerCase()))) {
+        return false;
+      }
+    }
     if (ages.isNotEmpty && !ages.contains(facts.ageRating.toLowerCase())) {
       return false;
     }
@@ -154,19 +181,23 @@ class MediaLibraryFilter {
   }
 
   MediaLibraryFilter copyWith({
+    Set<String>? statuses,
     Set<String>? genres,
     Set<String>? countries,
     Set<String>? networks,
     Set<String>? ages,
+    Set<String>? people,
     (int?, int?)? years,
     double? minScore,
     double? minRating,
     String? online,
   }) => MediaLibraryFilter(
+    statuses: statuses ?? this.statuses,
     genres: genres ?? this.genres,
     countries: countries ?? this.countries,
     networks: networks ?? this.networks,
     ages: ages ?? this.ages,
+    people: people ?? this.people,
     yearFrom: years == null ? yearFrom : years.$1,
     yearTo: years == null ? yearTo : years.$2,
     minScore: minScore ?? this.minScore,
@@ -179,6 +210,11 @@ class MediaLibraryFilter {
     String names(Set<String> chosen, Map<String, String> labels) =>
         chosen.map((key) => labels[key] ?? key).join(', ');
     return [
+      if (statuses.isNotEmpty)
+        (
+          statuses.map(mediaStatusLabel).join(', '),
+          copyWith(statuses: const {}),
+        ),
       if (genres.isNotEmpty)
         (names(genres, options.genres), copyWith(genres: const {})),
       if (countries.isNotEmpty)
@@ -187,6 +223,7 @@ class MediaLibraryFilter {
         (names(networks, options.networks), copyWith(networks: const {})),
       if (ages.isNotEmpty)
         (names(ages, options.ages), copyWith(ages: const {})),
+      if (people.isNotEmpty) (people.join(', '), copyWith(people: const {})),
       if (yearFrom != null || yearTo != null)
         (
           yearFrom == yearTo
@@ -289,21 +326,30 @@ class MediaFilterOptions {
 }
 
 /// The filter sheet; returns the new filter, or null when dismissed.
+/// [statuses]: the library's outcomes are offered; «Хочу посмотреть» has
+/// none.
 Future<MediaLibraryFilter?> showMediaLibraryFilters(
   BuildContext context, {
   required MediaLibraryFilter filter,
   required MediaFilterOptions options,
+  bool statuses = true,
 }) => showModalBottomSheet<MediaLibraryFilter>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
-  builder: (_) => _FilterSheet(filter: filter, options: options),
+  builder: (_) =>
+      _FilterSheet(filter: filter, options: options, statuses: statuses),
 );
 
 class _FilterSheet extends StatefulWidget {
   final MediaLibraryFilter filter;
   final MediaFilterOptions options;
-  const _FilterSheet({required this.filter, required this.options});
+  final bool statuses;
+  const _FilterSheet({
+    required this.filter,
+    required this.options,
+    required this.statuses,
+  });
   @override
   State<_FilterSheet> createState() => _FilterSheetState();
 }
@@ -382,6 +428,19 @@ class _FilterSheetState extends State<_FilterSheet> {
               children: [
                 Text('Фильтры', style: Theme.of(context).textTheme.titleLarge),
                 const SizedBox(height: 12),
+                if (widget.statuses)
+                  _chips(
+                    'status',
+                    'Результат',
+                    {
+                      ...mediaArchiveStatuses,
+                      mediaUnwatchedStatus: mediaStatusLabel(
+                        mediaUnwatchedStatus,
+                      ),
+                    },
+                    filter.statuses,
+                    (v) => filter.copyWith(statuses: v),
+                  ),
                 if (options.total > 0) ...[
                   Text(
                     'Данные из интернета',
@@ -534,3 +593,6 @@ class _FilterSheetState extends State<_FilterSheet> {
     );
   }
 }
+
+/// «Брайан Крэнстон — Уолтер Уайт»: the person, without the role.
+String mediaPersonName(String castLine) => castLine.split(' — ').first.trim();

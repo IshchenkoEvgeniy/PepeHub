@@ -135,7 +135,7 @@ const mediaFolderProfile = LibraryFolderProfile(
     'obsidian-activity:${MediaLibrary.namespace}',
     'obsidian-notes:${MediaLibrary.namespace}',
   ],
-  settingPrefixes: ['media-series-length:'],
+  settingPrefixes: ['media-series-length:', 'media-year-goal:'],
   seriesLengthPrefix: 'media-series-length:',
   trashRetentionKey: 'media-trash-retention-days',
   nativeJournals: false,
@@ -533,6 +533,27 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
     await loadCached();
   }
 
+  /// Puts cards into a franchise — `{'id', 'name'}` — or takes them out of
+  /// it (null). A franchise groups several series and films: «Декстер»
+  /// and «Декстер: Новая кровь».
+  Future<void> setFranchise(
+    Iterable<String> ids,
+    Map<String, String>? franchise,
+  ) => _update(ids, (_) => {'pepehub_franchise': franchise});
+
+  /// Every card of the franchise [id], the deleted ones aside.
+  List<LibraryEntry> franchise(String id) => [
+    for (final e in _entries)
+      if (!isLibraryDeleted(e.item) && mediaFranchiseId(e.item) == id) e,
+  ];
+
+  /// Franchises of the library: ID to name.
+  Map<String, String> get franchises => {
+    for (final e in _entries)
+      if (!isLibraryDeleted(e.item))
+        ?mediaFranchiseId(e.item): mediaFranchiseName(e.item),
+  };
+
   /// Values of their own for several cards, and new cards, in one write:
   /// the seasons of a series filled from an online catalog.
   Future<void> updateParts(
@@ -649,3 +670,24 @@ class MediaCycle {
       )
       .firstOrNull;
 }
+
+/// The franchise a card belongs to: several series and films under one
+/// name. Null outside one.
+String? mediaFranchiseId(LibraryItem item) {
+  final value = item.values['pepehub_franchise'];
+  return value is Map && value['id'] is String && value['id'] != ''
+      ? value['id'] as String
+      : null;
+}
+
+String mediaFranchiseName(LibraryItem item) {
+  final value = item.values['pepehub_franchise'];
+  return value is Map ? '${value['name'] ?? ''}'.trim() : '';
+}
+
+/// «Декстер: Новая кровь» → «декстер»: what titles of one franchise share.
+String mediaFranchiseStem(String title) => title
+    .split(RegExp(r'\s*[:(\[—–]\s*|\s+-\s+|\.\s+'))
+    .first
+    .trim()
+    .toLowerCase();

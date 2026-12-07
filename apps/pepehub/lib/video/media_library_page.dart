@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../diagnostics/user_message.dart';
@@ -5,9 +7,10 @@ import '../library/library_dates.dart';
 import '../library/library_features.dart';
 import '../library/models.dart';
 import '../ui/shelf_components.dart';
+import 'media_franchise.dart';
 import 'media_library.dart';
+import 'media_upcoming.dart';
 import 'media_library_filters.dart';
-import 'media_series_editor_page.dart';
 import 'video_media_views.dart' show VideoSelectionBar;
 import 'media_work_page.dart';
 
@@ -29,33 +32,61 @@ class MediaLibraryView extends StatefulWidget {
   final MediaLibrary library;
   final bool planned;
   final MediaOpenFiles? openFiles;
+
+  /// Opened from a work's page with its genre, actor or channel chosen.
+  final MediaLibraryFilter? initialFilter;
   const MediaLibraryView({
     super.key,
     required this.library,
     this.planned = false,
     this.openFiles,
+    this.initialFilter,
   });
   @override
   State<MediaLibraryView> createState() => MediaLibraryViewState();
 }
 
-/// A cycle of several cards or a single card.
+/// A franchise of several rows, a cycle of several cards, or a card.
 class _MediaRow {
   final LibrarySeriesGroup? cycle;
   final LibraryItem? item;
-  const _MediaRow.cycle(this.cycle) : item = null;
-  const _MediaRow.item(this.item) : cycle = null;
 
-  /// Selection key: a series is chosen as a whole.
-  String get key => cycle != null ? 'cycle:${cycle!.key}' : 'item:${item!.id}';
+  /// A franchise's ID and its rows, in list order.
+  final String? franchise;
+  final List<_MediaRow> members;
+  const _MediaRow.cycle(this.cycle)
+    : item = null,
+      franchise = null,
+      members = const [];
+  const _MediaRow.item(this.item)
+    : cycle = null,
+      franchise = null,
+      members = const [];
+  const _MediaRow.franchise(this.franchise, this.members)
+    : cycle = null,
+      item = null;
+
+  LibraryItem get first =>
+      item ?? cycle?.entries.first.item ?? members.first.first;
+
+  /// Selection key: a series, a franchise is chosen as a whole.
+  String get key => franchise != null
+      ? 'franchise:$franchise'
+      : cycle != null
+      ? 'cycle:${cycle!.key}'
+      : 'item:${item!.id}';
 }
 
 class MediaLibraryViewState extends State<MediaLibraryView> {
-  String query = '', type = 'all', status = 'all', sort = 'added';
-  MediaLibraryFilter filter = MediaLibraryFilter.none;
+  String query = '', type = 'all', sort = 'added';
+  late MediaLibraryFilter filter =
+      widget.initialFilter ?? MediaLibraryFilter.none;
 
   /// The chosen order turned round: oldest, lowest, shortest first.
   bool reversed = false;
+
+  /// Posters in a grid instead of list rows.
+  bool grid = false;
   final facts = MediaFactsCache();
 
   /// Rows chosen for an action on several cards; null outside selection.
@@ -67,68 +98,51 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     super.initState();
     widget.library.reload();
     _restore();
+    if (!widget.planned) {
+      // Off unless the user turned the daily refresh on.
+      unawaited(maybeRefreshMediaUpcoming(widget.library).catchError((_) {}));
+    }
+  }
+
+  /// New episodes of a card, cached until it changes or the day does.
+  final _fresh = <String, (int, int)>{};
+  String _freshDay = '';
+  int fresh(LibraryItem item) {
+    final now = DateTime.now();
+    final day = '${now.year}-${now.month}-${now.day}';
+    if (day != _freshDay) {
+      _fresh.clear();
+      _freshDay = day;
+    }
+    final cached = _fresh[item.id];
+    if (cached != null && cached.$1 == item.modifiedAt) return cached.$2;
+    final count = item.values['episodes'] is List
+        ? mediaFreshEpisodes(item).length
+        : 0;
+    _fresh[item.id] = (item.modifiedAt, count);
+    return count;
   }
 
   Future<void> _restore() async {
     final saved = await widget.library.local.meta(_sortKey);
     final turned = await widget.library.local.meta('$_sortKey-reversed');
+    final layout = await widget.library.local.meta(_layoutKey);
     if (!mounted) return;
     setState(() {
       if (mediaLibrarySorts.containsKey(saved)) sort = saved!;
       reversed = turned == '1';
+      grid = layout == 'grid';
     });
   }
 
   String get _sortKey =>
       widget.planned ? 'media-planned-sort' : 'media-library-sort';
+  String get _layoutKey =>
+      widget.planned ? 'media-planned-layout' : 'media-library-layout';
 
-  /// A new card of this tab. The library asks first: one card (a film, a
-  /// course) or a series described once with its seasons.
-  Future<void> add() async {
-    if (!widget.planned) {
-      final choice = await showModalBottomSheet<String>(
-        context: context,
-        showDragHandle: true,
-        builder: (sheet) => SafeArea(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                key: const ValueKey('media-add-single'),
-                leading: const Icon(Icons.movie_outlined),
-                title: const Text('Фильм, курс или отдельная карточка'),
-                onTap: () => Navigator.pop(sheet, 'single'),
-              ),
-              ListTile(
-                key: const ValueKey('media-add-series'),
-                leading: const Icon(Icons.live_tv_outlined),
-                title: const Text('Сериал или аниме по сезонам'),
-                subtitle: const Text(
-                  'Данные сериала заполняются один раз — сезоны из «Медиа» '
-                  'подхватят их сами',
-                ),
-                onTap: () => Navigator.pop(sheet, 'series'),
-              ),
-            ],
-          ),
-        ),
-      );
-      if (choice == null || !mounted) return;
-      if (choice == 'series') {
-        await Navigator.push<bool>(
-          context,
-          MaterialPageRoute(
-            builder: (_) => MediaSeriesEditorPage(
-              library: widget.library,
-              type: type == 'anime' ? 'anime' : 'series',
-            ),
-          ),
-        );
-        return;
-      }
-    }
-    await _single();
-  }
+  /// A new card of this tab, straight in the editor: a whole series with
+  /// its seasons is one button away there.
+  Future<void> add() => _single();
 
   Future<void> _single() => openMediaEditor(
     context,
@@ -153,9 +167,6 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
   /// channel, country or description.
   bool _matches(LibraryItem item) {
     if (type != 'all' && item.mediaType != type) return false;
-    if (!widget.planned && status != 'all' && mediaStatus(item) != status) {
-      return false;
-    }
     if (!filter.isEmpty && !filter.matches(item, facts.facts(item))) {
       return false;
     }
@@ -212,6 +223,7 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
       context,
       filter: filter,
       options: MediaFilterOptions.of(source.map((e) => e.item), facts),
+      statuses: !widget.planned,
     );
     if (chosen != null && mounted) setState(() => filter = chosen);
   }
@@ -224,12 +236,31 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     if (widget.planned) {
       return [for (final entry in sorted) _MediaRow.item(entry.item)];
     }
-    return [
+    final rows = [
       for (final group in groupLibrarySeries(sorted))
         if (group.isSeries)
           _MediaRow.cycle(group)
         else
           for (final entry in group.entries) _MediaRow.item(entry.item),
+    ];
+    // Rows of one franchise become one, where its first row stood.
+    final members = <String, List<_MediaRow>>{};
+    for (final row in rows) {
+      final id = mediaFranchiseId(row.first);
+      if (id != null) (members[id] ??= []).add(row);
+    }
+    final placed = <String>{};
+    return [
+      for (final row in rows)
+        if (mediaFranchiseId(row.first) case final id?)
+          if (members[id]!.length < 2)
+            row
+          else if (placed.add(id))
+            _MediaRow.franchise(id, members[id]!)
+          else
+            ...[]
+        else
+          row,
     ];
   }
 
@@ -246,7 +277,11 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     final set = chosen ?? const {};
     final result = <String, LibraryItem>{};
     for (final key in set) {
-      if (key.startsWith('cycle:')) {
+      if (key.startsWith('franchise:')) {
+        for (final e in widget.library.franchise(key.substring(10))) {
+          result[e.item.id] = e.item;
+        }
+      } else if (key.startsWith('cycle:')) {
         for (final e in widget.library.cycle(key.substring(6))) {
           result[e.item.id] = e.item;
         }
@@ -392,6 +427,8 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
       return MediaLibraryRow(
         library: widget.library,
         item: item,
+        tile: grid,
+        fresh: fresh(item),
         selected: selected,
         onLongPress: set == null ? () => _toggle(row) : null,
         onTap: set != null
@@ -400,6 +437,39 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                 MediaWorkPage(
                   library: widget.library,
                   id: item.id,
+                  openFiles: widget.openFiles,
+                ),
+              ),
+      );
+    }
+    if (row.franchise case final franchise?) {
+      final cycles = row.members.where((m) => m.cycle != null).length;
+      final singles = row.members.length - cycles;
+      final name = mediaFranchiseName(row.first);
+      return MediaLibraryRow(
+        key: ValueKey('media-franchise-row:$franchise'),
+        library: widget.library,
+        item: row.first,
+        title: name.isEmpty ? mediaDisplayTitle(row.first) : name,
+        subtitle: [
+          'Франшиза',
+          if (cycles > 0)
+            '$cycles ${_plural(cycles, 'сериал', 'сериала', 'сериалов')}',
+          if (singles > 0)
+            '$singles ${_plural(singles, 'фильм', 'фильма', 'фильмов')}',
+        ].join(' · '),
+        showRating: false,
+        tile: grid,
+        badge: 'Франшиза · ${row.members.length}',
+        selected: selected,
+        onLongPress: set == null ? () => _toggle(row) : null,
+        trailing: set == null ? const Icon(Icons.chevron_right) : null,
+        onTap: set != null
+            ? () => _toggle(row)
+            : () => _open(
+                MediaFranchisePage(
+                  library: widget.library,
+                  franchiseId: franchise,
                   openFiles: widget.openFiles,
                 ),
               ),
@@ -428,6 +498,10 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
         if (average != null) 'оценка ${average.toStringAsFixed(1)}',
       ].join(' · '),
       showRating: false,
+      tile: grid,
+      fresh: parts.fold<int>(0, (sum, e) => sum + fresh(e.item)),
+      badge:
+          '${parts.length} ${seasons ? _seasons(parts.length) : _parts(parts.length)}',
       selected: selected,
       onLongPress: set == null ? () => _toggle(row) : null,
       trailing: set == null ? const Icon(Icons.chevron_right) : null,
@@ -533,8 +607,6 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                         [
                           '${rows.length} в списке',
                           mediaLibrarySorts[sort]!.toLowerCase(),
-                          if (status != 'all')
-                            mediaStatusLabel(status).toLowerCase(),
                           if (reversed) 'обратный порядок',
                           ?widget.library.error,
                         ].join(' · '),
@@ -553,41 +625,47 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                         isLabelVisible: !filter.isEmpty,
                         label: Text('${filter.count}'),
                         child: Icon(
-                          Icons.tune,
+                          Icons.filter_list,
                           color: filter.isEmpty ? null : palette.accent,
                         ),
                       ),
                     ),
                     if (!widget.planned)
-                      PopupMenuButton<String>(
-                        key: const ValueKey('media-library-status'),
-                        tooltip: 'Результат',
-                        icon: Icon(
-                          status == 'all'
-                              ? Icons.filter_alt_outlined
-                              : Icons.filter_alt,
-                          color: status == 'all' ? null : palette.accent,
-                        ),
-                        onSelected: (value) => setState(() => status = value),
-                        itemBuilder: (_) => [
-                          CheckedPopupMenuItem(
-                            value: 'all',
-                            checked: status == 'all',
-                            child: const Text('Все результаты'),
-                          ),
-                          for (final entry in mediaArchiveStatuses.entries)
-                            CheckedPopupMenuItem(
-                              value: entry.key,
-                              checked: status == entry.key,
-                              child: Text(entry.value),
+                      Builder(
+                        builder: (context) {
+                          final count = source.fold<int>(
+                            0,
+                            (sum, e) => sum + fresh(e.item),
+                          );
+                          return IconButton(
+                            key: const ValueKey('media-library-upcoming'),
+                            tooltip: count > 0
+                                ? 'Скоро выйдет: новых серий $count'
+                                : 'Скоро выйдет',
+                            onPressed: () => _open(
+                              MediaUpcomingPage(
+                                library: widget.library,
+                                openFiles: widget.openFiles,
+                              ),
                             ),
-                        ],
+                            icon: Badge(
+                              isLabelVisible: count > 0,
+                              label: Text('$count'),
+                              child: const Icon(Icons.event_outlined),
+                            ),
+                          );
+                        },
                       ),
                     PopupMenuButton<String>(
                       key: const ValueKey('media-library-sort'),
-                      tooltip: 'Сортировка: ${mediaLibrarySorts[sort]}',
+                      tooltip: 'Сортировка и вид: ${mediaLibrarySorts[sort]}',
                       icon: const Icon(Icons.sort),
                       onSelected: (value) {
+                        if (value == 'list' || value == 'grid') {
+                          setState(() => grid = value == 'grid');
+                          widget.library.local.setMeta(_layoutKey, value);
+                          return;
+                        }
                         if (value == 'reverse') {
                           setState(() => reversed = !reversed);
                           widget.library.local.setMeta(
@@ -613,6 +691,19 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                           value: 'reverse',
                           checked: reversed,
                           child: const Text('Обратный порядок'),
+                        ),
+                        const PopupMenuDivider(),
+                        CheckedPopupMenuItem(
+                          key: const ValueKey('media-library-layout:list'),
+                          value: 'list',
+                          checked: !grid,
+                          child: const Text('Списком'),
+                        ),
+                        CheckedPopupMenuItem(
+                          key: const ValueKey('media-library-layout:grid'),
+                          value: 'grid',
+                          checked: grid,
+                          child: const Text('Плиткой с постерами'),
                         ),
                       ],
                     ),
@@ -715,10 +806,22 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
           ),
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
-            sliver: SliverList.builder(
-              itemCount: rows.length,
-              itemBuilder: (context, i) => _row(context, rows[i]),
-            ),
+            sliver: grid
+                ? SliverGrid.builder(
+                    gridDelegate:
+                        const SliverGridDelegateWithMaxCrossAxisExtent(
+                          maxCrossAxisExtent: 150,
+                          mainAxisExtent: 270,
+                          crossAxisSpacing: 8,
+                          mainAxisSpacing: 8,
+                        ),
+                    itemCount: rows.length,
+                    itemBuilder: (context, i) => _row(context, rows[i]),
+                  )
+                : SliverList.builder(
+                    itemCount: rows.length,
+                    itemBuilder: (context, i) => _row(context, rows[i]),
+                  ),
           ),
         ],
       );
@@ -732,5 +835,30 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
         ],
       );
     },
+  );
+}
+
+/// The library narrowed to one genre, actor, channel or country: what a
+/// work's page links to.
+class MediaFilteredLibraryPage extends StatelessWidget {
+  final MediaLibrary library;
+  final MediaLibraryFilter filter;
+  final String title;
+  final MediaOpenFiles? openFiles;
+  const MediaFilteredLibraryPage({
+    super.key,
+    required this.library,
+    required this.filter,
+    required this.title,
+    this.openFiles,
+  });
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(title)),
+    body: MediaLibraryView(
+      library: library,
+      initialFilter: filter,
+      openFiles: openFiles,
+    ),
   );
 }

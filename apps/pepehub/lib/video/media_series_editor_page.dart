@@ -20,11 +20,18 @@ class MediaSeriesEditorPage extends StatefulWidget {
 
   /// Type of a new series: `series` or `anime`.
   final String type;
+
+  /// A new series' name typed elsewhere, and a work already found online:
+  /// the editor opens filled with it.
+  final String? initialName;
+  final MediaOnlineDetails? initialDetails;
   const MediaSeriesEditorPage({
     super.key,
     required this.library,
     this.cycleKey,
     this.type = 'series',
+    this.initialName,
+    this.initialDetails,
   });
   @override
   State<MediaSeriesEditorPage> createState() => _MediaSeriesEditorPageState();
@@ -74,6 +81,15 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
     super.initState();
     final key = widget.cycleKey;
     if (key != null) _links(key);
+    if (widget.initialName case final initial? when creating) {
+      name.text = initial.trim();
+    }
+    if (widget.initialDetails case final details?) {
+      name.text = '';
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _apply(details);
+      });
+    }
   }
 
   Future<void> _links(String key) async {
@@ -131,6 +147,10 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
       query: name.text.trim().isNotEmpty ? name.text : original.text,
     );
     if (details == null || !mounted) return;
+    await _apply(details);
+  }
+
+  Future<void> _apply(MediaOnlineDetails details) async {
     final filled = [
       name,
       original,

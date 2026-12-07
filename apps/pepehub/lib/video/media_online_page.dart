@@ -436,10 +436,13 @@ class _TmdbTokenDialogState extends State<_TmdbTokenDialog> {
 
 /// Which season of [details] a card describes: the one [preferred] names,
 /// the only one, or the user's choice. Null when cancelled.
+/// [allSeasons]: the first option adds the whole series, every season a
+/// card; chosen, it returns [mediaOnlineAllSeasons].
 Future<int?> chooseMediaOnlineSeason(
   BuildContext context,
   MediaOnlineDetails details, {
   int? preferred,
+  bool allSeasons = false,
 }) async {
   final seasons = details.seasons;
   if (seasons.isEmpty) return 0;
@@ -450,6 +453,15 @@ Future<int?> chooseMediaOnlineSeason(
     builder: (context) => SimpleDialog(
       title: Text('Какой сезон «${details.title}»?'),
       children: [
+        if (allSeasons)
+          SimpleDialogOption(
+            key: const ValueKey('media-online-season:all'),
+            onPressed: () => Navigator.pop(context, mediaOnlineAllSeasons),
+            child: Text(
+              'Все сезоны (${seasons.length}) — добавить сериал целиком',
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
         for (final season in seasons)
           SimpleDialogOption(
             key: ValueKey('media-online-season:${season.number}'),
@@ -502,6 +514,9 @@ Future<bool?> askMediaOnlineReplace(
     ],
   ),
 );
+
+/// The season chooser's answer for «the whole series».
+const mediaOnlineAllSeasons = -1;
 
 /// «Сезон 2», «Season 2»: a title that only repeats the number.
 bool _genericSeasonTitle(String title) => RegExp(

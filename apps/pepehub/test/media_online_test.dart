@@ -13,6 +13,7 @@ import 'package:pepehub/video/media_editor_page.dart';
 import 'package:pepehub/video/media_library.dart';
 import 'package:pepehub/video/media_online.dart';
 import 'package:pepehub/video/media_online_page.dart';
+import 'package:pepehub/video/media_work_page.dart';
 import 'package:pepehub/video/media_series_editor_page.dart';
 
 http.Response _json(Object value, [int status = 200]) => http.Response.bytes(
@@ -952,6 +953,59 @@ void main() {
         'id': '3',
       });
       expect(seasons[1]!.values['year'], 2013);
+    });
+
+    testWidgets('a cycle is completed from its franchise, renumbered', (
+      tester,
+    ) async {
+      tester.view.physicalSize = const Size(1280, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final previous = mediaOnlineHttpClient;
+      mediaOnlineHttpClient = () => _franchiseClient();
+      addTearDown(() => mediaOnlineHttpClient = previous);
+
+      final watched = mediaLibraryItem('anime', {
+        ...mediaDraftValues('anime'),
+        'title': 'Титаны 2',
+        'series': 'Титаны',
+        'seriesIndex': 1,
+        'year': 2014,
+        'pepehub_series_id': 'titans',
+        'pepehub_online': {'source': 'shikimori', 'id': '2'},
+      });
+      await media.save(watched);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: AppTheme.data(Brightness.dark),
+          home: MediaCyclePage(
+            library: media,
+            cycleKey: librarySeriesKeyOf(media, watched.id),
+          ),
+        ),
+      );
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('media-cycle-menu')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('media-cycle-extend')));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey('media-franchise-add')));
+      await _settle(tester);
+
+      final parts = {
+        for (final e in media.cycles.single.entries)
+          e.item.value('seriesIndex'): e.item,
+      };
+      expect(parts.keys.toSet(), {1, 2, 3});
+      expect(parts[2]!.id, watched.id);
+      expect(parts[1]!.value('title'), 'Титаны');
+      expect(parts[1]!.value('status'), mediaUnwatchedStatus);
+      expect(parts[3]!.value('title'), 'Титаны 3');
+      expect(
+        {for (final p in parts.values) p.values['pepehub_series_id']},
+        {'titans'},
+      );
     });
 
     testWidgets('unchecked sources stay unchecked per type, across visits', (

@@ -14,6 +14,7 @@ import 'media_cover_frames.dart';
 import 'media_library.dart';
 import 'media_online.dart';
 import 'media_online_page.dart';
+import 'media_series_editor_page.dart';
 
 /// Adds or edits one card of the media library: a film, a season, an anime
 /// or a course. Returns the saved card.
@@ -312,10 +313,15 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
             context,
             details,
             preferred: int.tryParse(part.text.trim()),
+            allSeasons: widget.isNew && !inCycle,
           )
         : null;
     if (series && season == null) return;
     if (!mounted) return;
+    if (season == mediaOnlineAllSeasons) {
+      await _wholeSeries(details: details);
+      return;
+    }
     final filled = [
       title,
       original,
@@ -424,6 +430,24 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
           if (!p.current) (p, i + 1),
       ];
     });
+  }
+
+  /// A new series with all its seasons is the series editor's job: it
+  /// takes this card's place, with what was typed or found.
+  Future<void> _wholeSeries({MediaOnlineDetails? details}) async {
+    await Navigator.pushReplacement<bool, LibraryItem>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => MediaSeriesEditorPage(
+          library: widget.library,
+          type: details?.type == 'anime' || type == 'anime'
+              ? 'anime'
+              : 'series',
+          initialName: title.text,
+          initialDetails: details,
+        ),
+      ),
+    );
   }
 
   Future<void> _chooseCover() async {
@@ -572,6 +596,21 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
                         ),
                     ],
                   ),
+                  if (widget.isNew &&
+                      (type == 'series' || type == 'anime') &&
+                      cycle.text.trim().isEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          key: const ValueKey('media-editor-whole-series'),
+                          onPressed: saving ? null : () => _wholeSeries(),
+                          icon: const Icon(Icons.video_library_outlined),
+                          label: const Text('Сериал целиком — все сезоны'),
+                        ),
+                      ),
+                    ),
                   if (type != 'course') ...[
                     const SizedBox(height: 12),
                     Wrap(
