@@ -39,7 +39,8 @@ class MusicPlayerView extends StatelessWidget {
   });
 
   Future<void> _edit(BuildContext context) async {
-    final song = player.current!;
+    final song = player.current;
+    if (song == null) return;
     final title = TextEditingController(text: song.title);
     final artist = TextEditingController(text: song.music?.artist ?? '');
     final album = TextEditingController(text: song.music?.album ?? '');
@@ -129,7 +130,8 @@ class MusicPlayerView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final song = player.current!;
+    // While the next track opens, it is shown already.
+    final song = player.current ?? player.lessons[player.index];
     final order = player.playbackOrder;
     final duration = player.state.durationMs;
     final cover = song.music?.coverPath;

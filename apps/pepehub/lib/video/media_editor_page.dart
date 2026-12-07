@@ -231,7 +231,10 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
       'startDate': start.isEmpty ? null : start,
       'endDate': end.isEmpty ? null : end,
       'total': number(total),
-      'progress': number(progress),
+      // Marked watched with «Просмотрено серий» empty: all of them.
+      'progress':
+          number(progress) ??
+          (chosen == 'finished' && type != 'movie' ? number(total) : null),
       'unit': mediaUnit(type),
       'rereadCount': int.tryParse(rewatches.text.trim()) ?? 0,
       'notes': notes.text.trim(),
@@ -313,7 +316,8 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
             context,
             details,
             preferred: int.tryParse(part.text.trim()),
-            allSeasons: widget.isNew && !inCycle,
+            allSeasons:
+                widget.isNew && !inCycle && status != mediaPlannedStatus,
           )
         : null;
     if (series && season == null) return;
@@ -596,7 +600,10 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
                         ),
                     ],
                   ),
+                  // Seasons go to the library: «Хочу посмотреть» keeps
+                  // a series as one card.
                   if (widget.isNew &&
+                      status != mediaPlannedStatus &&
                       (type == 'series' || type == 'anime') &&
                       cycle.text.trim().isEmpty)
                     Padding(

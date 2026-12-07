@@ -501,9 +501,7 @@ class MediaWorkPage extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 12),
                         child: _EpisodeList(
                           episodes: episodes,
-                          watched: item.mediaType == 'movie'
-                              ? 0
-                              : (progress ?? 0).floor(),
+                          watched: mediaWatchedEpisodes(item, episodes),
                         ),
                       ),
                     if (source != null && !deleted)
@@ -1168,4 +1166,26 @@ class _PosterBadge extends StatelessWidget {
       ),
     ),
   );
+}
+
+/// Episodes of a season watched: every aired one once it is marked
+/// watched, whatever «Просмотрено серий» says; otherwise that number.
+int mediaWatchedEpisodes(
+  LibraryItem item,
+  List<MediaOnlineEpisode> episodes, {
+  DateTime? now,
+}) {
+  if (item.mediaType == 'movie') return 0;
+  if (mediaStatus(item) == 'finished') {
+    final today = now ?? DateTime.now();
+    var most = 0;
+    for (final e in episodes) {
+      final date = DateTime.tryParse(e.date ?? '');
+      if (date != null && date.isAfter(today)) continue;
+      if (e.number > most) most = e.number;
+    }
+    return most;
+  }
+  final progress = num.tryParse('${item.value('progress') ?? ''}');
+  return progress == null || progress < 0 ? 0 : progress.floor();
 }

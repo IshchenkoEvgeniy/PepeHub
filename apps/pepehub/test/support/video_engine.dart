@@ -4,6 +4,9 @@ import 'package:pepehub/video/video_engine.dart';
 class TestVideoEngine extends VideoPlaybackEngine {
   VideoEngineState _state = const VideoEngineState(durationMs: 120000);
   bool closed = false, failOpen = false;
+
+  /// While set, opening a file waits for it: the moment between two files.
+  Future<void>? holdOpen;
   final List<int> seeks = [];
   @override
   VideoEngineState get state => _state;
@@ -42,6 +45,7 @@ class TestVideoEngine extends VideoPlaybackEngine {
       completed: false,
       speed: speed,
     );
+    if (holdOpen case final hold?) await hold;
   }
 
   @override

@@ -397,7 +397,10 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     bool fragment = false,
     bool forAnki = false,
   }) async {
-    final player = controller!, lesson = controller!.current!;
+    final player = controller!;
+    // A shortcut pressed while the next file opens does nothing.
+    final lesson = player.current;
+    if (lesson == null) return;
     await _openAnnotation(
       VideoAnnotationDraft(
         lesson: lesson,
@@ -442,9 +445,11 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
 
   void _nextAnkiCard(VocabularyCard card) {
     final player = controller!;
+    final lesson = player.current;
+    if (lesson == null) return;
     setState(() {
       _annotation = VideoAnnotationDraft(
-        lesson: player.current!,
+        lesson: lesson,
         positionMs: player.positionMs,
         durationMs: player.state.durationMs,
         forAnki: true,
@@ -551,7 +556,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
     bool forAnki = false,
   }) async {
     final (start, end) = _cueRange(source, cue);
-    final lesson = controller!.current!;
+    final lesson = controller!.current;
+    if (lesson == null) return;
     await _openAnnotation(
       VideoAnnotationDraft(
         lesson: lesson,
@@ -864,7 +870,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
 
   Future<void> _captureFrame() async {
     final player = controller!;
-    final lesson = player.current!;
+    final lesson = player.current;
+    if (lesson == null) return;
     final saved = await _dialog<String>(() async {
       final bytes = await player.engine.captureFrame();
       if (bytes == null) {
@@ -890,7 +897,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
   /// The current frame becomes the cover of the file's video or course.
   Future<void> _makeCover() async {
     final player = controller!;
-    final lesson = player.current!;
+    final lesson = player.current;
+    if (lesson == null) return;
     final done = await _dialog<bool>(() async {
       final bytes = await player.engine.captureFrame();
       if (bytes == null) {
@@ -911,7 +919,8 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
 
   Future<void> _skipSettings() async {
     final player = controller!;
-    final lesson = player.current!;
+    final lesson = player.current;
+    if (lesson == null) return;
     final current = await widget.repository.skipSettings(lesson.itemId);
     if (!mounted) return;
     final value = await _dialog(
@@ -1854,7 +1863,14 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
                     )
                   : player == null
                   ? const SizedBox.shrink()
-                  : player.current?.isAudio == true &&
+                  // Between two tracks `current` is empty for a moment:
+                  // the track being opened keeps the music screen.
+                  : (player.current ??
+                                    (player.index < player.lessons.length
+                                        ? player.lessons[player.index]
+                                        : null))
+                                ?.isAudio ==
+                            true &&
                         !_studyOpen &&
                         _annotation == null
                   ? MusicPlayerView(

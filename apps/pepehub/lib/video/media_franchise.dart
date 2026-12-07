@@ -37,18 +37,29 @@ List<MediaFranchiseMember> mediaFranchiseMembers(MediaLibrary library) => [
 /// Puts [member] (and the rows the user checks with it) into a franchise,
 /// renames it, or takes the member out. Rows whose titles start alike are
 /// offered checked: «Декстер», «Декстер: Новая кровь».
+///
+/// [whole]: opened from the franchise's own page, «remove» takes every
+/// row out of it.
 Future<void> editMediaFranchise(
   BuildContext context,
   MediaLibrary library,
-  MediaFranchiseMember member,
-) async {
+  MediaFranchiseMember member, {
+  bool whole = false,
+}) async {
   final result = await showDialog<_FranchiseChoice>(
     context: context,
-    builder: (_) => _FranchiseEditDialog(library: library, member: member),
+    builder: (_) =>
+        _FranchiseEditDialog(library: library, member: member, whole: whole),
   );
   if (result == null) return;
   if (result.remove) {
-    await library.setFranchise(member.ids, null);
+    final id = member.franchise;
+    await library.setFranchise(
+      whole && id != null
+          ? [for (final e in library.franchise(id)) e.item.id]
+          : member.ids,
+      null,
+    );
     return;
   }
   final franchise = {'id': result.id, 'name': result.name};
@@ -74,7 +85,12 @@ class _FranchiseChoice {
 class _FranchiseEditDialog extends StatefulWidget {
   final MediaLibrary library;
   final MediaFranchiseMember member;
-  const _FranchiseEditDialog({required this.library, required this.member});
+  final bool whole;
+  const _FranchiseEditDialog({
+    required this.library,
+    required this.member,
+    this.whole = false,
+  });
   @override
   State<_FranchiseEditDialog> createState() => _FranchiseEditDialogState();
 }
@@ -206,7 +222,9 @@ class _FranchiseEditDialogState extends State<_FranchiseEditDialog> {
               context,
               _FranchiseChoice('', '', const [], remove: true),
             ),
-            child: const Text('Убрать из франшизы'),
+            child: Text(
+              widget.whole ? 'Распустить франшизу' : 'Убрать из франшизы',
+            ),
           ),
         TextButton(
           onPressed: () => Navigator.pop(context),
@@ -269,8 +287,12 @@ class MediaFranchisePage extends StatelessWidget {
             IconButton(
               key: const ValueKey('media-franchise-edit'),
               tooltip: 'Изменить франшизу',
-              onPressed: () =>
-                  editMediaFranchise(context, library, members.first),
+              onPressed: () => editMediaFranchise(
+                context,
+                library,
+                members.first,
+                whole: true,
+              ),
               icon: const Icon(Icons.edit_outlined),
             ),
           ],

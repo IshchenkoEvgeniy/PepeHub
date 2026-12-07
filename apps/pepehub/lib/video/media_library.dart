@@ -373,6 +373,11 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
           if (status == 'finished' &&
               '${item.value('endDate') ?? ''}'.trim().isEmpty)
             'endDate': today,
+          // Watched: every episode of it.
+          if (status == 'finished' && item.mediaType != 'movie')
+            if (num.tryParse('${item.value('total') ?? ''}') case final total?
+                when total > 0)
+              'progress': total,
           if (status != mediaPlannedStatus &&
               status != mediaUnwatchedStatus &&
               '${item.value('startDate') ?? ''}'.trim().isEmpty)

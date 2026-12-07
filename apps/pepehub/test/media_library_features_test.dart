@@ -6,9 +6,11 @@ import 'package:pepehub/data/repository.dart';
 import 'package:pepehub/library/library_features.dart';
 import 'package:pepehub/library/models.dart';
 import 'package:pepehub/ui/app_theme.dart';
+import 'package:pepehub/video/media_franchise.dart';
 import 'package:pepehub/video/media_library.dart';
 import 'package:pepehub/video/media_library_filters.dart';
 import 'package:pepehub/video/media_library_page.dart';
+import 'package:pepehub/video/media_online.dart';
 import 'package:pepehub/video/media_statistics_page.dart';
 import 'package:pepehub/video/media_upcoming.dart';
 import 'package:pepehub/video/media_work_page.dart';
@@ -159,6 +161,31 @@ void main() {
     });
   });
 
+  test('a season marked watched has every aired episode watched', () {
+    final episodes = [
+      for (var n = 1; n <= 10; n++)
+        {'n': n, 'd': _iso(now.add(Duration(days: (n - 8) * 7)))},
+    ];
+    final watched = _card(
+      'Сезон 1',
+      type: 'series',
+      series: 'Тьма',
+      season: 1,
+      episodes: episodes,
+    );
+    final list = mediaEpisodes(watched.values);
+    // No «Просмотрено серий»: the eight aired are watched, not the two to come.
+    expect(mediaWatchedEpisodes(watched, list, now: now), 8);
+    final paused = _card(
+      'Сезон 1',
+      type: 'series',
+      status: 'paused',
+      progress: 3,
+      episodes: episodes,
+    );
+    expect(mediaWatchedEpisodes(paused, list, now: now), 3);
+  });
+
   test('statistics of a year', () {
     final items = [
       _card(
@@ -266,6 +293,69 @@ void main() {
       await tester.pumpWidget(const SizedBox());
       await _show(tester, Scaffold(body: MediaLibraryView(library: media)));
       expect(find.byType(SliverGrid), findsOneWidget);
+    });
+
+    testWidgets('tiles fit a phone and a wide window, long titles too', (
+      tester,
+    ) async {
+      await media.saveAll([
+        for (var i = 0; i < 12; i++)
+          _card(
+            'Очень длинное название фильма номер $i, которое не влезает',
+            type: i.isEven ? 'movie' : 'series',
+            status: i % 3 == 0 ? 'paused' : 'finished',
+            rating: 8,
+          ),
+      ]);
+      await media.local.setMeta('media-library-layout', 'grid');
+      for (final size in [const Size(360, 780), const Size(1280, 900)]) {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: AppTheme.data(Brightness.dark),
+            home: Scaffold(body: MediaLibraryView(library: media)),
+          ),
+        );
+        await _settle(tester);
+        expect(find.byType(SliverGrid), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+
+    test(
+      'marked watched in a batch, a season has all episodes watched',
+      () async {
+        final season = _card(
+          'Сезон 1',
+          type: 'series',
+          status: 'paused',
+          progress: 2,
+          total: 10,
+        );
+        final film = _card('Дюна', status: 'paused', total: 155);
+        await media.saveAll([season, film]);
+        await media.setStatus([season.id, film.id], 'finished');
+        expect(media.byId(season.id)!.item.value('progress'), 10);
+        expect(media.byId(film.id)!.item.value('progress'), isNull);
+      },
+    );
+
+    testWidgets('a franchise is disbanded from its own page', (tester) async {
+      final a = _card('Декстер', type: 'series');
+      final b = _card('Декстер: Новая кровь', type: 'series');
+      await media.saveAll([a, b]);
+      await media.setFranchise([a.id, b.id], {'id': 'f', 'name': 'Декстер'});
+      await _show(tester, MediaFranchisePage(library: media, franchiseId: 'f'));
+      await tester.tap(find.byKey(const ValueKey('media-franchise-edit')));
+      await tester.pumpAndSettle();
+      expect(find.text('Распустить франшизу'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('media-franchise-leave')));
+      await _settle(tester);
+      expect(media.franchises, isEmpty);
     });
 
     testWidgets('a genre or an actor on a work opens the library by it', (

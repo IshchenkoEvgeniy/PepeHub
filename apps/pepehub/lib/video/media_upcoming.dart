@@ -158,17 +158,26 @@ Future<int> refreshMediaUpcoming(
   return refreshed;
 }
 
-/// The daily refresh, if the user turned it on and a day has passed.
+bool _refreshing = false;
+
+/// The daily refresh, if the user turned it on and a day has passed. One
+/// at a time: the library opened twice does not refresh twice.
 Future<void> maybeRefreshMediaUpcoming(MediaLibrary library) async {
-  if (await library.local.meta(mediaUpcomingAutoKey) != '1') return;
-  final last = DateTime.tryParse(
-    await library.local.meta(mediaUpcomingLastKey) ?? '',
-  );
-  if (last != null &&
-      DateTime.now().toUtc().difference(last) < const Duration(hours: 23)) {
-    return;
+  if (_refreshing) return;
+  _refreshing = true;
+  try {
+    if (await library.local.meta(mediaUpcomingAutoKey) != '1') return;
+    final last = DateTime.tryParse(
+      await library.local.meta(mediaUpcomingLastKey) ?? '',
+    );
+    if (last != null &&
+        DateTime.now().toUtc().difference(last) < const Duration(hours: 23)) {
+      return;
+    }
+    await refreshMediaUpcoming(library);
+  } finally {
+    _refreshing = false;
   }
-  await refreshMediaUpcoming(library);
 }
 
 String _dayLabel(DateTime date, DateTime today) {

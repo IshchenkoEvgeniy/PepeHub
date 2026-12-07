@@ -120,17 +120,33 @@ class VideoPlaybackController extends ChangeNotifier {
       _shuffleEnabled ? _shuffledOrder : _originalOrder;
   int get queueIndex =>
       _shuffleEnabled ? _shuffleCursor : _originalOrder.indexOf(index);
-  bool get canGoNext =>
-      queueIndex + 1 < playbackOrder.length ||
-      current?.isAudio == true &&
-          repeatMode == MusicRepeat.all &&
-          playbackOrder.isNotEmpty;
-  bool get canGoPrevious => queueIndex > 0;
-  int? get _nextIndex => !canGoNext
-      ? null
-      : playbackOrder[(queueIndex + 1) % playbackOrder.length];
-  int? get _previousIndex =>
-      canGoPrevious ? playbackOrder[queueIndex - 1] : null;
+  bool get canGoNext => _nextIndex != null;
+  bool get canGoPrevious => _previousIndex != null;
+  int? get _nextIndex => _neighbour(1);
+  int? get _previousIndex => _neighbour(-1);
+
+  /// The next or previous file of the queue that can play: a missing one
+  /// is skipped. «Repeat all» wraps forward.
+  int? _neighbour(int step) {
+    final order = playbackOrder;
+    if (order.isEmpty) return null;
+    final audio = current?.isAudio == true;
+    final wrap = step > 0 && audio && repeatMode == MusicRepeat.all;
+    var position = queueIndex;
+    for (var k = 0; k < order.length; k++) {
+      position += step;
+      if (position >= order.length) {
+        if (!wrap) return null;
+        position %= order.length;
+      }
+      if (position < 0) return null;
+      final lesson = lessons[order[position]];
+      if (!lesson.available) continue;
+      return order[position];
+    }
+    return null;
+  }
+
   final VideoActivitySampler sampler = VideoActivitySampler();
   final Map<String, VideoInterval> _unwritten = {};
   String sessionId = uuid.v4();

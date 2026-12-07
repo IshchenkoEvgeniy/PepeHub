@@ -357,6 +357,8 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
               },
               'seriesIndex': season,
               'pepehub_series_id': id,
+              // A watched season has all its episodes watched.
+              if (i < done) 'progress': ?_seasonValues(season)['total'],
             }),
         ]);
       } else {

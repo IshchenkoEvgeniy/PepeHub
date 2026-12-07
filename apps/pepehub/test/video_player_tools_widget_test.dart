@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -49,13 +50,14 @@ class _Fixture {
     WidgetTester tester, {
     GlobalKey? boundary,
     bool large = false,
+    List<VideoSourceDraft> sources = const [
+      VideoSourceDraft('lesson.mp4', 'Past perfect in conversation'),
+    ],
   }) async {
     addTearDown(() => close(tester));
     item = await videos.addSources(
       title: 'English — past perfect',
-      sources: const [
-        VideoSourceDraft('lesson.mp4', 'Past perfect in conversation'),
-      ],
+      sources: sources,
     );
     lessons = await videos.lessons(itemId: item.id);
     final app = MaterialApp(
@@ -108,6 +110,36 @@ class _Fixture {
 }
 
 void main() {
+  testWidgets('the music screen stays while the next track opens', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    await fixture.open(
+      tester,
+      sources: const [
+        VideoSourceDraft('one.mp3', 'One'),
+        VideoSourceDraft('two.mp3', 'Two'),
+      ],
+    );
+    expect(find.byKey(const ValueKey('music-player')), findsOneWidget);
+    final hold = Completer<void>();
+    fixture.engine.holdOpen = hold.future;
+    fixture.engine.tick(120000, playing: false, completed: true);
+    for (var i = 0; i < 6; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+      expect(find.byKey(const ValueKey('music-player')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    }
+    fixture.engine.holdOpen = null;
+    hold.complete();
+    await ready(tester, () => fixture.engine.state.playing);
+    expect(find.byKey(const ValueKey('music-player')), findsOneWidget);
+    expect(find.text('Two'), findsWidgets);
+  });
+
   testWidgets(
     'fullscreen and Escape preserve the engine, position and route until a second back',
     (tester) async {

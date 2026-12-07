@@ -278,8 +278,13 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     final result = <String, LibraryItem>{};
     for (final key in set) {
       if (key.startsWith('franchise:')) {
+        // Only the franchise's cards of this tab: not its planned ones.
+        final tab = widget.planned
+            ? isMediaPlanned
+            : (LibraryItem item) =>
+                  isMediaArchived(item) || isMediaUnwatchedPart(item);
         for (final e in widget.library.franchise(key.substring(10))) {
-          result[e.item.id] = e.item;
+          if (tab(e.item)) result[e.item.id] = e.item;
         }
       } else if (key.startsWith('cycle:')) {
         for (final e in widget.library.cycle(key.substring(6))) {
@@ -287,10 +292,9 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
         }
       } else {
         final id = key.substring(5);
-        final entry = widget.library.entries
-            .where((e) => e.item.id == id)
-            .firstOrNull;
-        if (entry != null) result[id] = entry.item;
+        if (widget.library.byId(id) case final entry?) {
+          result[id] = entry.item;
+        }
       }
     }
     return result.values.toList();
@@ -807,16 +811,27 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
           SliverPadding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 96),
             sliver: grid
-                ? SliverGrid.builder(
-                    gridDelegate:
-                        const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 150,
-                          mainAxisExtent: 270,
+                ? SliverLayoutBuilder(
+                    builder: (context, constraints) {
+                      // A tile's height follows its width: a 2:3 poster
+                      // and two lines of title, one of detail.
+                      final width = constraints.crossAxisExtent;
+                      final columns = ((width + 8) / 158).ceil().clamp(2, 12);
+                      final tile = (width - 8 * (columns - 1)) / columns;
+                      final scale = MediaQuery.textScalerOf(context);
+                      final text =
+                          scale.scale(13) * 1.45 * 2 + scale.scale(11) * 1.45;
+                      return SliverGrid.builder(
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: columns,
+                          mainAxisExtent: (tile - 8) * 1.5 + 8 + 6 + text + 4,
                           crossAxisSpacing: 8,
                           mainAxisSpacing: 8,
                         ),
-                    itemCount: rows.length,
-                    itemBuilder: (context, i) => _row(context, rows[i]),
+                        itemCount: rows.length,
+                        itemBuilder: (context, i) => _row(context, rows[i]),
+                      );
+                    },
                   )
                 : SliverList.builder(
                     itemCount: rows.length,

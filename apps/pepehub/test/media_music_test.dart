@@ -51,18 +51,30 @@ class Harness {
   final engine = MusicEngine();
   late VideoPlaybackController player;
   int clock = 0;
-  Future<void> open({bool mixed = false}) async {
+  Future<void> open({
+    bool mixed = false,
+    bool third = false,
+    Set<int> missing = const {},
+  }) async {
     final item = await videos.addSources(
       title: 'Music',
       sources: [
         const VideoSourceDraft('one.mp3', 'One'),
         VideoSourceDraft(mixed ? 'two.mp4' : 'two.flac', 'Two'),
+        if (third) const VideoSourceDraft('three.ogg', 'Three'),
       ],
     );
+    final lessons = await videos.lessons(itemId: item.id);
+    for (final i in missing) {
+      lessons[i] = VideoLesson.fromJson(lessons[i].id, {
+        ...lessons[i].toJson(),
+        'available': false,
+      });
+    }
     player = VideoPlaybackController(
       repository: videos,
       engine: engine,
-      lessons: await videos.lessons(itemId: item.id),
+      lessons: lessons,
       checkpointPeriod: null,
       nowMonotonic: () => clock,
       now: () => DateTime.utc(2026, 10, 21).add(Duration(milliseconds: clock)),
@@ -79,6 +91,28 @@ class Harness {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'a missing track is skipped, by hand and at the end of a track',
+    () async {
+      final h = Harness();
+      await h.open(third: true, missing: {1});
+      try {
+        expect(h.player.canGoNext, isTrue);
+        h.engine.tick(120000, playing: false, completed: true);
+        await h.player.flush();
+        expect(h.player.index, 2);
+        await h.player.previous();
+        expect(h.player.index, 0);
+        await h.player.next();
+        expect(h.player.index, 2);
+        expect(h.player.storageError, isNull);
+        expect(h.player.canGoNext, isFalse);
+      } finally {
+        await h.close();
+      }
+    },
+  );
 
   test('music recognition covers paths, SAF, signed URLs and explicit opaque sources', () {
     for (final source in [

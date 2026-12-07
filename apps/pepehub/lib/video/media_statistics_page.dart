@@ -39,7 +39,7 @@ int? mediaWatchedMinutes(LibraryItem item) {
 class MediaYearStats {
   final List<LibraryItem> watched;
   final List<int> months;
-  final int films, seasons, episodes, minutes, undated;
+  final int films, seasons, courses, episodes, minutes, undated;
   final List<(String, int)> genres, countries, people;
 
   /// Cards with both ratings: the user's, the sources' mean.
@@ -49,6 +49,7 @@ class MediaYearStats {
     required this.months,
     required this.films,
     required this.seasons,
+    required this.courses,
     required this.episodes,
     required this.minutes,
     required this.undated,
@@ -66,7 +67,8 @@ class MediaYearStats {
   factory MediaYearStats.of(Iterable<LibraryItem> items, int? year) {
     final watched = <LibraryItem>[];
     final months = List.filled(12, 0);
-    var films = 0, seasons = 0, episodes = 0, minutes = 0, undated = 0;
+    var films = 0, seasons = 0, courses = 0;
+    var episodes = 0, minutes = 0, undated = 0;
     final genres = <String, int>{},
         countries = <String, int>{},
         people = <String, int>{};
@@ -95,6 +97,8 @@ class MediaYearStats {
       watched.add(item);
       if (item.mediaType == 'movie') {
         films++;
+      } else if (item.mediaType == 'course') {
+        courses++;
       } else {
         seasons++;
         final total = num.tryParse('${item.value('total') ?? ''}');
@@ -126,6 +130,7 @@ class MediaYearStats {
       months: months,
       films: films,
       seasons: seasons,
+      courses: courses,
       episodes: episodes,
       minutes: minutes,
       undated: undated,
@@ -328,7 +333,7 @@ class _MediaStatisticsPageState extends State<MediaStatisticsPage> {
         final gap = stats.ratingGap;
         final disputed = [...stats.rated]
           ..sort((a, b) => (b.$2 - b.$3).abs().compareTo((a.$2 - a.$3).abs()));
-        final done = stats.films + stats.seasons;
+        final done = stats.films + stats.seasons + stats.courses;
         return Scaffold(
           appBar: AppBar(
             title: const Text('Статистика библиотеки'),
@@ -422,6 +427,7 @@ class _MediaStatisticsPageState extends State<MediaStatisticsPage> {
                     tile('${stats.films}', 'фильмов'),
                     tile('${stats.seasons}', 'сезонов'),
                     tile('${stats.episodes}', 'серий'),
+                    if (stats.courses > 0) tile('${stats.courses}', 'курсов'),
                     tile(_hours(stats.minutes), 'на просмотр'),
                   ],
                 ),
