@@ -10,6 +10,7 @@ import 'video_activity.dart';
 import 'video_engine.dart';
 import 'video_repository.dart';
 import 'video_tools.dart';
+import '../music/music_effects.dart';
 import '../music/music_metadata.dart';
 import '../diagnostics/user_message.dart';
 
@@ -620,6 +621,12 @@ class VideoPlaybackController extends ChangeNotifier {
     });
   }
 
+  /// Saves how music sounds and applies it to the track playing now.
+  Future<void> setAudioEffects(MusicAudioEffects effects) async {
+    await effects.save(repository.repository);
+    if (current?.isAudio == true) await engine.setAudioEffects(effects);
+  }
+
   Future<void> updateMusicDetails(
     String title,
     MusicMetadata metadata, {
@@ -719,6 +726,16 @@ class VideoPlaybackController extends ChangeNotifier {
         speed: speed.isFinite ? speed.clamp(.5, 3).toDouble() : 1,
       );
       current = lesson;
+      // Music gets the listener's sound; videos and courses play as made.
+      try {
+        await engine.setAudioEffects(
+          lesson.isAudio
+              ? await MusicAudioEffects.load(repository.repository)
+              : MusicAudioEffects.none,
+        );
+      } catch (_) {
+        /* Sound effects are optional and never stop playback. */
+      }
       if (lesson.isAudio) {
         try {
           final tags = await engine.readMusicMetadata(lesson);

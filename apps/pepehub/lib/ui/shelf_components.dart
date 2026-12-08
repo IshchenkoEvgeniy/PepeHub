@@ -58,6 +58,7 @@ enum PepeSection {
   books('Книги', Icons.menu_book_outlined, Icons.menu_book),
   audio('Аудиокниги', Icons.headphones_outlined, Icons.headphones),
   video('Медиа', Icons.perm_media_outlined, Icons.perm_media),
+  music('Музыка', Icons.library_music_outlined, Icons.library_music),
   library('Библиотека', Icons.local_library_outlined, Icons.local_library),
   recommendations('Рекомендации', Icons.star_outline, Icons.star_rounded),
   statistics('Статистика', Icons.bar_chart_outlined, Icons.bar_chart_rounded),

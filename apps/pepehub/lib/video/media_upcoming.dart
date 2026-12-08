@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../library/models.dart';
 import '../ui/shelf_components.dart';
 import 'media_editor_page.dart' show MediaPoster;
+import 'media_episodes.dart';
 import 'media_library.dart';
 import 'media_online.dart';
 import 'media_online_page.dart';
@@ -41,10 +42,10 @@ List<MediaEpisodeEvent> mediaFreshEpisodes(LibraryItem item, {DateTime? now}) {
   if (episodes.isEmpty) return const [];
   final today = _today(now);
   final since = today.subtract(const Duration(days: mediaFreshDays));
-  final watched = num.tryParse('${item.value('progress') ?? ''}') ?? 0;
+  final watched = mediaWatchedEpisodeSet(item, now: now);
   return [
     for (final episode in episodes)
-      if (episode.number > watched)
+      if (!watched.contains(episode.number))
         if (_day(episode.date) case final date?)
           if (!date.isAfter(today) && !date.isBefore(since))
             MediaEpisodeEvent(item, episode, date),

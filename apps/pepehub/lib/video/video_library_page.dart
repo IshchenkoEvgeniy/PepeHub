@@ -36,7 +36,10 @@ import 'media_work_page.dart';
 import '../audio/audio_import.dart' show naturalAudioOrder;
 import '../vocabulary/vocabulary_page.dart';
 import '../vocabulary/vocabulary_repository.dart';
+import '../music/music_browse.dart';
+import '../music/music_catalog.dart';
 import '../music/music_statistics_page.dart';
+import '../music/music_tags.dart';
 import '../diagnostics/user_message.dart';
 
 class VideoLibraryPage extends StatefulWidget {
@@ -53,6 +56,13 @@ class VideoLibraryPage extends StatefulWidget {
   /// Watched works and the «Хочу посмотреть» list; without it the page
   /// shows files only.
   final MediaLibrary? mediaLibrary;
+
+  /// The «Музыка» section: songs by folder, artist and album. Otherwise the
+  /// page is «Медиа» and shows videos and courses.
+  final bool music;
+
+  /// Reads the tags of songs for artists and albums; tests replace it.
+  final Future<MusicTags?> Function(VideoLesson) readTags;
   const VideoLibraryPage({
     super.key,
     required this.repository,
@@ -65,6 +75,8 @@ class VideoLibraryPage extends StatefulWidget {
     this.deleter = const PlatformVideoFileDeleter(),
     this.covers,
     this.mediaLibrary,
+    this.music = false,
+    this.readTags = readLessonTags,
   });
   @override
   State<VideoLibraryPage> createState() => _VideoLibraryPageState();
@@ -88,12 +100,26 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
   bool loading = true, busy = false, favorites = false;
   String query = '', mediaFilter = 'video';
 
-  /// `list`, `folders`, `playlists` or `courses`.
+  /// `list`, `folders`, `playlists` or `courses`; music has `artists` and
+  /// `albums` instead of folders and courses.
   String groupBy = 'list';
 
-  /// Music has no courses: their tab shows the plain list there.
-  String get _grouping =>
-      groupBy == 'courses' && mediaFilter == 'music' ? 'list' : groupBy;
+  String get _grouping => groupBy;
+
+  /// Where the grouping is remembered: each section keeps its own.
+  String get _groupingKey => widget.music ? 'music-grouping' : 'media-grouping';
+
+  /// Tags of the songs read from their files, by lesson ID (music only).
+  Map<String, MusicTags?> _tags = {};
+  MusicTagScanner? _scanner;
+
+  /// Songs with artist and album, rebuilt when lessons or tags change.
+  List<MusicTrack>? _tracks;
+  List<MusicTrack> get _musicTracks => _tracks ??= [
+    for (final item in items)
+      for (final lesson in _byItem[item.id] ?? const <VideoLesson>[])
+        if (lesson.isAudio) MusicTrack.of(lesson, item, _tags[lesson.id]),
+  ];
 
   /// A key of [videoSortLabels].
   String sortBy = 'recent';
@@ -135,8 +161,92 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
   @override
   void dispose() {
     _lifecycle.dispose();
+    _scanner?.dispose();
     widget.repository.repository.externalChanges.removeListener(_load);
     super.dispose();
+  }
+
+  /// Music: the tags read before, then the files not read yet, in the
+  /// background. Artists and albums fill in as batches arrive.
+  Future<void> _readTags() async {
+    if (!widget.music || !mounted) return;
+    final scanner = _scanner ??= MusicTagScanner(
+      MusicTagCache(widget.repository.repository),
+      read: widget.readTags,
+    );
+    final songs = [
+      for (final lesson in lessons)
+        if (lesson.isAudio) lesson,
+    ];
+    try {
+      final known = await scanner.cache.load(songs);
+      if (!mounted) return;
+      setState(() {
+        _tags = known;
+        _tracks = null;
+      });
+      await scanner.scan(
+        songs,
+        known,
+        onBatch: (read) {
+          if (!mounted) return;
+          setState(() {
+            _tags = {..._tags, ...read};
+            _tracks = null;
+          });
+        },
+      );
+    } catch (_) {
+      // Tags are optional: songs keep their folder and file names.
+    }
+  }
+
+  /// Plays songs of an artist or an album as one queue.
+  Future<void> _playTracks(
+    List<MusicTrack> tracks,
+    int index, {
+    required String id,
+    required String title,
+  }) async {
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => VideoPlayerPage(
+          repository: widget.repository,
+          // Songs keep their own progress and statistics in their folders.
+          item: VideoItem(id: id, title: title, kind: VideoItemKind.course),
+          lessons: [for (final track in tracks) track.lesson],
+          initialIndex: index,
+          beforePlaying: widget.audio?.pause,
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  /// Files added in one section that belong to the other: says where they
+  /// went, with a way there.
+  void _addedElsewhere(bool audio) {
+    if (audio == widget.music || !mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          key: const ValueKey('media-added-elsewhere'),
+          persist: false,
+          content: Text(
+            audio
+                ? 'Музыка добавлена в раздел «Музыка»'
+                : 'Видео добавлено в раздел «Медиа»',
+          ),
+          action: SnackBarAction(
+            label: 'Открыть',
+            onPressed: () => widget.navigation.onSelect(
+              audio ? PepeSection.music : PepeSection.video,
+            ),
+          ),
+        ),
+      );
   }
 
   /// Hides deleted files and, when turned on, adds new videos by itself.
@@ -154,7 +264,8 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
       } catch (_) {
         /* The next opening checks again. */
       }
-      if (!mounted) return;
+      // Automatic search looks for videos: «Медиа» runs it.
+      if (!mounted || widget.music) return;
       final found = await VideoAutoDiscovery.search(
         widget.repository,
         widget.discoveryScanner,
@@ -183,19 +294,20 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
     final request = ++_request;
     try {
       if (!_filterLoaded) {
-        mediaFilter =
-            await widget.repository.repository.meta('media-section') == 'music'
-            ? 'music'
-            : 'video';
+        mediaFilter = widget.music ? 'music' : 'video';
         final savedTab = await widget.repository.repository.meta('media-tab');
-        if (widget.mediaLibrary != null &&
+        if (!widget.music &&
+            widget.mediaLibrary != null &&
             const ['library', 'planned'].contains(savedTab)) {
           tab = savedTab!;
         }
         final savedGroup = await widget.repository.repository.meta(
-          'media-grouping',
+          _groupingKey,
         );
-        if (const ['folders', 'playlists', 'courses'].contains(savedGroup)) {
+        if ((widget.music
+                ? const ['artists', 'albums', 'playlists']
+                : const ['folders', 'playlists', 'courses'])
+            .contains(savedGroup)) {
           groupBy = savedGroup!;
         }
         final savedSort = await widget.repository.repository.meta('media-sort');
@@ -248,7 +360,9 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         selected.retainAll({for (final item in nextItems) item.id});
         loading = false;
         error = null;
+        _tracks = null;
       });
+      unawaited(_readTags());
     } catch (e) {
       if (mounted && request == _request) {
         setState(() {
@@ -315,11 +429,13 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
       root: confirmed.root,
       course: confirmed.course,
     );
-    mediaFilter = confirmed.sources.every((source) => source.isAudio)
-        ? 'music'
-        : 'video';
-    await widget.repository.repository.setMeta('media-section', mediaFilter);
     await _load();
+    // A mixed folder shows in both sections; only one of a kind goes away.
+    if (confirmed.sources.every((source) => source.isAudio)) {
+      _addedElsewhere(true);
+    } else if (confirmed.sources.every((source) => !source.isAudio)) {
+      _addedElsewhere(false);
+    }
   });
 
   Future<void> _addLink() => _run(() async {
@@ -329,9 +445,8 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
     );
     if (draft == null) return;
     await widget.repository.addSources(title: draft.title, sources: [draft]);
-    mediaFilter = draft.isAudio ? 'music' : 'video';
-    await widget.repository.repository.setMeta('media-section', mediaFilter);
     await _load();
+    _addedElsewhere(draft.isAudio);
   });
 
   VideoProgress? _recent(VideoItem item) {
@@ -365,16 +480,12 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
       ),
     );
     if (!mounted) return;
-    if (mediaFilter != 'video') {
-      mediaFilter = 'video';
-      await widget.repository.repository.setMeta('media-section', 'video');
-    }
     await _load();
   }
 
   Future<void> _setGroupBy(String value) async {
     setState(() => groupBy = value);
-    await widget.repository.repository.setMeta('media-grouping', value);
+    await widget.repository.repository.setMeta(_groupingKey, value);
   }
 
   Future<void> _setSortBy(String value) async {
@@ -1154,11 +1265,32 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
           item.title.toLowerCase().contains(needle) ||
           own.any(
             (lesson) =>
-                '${lesson.title} ${lesson.music?.artist ?? ''} ${lesson.music?.album ?? ''}'
+                '${lesson.title} ${lesson.music?.artist ?? ''} ${lesson.music?.album ?? ''} '
+                        '${_tags[lesson.id]?.artist ?? ''} ${_tags[lesson.id]?.album ?? ''}'
                     .toLowerCase()
                     .contains(needle),
           );
     }).toList()..sort(_comparator());
+    // Artists and albums of the music section, narrowed like the list.
+    final browsing =
+        widget.music && (_grouping == 'artists' || _grouping == 'albums');
+    final shownTracks = browsing
+        ? [
+            for (final track in _musicTracks)
+              if ((!favorites || track.item.favorite) &&
+                  (query.isEmpty ||
+                      '${track.title} ${track.artist} ${track.album} ${track.item.title}'
+                          .toLowerCase()
+                          .contains(needle)))
+                track,
+          ]
+        : const <MusicTrack>[];
+    final artists = browsing && _grouping == 'artists'
+        ? musicArtists(shownTracks)
+        : const <MusicArtist>[];
+    final albums = browsing && _grouping == 'albums'
+        ? musicAlbums(shownTracks)
+        : const <MusicAlbum>[];
     final filtered =
         statusFilter != 'all' && mediaFilter != 'music' ||
         lengthFilter != 'all';
@@ -1171,6 +1303,8 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
           playlist,
     ];
     final rows = _rows(visible, sectionPlaylists);
+    // Nothing of this section at all, not merely nothing matching.
+    final sectionEmpty = !items.any((item) => _sectionLessons(item).isNotEmpty);
     final chosen = _chosen(visible);
     final continueEntries =
         mediaFilter == 'video' &&
@@ -1192,7 +1326,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         if (!didPop && selecting) setState(selected.clear);
       },
       child: ShelfShell(
-        title: 'Медиа',
+        title: widget.music ? 'Музыка' : 'Медиа',
         navigation: widget.navigation,
         // Secondary pages first, the main action — adding media — last.
         actions: tab != 'files'
@@ -1231,20 +1365,21 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                   ),
                   icon: const Icon(Icons.bar_chart),
                 ),
-                IconButton(
-                  tooltip: 'Словарь Anki',
-                  icon: const Icon(Icons.style_outlined),
-                  onPressed: () => Navigator.push<void>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => VocabularyPage(
-                        repository: VocabularyRepository(
-                          widget.repository.repository,
+                if (!widget.music)
+                  IconButton(
+                    tooltip: 'Словарь Anki',
+                    icon: const Icon(Icons.style_outlined),
+                    onPressed: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => VocabularyPage(
+                          repository: VocabularyRepository(
+                            widget.repository.repository,
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
                 PopupMenuButton<String>(
                   key: const ValueKey('media-tools'),
                   tooltip: 'Обслуживание медиатеки',
@@ -1280,7 +1415,8 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
               ],
         body: Column(
           children: [
-            if (widget.mediaLibrary != null && !selecting) _tabs(context),
+            if (widget.mediaLibrary != null && !widget.music && !selecting)
+              _tabs(context),
             if (tab != 'files')
               Expanded(
                 child: MediaLibraryView(
@@ -1328,9 +1464,11 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                       sliver: SliverList.list(
                         children: [
                           TextField(
-                            decoration: const InputDecoration(
-                              prefixIcon: Icon(Icons.search),
-                              hintText: 'Поиск в медиа',
+                            decoration: InputDecoration(
+                              prefixIcon: const Icon(Icons.search),
+                              hintText: widget.music
+                                  ? 'Песня, исполнитель или альбом'
+                                  : 'Поиск в медиа',
                             ),
                             onChanged: (value) =>
                                 setState(() => query = value.trim()),
@@ -1338,37 +1476,37 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                           if (continueEntries.isNotEmpty)
                             _continueShelf(context, continueEntries),
                           const SizedBox(height: 12),
-                          // What is shown: the section, then how it is grouped.
-                          Wrap(
-                            spacing: 8,
-                            runSpacing: 8,
-                            children: [
-                              for (final entry in const {
-                                'video': 'Видео',
-                                'music': 'Музыка',
-                              }.entries)
-                                ChoiceChip(
-                                  label: Text(entry.value),
-                                  selected: mediaFilter == entry.key,
-                                  onSelected: busy
-                                      ? null
-                                      : (_) => _run(() async {
-                                          await widget.repository.repository
-                                              .setMeta(
-                                                'media-section',
-                                                entry.key,
-                                              );
-                                          if (mounted) {
-                                            setState(
-                                              () => mediaFilter = entry.key,
-                                            );
-                                          }
-                                        }),
-                                ),
-                            ],
-                          ),
-                          const SizedBox(height: 8),
                           _groupingButton(context),
+                          if (_scanner != null)
+                            ValueListenableBuilder<(int, int)?>(
+                              valueListenable: _scanner!.progress,
+                              builder: (_, progress, _) => progress == null
+                                  ? const SizedBox.shrink()
+                                  : Padding(
+                                      key: const ValueKey('music-tag-scan'),
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          LinearProgressIndicator(
+                                            value: progress.$2 == 0
+                                                ? null
+                                                : progress.$1 / progress.$2,
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            'Читаю теги исполнителей и альбомов: '
+                                            '${progress.$1} из ${progress.$2}',
+                                            style: TextStyle(
+                                              color: palette.muted,
+                                              fontSize: 12,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                            ),
                           const SizedBox(height: 4),
                           // How the list is narrowed and laid out sits right
                           // above it, next to what it currently shows.
@@ -1379,8 +1517,14 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                                   valueListenable: VideoAutoDiscovery.searching,
                                   builder: (_, searching, _) => Text(
                                     [
-                                      '${visible.length} в библиотеке',
-                                      videoSortLabels[sortBy]!.toLowerCase(),
+                                      if (browsing && _grouping == 'artists')
+                                        '${artists.length} исполнителей'
+                                      else if (browsing)
+                                        musicAlbumsLabel(albums.length)
+                                      else
+                                        '${visible.length} в библиотеке',
+                                      if (!browsing)
+                                        videoSortLabels[sortBy]!.toLowerCase(),
                                       if (statusFilter != 'all' &&
                                           mediaFilter != 'music')
                                         videoStatusLabels[statusFilter]!
@@ -1389,7 +1533,8 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                                         videoLengthLabels[lengthFilter]!
                                             .toLowerCase(),
                                       if (favorites) 'избранное',
-                                      if (searching) 'ищу новые видео…',
+                                      if (searching && !widget.music)
+                                        'ищу новые видео…',
                                     ].join(' · '),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
@@ -1476,7 +1621,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                                 ],
                               ),
                             ),
-                          if (!loading && items.isEmpty)
+                          if (!loading && sectionEmpty)
                             Padding(
                               padding: const EdgeInsets.symmetric(vertical: 36),
                               child: ShelfPanel(
@@ -1484,36 +1629,58 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                                 child: Column(
                                   children: [
                                     Icon(
-                                      Icons.perm_media,
+                                      widget.music
+                                          ? Icons.library_music
+                                          : Icons.perm_media,
                                       size: 48,
                                       color: palette.accent,
                                     ),
                                     const SizedBox(height: 16),
                                     Text(
-                                      'Добавьте видео или музыку',
+                                      widget.music
+                                          ? 'Добавьте музыку'
+                                          : 'Добавьте видео',
                                       style: Theme.of(context)
                                           .textTheme
                                           .titleLarge,
                                       textAlign: TextAlign.center,
                                     ),
                                     const SizedBox(height: 8),
-                                    const Text(
-                                      'Добавьте файлы, подключите папку с уроками или музыкой либо укажите прямую ссылку. Медиа читаются из исходных файлов.',
+                                    Text(
+                                      widget.music
+                                          ? 'Подключите папку с музыкой, добавьте файлы или прямую ссылку. Песни читаются из исходных файлов; исполнители и альбомы берутся из тегов.'
+                                          : 'Добавьте файлы, подключите папку с уроками или фильмами либо укажите прямую ссылку. Медиа читаются из исходных файлов.',
                                       textAlign: TextAlign.center,
                                     ),
                                     const SizedBox(height: 16),
-                                    FilledButton.icon(
-                                      onPressed: busy ? null : _discover,
-                                      icon: const Icon(Icons.manage_search),
-                                      label: const Text(
-                                        'Найти видео автоматически',
+                                    if (widget.music)
+                                      FilledButton.icon(
+                                        key: const ValueKey(
+                                          'music-empty-folder',
+                                        ),
+                                        onPressed: busy
+                                            ? null
+                                            : () => _pick(true),
+                                        icon: const Icon(Icons.folder_open),
+                                        label: const Text('Подключить папку'),
+                                      )
+                                    else
+                                      FilledButton.icon(
+                                        onPressed: busy ? null : _discover,
+                                        icon: const Icon(Icons.manage_search),
+                                        label: const Text(
+                                          'Найти видео автоматически',
+                                        ),
                                       ),
-                                    ),
                                   ],
                                 ),
                               ),
                             ),
-                          if (!loading && items.isNotEmpty && rows.isEmpty)
+                          if (!loading &&
+                              !sectionEmpty &&
+                              (browsing
+                                  ? artists.isEmpty && albums.isEmpty
+                                  : rows.isEmpty))
                             Padding(
                               padding: const EdgeInsets.all(24),
                               child: Text(
@@ -1529,18 +1696,43 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                         ],
                       ),
                     ),
-                    ...videoMediaSlivers(
-                      rows: rows,
-                      view: view,
-                      isTile: (row) => row is VideoItem,
-                      build: (context, row) {
-                        return switch (row) {
-                          _SectionHeader() => _header(context, row),
-                          VideoPlaylist() => _playlistTile(context, row),
-                          _ => _itemTile(context, row as VideoItem),
-                        };
-                      },
-                    ),
+                    if (browsing && _grouping == 'artists')
+                      musicArtistsSliver(
+                        artists,
+                        onOpen: (artist) => Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => MusicArtistPage(
+                              artist: artist,
+                              play: _playTracks,
+                            ),
+                          ),
+                        ),
+                      )
+                    else if (browsing)
+                      musicAlbumsSliver(
+                        albums,
+                        onOpen: (album) => Navigator.push<void>(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) =>
+                                MusicAlbumPage(album: album, play: _playTracks),
+                          ),
+                        ),
+                      )
+                    else
+                      ...videoMediaSlivers(
+                        rows: rows,
+                        view: view,
+                        isTile: (row) => row is VideoItem,
+                        build: (context, row) {
+                          return switch (row) {
+                            _SectionHeader() => _header(context, row),
+                            VideoPlaylist() => _playlistTile(context, row),
+                            _ => _itemTile(context, row as VideoItem),
+                          };
+                        },
+                      ),
                   ],
                 ),
               ),
@@ -1630,11 +1822,18 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
               visualDensity: VisualDensity.compact,
             ),
       segments: [
-        segment('list', Icons.view_list_outlined, 'Список'),
-        segment('folders', Icons.folder_outlined, 'Папки'),
+        segment(
+          'list',
+          Icons.view_list_outlined,
+          widget.music ? 'Папки' : 'Список',
+        ),
+        if (widget.music) ...[
+          segment('artists', Icons.person_outline, 'Исполнители'),
+          segment('albums', Icons.album_outlined, 'Альбомы'),
+        ] else
+          segment('folders', Icons.folder_outlined, 'Папки'),
         segment('playlists', Icons.playlist_play, 'Плейлисты'),
-        if (mediaFilter != 'music')
-          segment('courses', Icons.school_outlined, 'Курсы'),
+        if (!widget.music) segment('courses', Icons.school_outlined, 'Курсы'),
       ],
       selected: {_grouping},
       onSelectionChanged: (value) => _setGroupBy(value.single),

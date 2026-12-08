@@ -9,6 +9,7 @@ import 'models.dart';
 import 'video_subtitles.dart';
 import '../music/music_metadata.dart';
 import '../music/music_artwork.dart';
+import '../music/music_effects.dart';
 
 class VideoChapter {
   final String title;
@@ -74,6 +75,13 @@ abstract class VideoPlaybackEngine extends ChangeNotifier {
   Future<void> externalAss(String text, String key) async =>
       throw UnsupportedError('ASS недоступен');
   Future<void> configureSubtitles(VideoPlaybackSettings settings) async {}
+
+  /// ReplayGain and the equalizer of music; [MusicAudioEffects.none] for
+  /// videos and courses. Engines without audio filters ignore it.
+  Future<void> setAudioEffects(MusicAudioEffects effects) async {}
+
+  /// Lyrics in the tags of the open file, as the decoder reads them.
+  Future<String?> readLyrics() async => null;
   Future<void> open(
     VideoLesson lesson, {
     required int positionMs,
@@ -390,6 +398,48 @@ class NativeVideoEngine extends VideoPlaybackEngine {
     );
     // Preserve authored ASS styling; plain-text subtitles use the settings above.
     await native.setProperty('sub-ass-override', 'no');
+  }
+
+  MusicAudioEffects? _effects;
+
+  @override
+  Future<String?> readLyrics() async {
+    final native = player.platform;
+    if (native is! NativePlayer) return null;
+    try {
+      final decoded = jsonDecode(await native.getProperty('metadata'));
+      if (decoded is! Map) return null;
+      for (final entry in decoded.entries) {
+        final key = '${entry.key}'.toLowerCase();
+        if ((key.startsWith('lyrics') ||
+                key == 'unsyncedlyrics' ||
+                key.startsWith('uslt')) &&
+            entry.value is String &&
+            (entry.value as String).trim().isNotEmpty) {
+          return entry.value as String;
+        }
+      }
+    } catch (_) {
+      // No metadata yet, or none at all.
+    }
+    return null;
+  }
+
+  @override
+  Future<void> setAudioEffects(MusicAudioEffects effects) async {
+    final native = player.platform;
+    if (native is! NativePlayer || effects == _effects) return;
+    await native.setProperty('replaygain', switch (effects.replayGain) {
+      MusicReplayGain.off => 'no',
+      MusicReplayGain.track => 'track',
+      MusicReplayGain.album => 'album',
+    });
+    await native.setProperty(
+      'replaygain-preamp',
+      effects.preampDb.toStringAsFixed(1),
+    );
+    await native.setProperty('af', effects.audioFilter);
+    _effects = effects;
   }
 
   @override

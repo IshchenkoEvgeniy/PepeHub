@@ -7,6 +7,7 @@ import '../library/library_dates.dart';
 import '../library/library_features.dart';
 import '../library/models.dart';
 import '../ui/shelf_components.dart';
+import 'media_episodes.dart';
 import 'media_franchise.dart';
 import 'media_library.dart';
 import 'media_upcoming.dart';
@@ -428,12 +429,26 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     final set = chosen;
     final selected = set?.contains(row.key);
     if (item != null) {
+      final add = set == null
+          ? mediaAddEpisodeAction(context, widget.library, item)
+          : null;
       return MediaLibraryRow(
         library: widget.library,
         item: item,
         tile: grid,
         fresh: fresh(item),
         selected: selected,
+        onAddEpisode: add?.run,
+        addEpisodeLabel: add?.label,
+        onRate: set == null && mediaCanRate(item)
+            ? () => rateMediaCards(
+                context,
+                widget.library,
+                [item.id],
+                title: mediaDisplayTitle(item),
+                current: libraryRating(item),
+              )
+            : null,
         onLongPress: set == null ? () => _toggle(row) : null,
         onTap: set != null
             ? () => _toggle(row)
@@ -490,6 +505,16 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
         ? null
         : ratings.reduce((a, b) => a + b) / ratings.length;
     final seasons = first.mediaType == 'series' || first.mediaType == 'anime';
+    final whole = mediaSeriesRating(parts);
+    final current = set == null ? mediaCurrentPart(parts) : null;
+    final add = current == null
+        ? null
+        : mediaAddEpisodeAction(
+            context,
+            widget.library,
+            current.item,
+            namePart: true,
+          );
     return MediaLibraryRow(
       key: ValueKey('media-cycle:${cycle.key}'),
       library: widget.library,
@@ -499,9 +524,26 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
         mediaLibraryTypes[first.mediaType] ?? '',
         '${parts.length} ${seasons ? _seasons(parts.length) : _parts(parts.length)}',
         'просмотрено $watched',
-        if (average != null) 'оценка ${average.toStringAsFixed(1)}',
+        if (current != null) _partProgress(current.item),
+        if (average != null)
+          whole == null
+              ? 'оценка ${average.toStringAsFixed(1)}'
+              : 'сезоны ${average.toStringAsFixed(1)}',
       ].join(' · '),
       showRating: false,
+      ratingText: whole == null ? null : mediaScoreText(whole),
+      onAddEpisode: add?.run,
+      addEpisodeLabel: add?.label,
+      onRate: set == null && parts.any((e) => mediaCanRate(e.item))
+          ? () => rateMediaCards(
+              context,
+              widget.library,
+              const [],
+              title: cycle.name,
+              current: whole,
+              cycleKey: cycle.key,
+            )
+          : null,
       tile: grid,
       fresh: parts.fold<int>(0, (sum, e) => sum + fresh(e.item)),
       badge:
@@ -530,6 +572,14 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
         : unit >= 2 && unit <= 4
         ? few
         : many;
+  }
+
+  /// «Сезон 2: 4/10 серий» — the season a cycle's «+1» ticks.
+  static String _partProgress(LibraryItem item) {
+    final watched = mediaWatchedEpisodeSet(item).length;
+    final limit = mediaEpisodeLimit(item);
+    return '${mediaPartTitle(item)}: $watched'
+        '${limit == null ? '' : '/$limit'} ${mediaUnitLabel(item.mediaType)}';
   }
 
   static String _seasons(int n) => _plural(n, 'сезон', 'сезона', 'сезонов');

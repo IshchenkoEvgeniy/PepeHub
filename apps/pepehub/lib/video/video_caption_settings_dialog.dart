@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'opensubtitles.dart';
+import 'opensubtitles_dialog.dart';
 import 'video_captions_controller.dart';
 import 'video_subtitle_import.dart';
 import 'video_subtitles.dart';
@@ -8,10 +10,14 @@ import '../diagnostics/user_message.dart';
 class VideoCaptionSettingsDialog extends StatefulWidget {
   final VideoCaptionsController captions;
   final VideoSubtitlePicker picker;
+
+  /// The OpenSubtitles client for a key; tests replace it.
+  final OpenSubtitlesClient Function(String key)? openSubtitles;
   const VideoCaptionSettingsDialog({
     super.key,
     required this.captions,
     required this.picker,
+    this.openSubtitles,
   });
   @override
   State<VideoCaptionSettingsDialog> createState() =>
@@ -59,13 +65,23 @@ class _VideoCaptionSettingsDialogState
     super.dispose();
   }
 
-  Future<void> _import() async {
+  Future<void> _import({bool online = false}) async {
     setState(() {
       saving = true;
       error = null;
     });
     try {
-      final file = await widget.picker();
+      final lesson = widget.captions.lesson;
+      final file = online
+          ? lesson == null
+                ? null
+                : await showOpenSubtitlesSearch(
+                    context,
+                    lesson: lesson,
+                    repository: widget.captions.repository.repository,
+                    client: widget.openSubtitles,
+                  )
+          : await widget.picker();
       if (file == null || !mounted) return;
       final imported = await showDialog<bool>(
         context: context,
@@ -298,11 +314,25 @@ class _VideoCaptionSettingsDialogState
                     'ASS сохраняет собственное оформление; графические субтитры не меняют шрифт. Расшифровка и второй перевод доступны для SRT/WebVTT.',
                   ),
                   const SizedBox(height: 12),
-                  OutlinedButton.icon(
-                    key: const ValueKey('video-import-subtitles'),
-                    onPressed: saving ? null : _import,
-                    icon: const Icon(Icons.file_open_outlined),
-                    label: const Text('Добавить файл субтитров'),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('video-import-subtitles'),
+                        onPressed: saving ? null : _import,
+                        icon: const Icon(Icons.file_open_outlined),
+                        label: const Text('Добавить файл субтитров'),
+                      ),
+                      OutlinedButton.icon(
+                        key: const ValueKey('video-online-subtitles'),
+                        onPressed: saving || widget.captions.lesson == null
+                            ? null
+                            : () => _import(online: true),
+                        icon: const Icon(Icons.travel_explore),
+                        label: const Text('Найти в OpenSubtitles'),
+                      ),
+                    ],
                   ),
                   const Text(
                     'Добавление сразу включает выбранный файл. Текст сохраняется вместе с уроком.',

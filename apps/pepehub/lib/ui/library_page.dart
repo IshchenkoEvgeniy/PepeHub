@@ -149,6 +149,9 @@ class _LibraryPageState extends State<LibraryPage> {
   bool statisticsSection = false;
   bool petsSection = false;
   bool videoSection = false;
+
+  /// «Музыка»: the media page showing songs only.
+  bool musicSection = false;
   late final videoLibrary = VideoRepository(widget.repository);
   MediaLibrary? _mediaLibrary;
   MediaLibrary get mediaLibrary =>
@@ -232,7 +235,8 @@ class _LibraryPageState extends State<LibraryPage> {
         !recommendationsSection &&
         !statisticsSection &&
         !petsSection &&
-        !videoSection) {
+        !videoSection &&
+        !musicSection) {
       unawaited(_reload());
     }
   }
@@ -254,6 +258,13 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Future<void> _initialize() async {
     var section = await startupSection(widget.repository);
+    // Music left «Медиа» for a section of its own: whoever was listening
+    // there opens «Музыка» once.
+    if (section == 'video' &&
+        await widget.repository.meta('media-section') == 'music') {
+      section = 'music';
+      await widget.repository.setMeta('media-section', 'video');
+    }
     await PepeNavLayout.load(widget.repository);
     if (!mounted) return;
     reading = section == 'reading';
@@ -262,6 +273,7 @@ class _LibraryPageState extends State<LibraryPage> {
     statisticsSection = section == 'statistics';
     petsSection = section == 'pets';
     videoSection = section == 'video';
+    musicSection = section == 'music';
     unawaited(_loadPersonalLibrary());
     await _reload(restoreDefault: true);
     if (mounted && Platform.isAndroid && widget.assets != null) {
@@ -291,6 +303,7 @@ class _LibraryPageState extends State<LibraryPage> {
             !statisticsSection &&
             !petsSection &&
             !videoSection &&
+            !musicSection &&
             reading == next)) {
       return;
     }
@@ -300,6 +313,7 @@ class _LibraryPageState extends State<LibraryPage> {
       statisticsSection = false;
       petsSection = false;
       videoSection = false;
+      musicSection = false;
       reading = next;
       _clearSelection();
       books = [];
@@ -418,6 +432,7 @@ class _LibraryPageState extends State<LibraryPage> {
       statisticsSection = false;
       petsSection = false;
       videoSection = false;
+      musicSection = false;
       selectedRoot = collectionFilter = null;
       favoritesOnly = false;
       query = '';
@@ -1190,6 +1205,7 @@ class _LibraryPageState extends State<LibraryPage> {
       statisticsSection = false;
       petsSection = false;
       videoSection = false;
+      musicSection = false;
       _clearSelection();
     });
     await widget.repository.setMeta('library-section', 'metadata');
@@ -1200,6 +1216,8 @@ class _LibraryPageState extends State<LibraryPage> {
       ? PepeSection.pets
       : videoSection
       ? PepeSection.video
+      : musicSection
+      ? PepeSection.music
       : statisticsSection
       ? PepeSection.statistics
       : recommendationsSection
@@ -1246,22 +1264,28 @@ class _LibraryPageState extends State<LibraryPage> {
         await _switchSection(true, closeDrawer: false);
       case PepeSection.audio:
         await _switchSection(false, closeDrawer: false);
-      case PepeSection.video:
+      case PepeSection.video || PepeSection.music:
+        final music = section == PepeSection.music;
         setState(() {
-          videoSection = true;
+          videoSection = !music;
+          musicSection = music;
           metadataSection = false;
           recommendationsSection = false;
           statisticsSection = false;
           petsSection = false;
           _clearSelection();
         });
-        await widget.repository.setMeta('library-section', 'video');
+        await widget.repository.setMeta(
+          'library-section',
+          music ? 'music' : 'video',
+        );
       case PepeSection.library:
         await _metadataSection(closeDrawer: false);
       case PepeSection.recommendations:
         setState(() {
           recommendationsSection = true;
           videoSection = false;
+          musicSection = false;
           metadataSection = false;
           statisticsSection = false;
           petsSection = false;
@@ -1273,6 +1297,7 @@ class _LibraryPageState extends State<LibraryPage> {
           statisticsSection = true;
           petsSection = false;
           videoSection = false;
+          musicSection = false;
           recommendationsSection = false;
           metadataSection = false;
           _clearSelection();
@@ -1283,6 +1308,7 @@ class _LibraryPageState extends State<LibraryPage> {
           petsSection = true;
           statisticsSection = false;
           videoSection = false;
+          musicSection = false;
           recommendationsSection = false;
           metadataSection = false;
           _clearSelection();
@@ -1329,7 +1355,8 @@ class _LibraryPageState extends State<LibraryPage> {
           !recommendationsSection &&
           !statisticsSection &&
           !petsSection &&
-          !videoSection) {
+          !videoSection &&
+          !musicSection) {
         setState(() => query = value);
       }
     });
@@ -1672,12 +1699,15 @@ class _LibraryPageState extends State<LibraryPage> {
         navigation: _navigation,
       );
     }
-    if (videoSection) {
+    if (videoSection || musicSection) {
       return VideoLibraryPage(
+        // Each section is a page of its own with its own state.
+        key: ValueKey(musicSection ? 'music-section' : 'media-section'),
         repository: videoLibrary,
         navigation: _navigation,
         audio: widget.audio,
         mediaLibrary: mediaLibrary,
+        music: musicSection,
       );
     }
     if (statisticsSection) {

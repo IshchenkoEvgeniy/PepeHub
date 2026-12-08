@@ -12,6 +12,7 @@ enum PepeNavItem {
   books('Книги', Icons.menu_book_outlined, Icons.menu_book),
   audio('Аудиокниги', Icons.headphones_outlined, Icons.headphones),
   video('Медиа', Icons.perm_media_outlined, Icons.perm_media),
+  music('Музыка', Icons.library_music_outlined, Icons.library_music),
   library('Библиотека', Icons.local_library_outlined, Icons.local_library),
   recommendations('Рекомендации', Icons.star_outline, Icons.star_rounded),
   statistics('Статистика', Icons.bar_chart_outlined, Icons.bar_chart_rounded),
@@ -29,6 +30,7 @@ enum PepeNavItem {
     books => PepeSection.books,
     audio => PepeSection.audio,
     video => PepeSection.video,
+    music => PepeSection.music,
     library => PepeSection.library,
     recommendations => PepeSection.recommendations,
     statistics => PepeSection.statistics,
@@ -132,7 +134,8 @@ class PepeNavLayout {
   };
 
   /// Unknown names (from a newer version) are skipped; entries this file
-  /// does not mention are appended behind «Ещё».
+  /// does not mention are appended behind «Ещё». «Музыка» split from
+  /// «Медиа» takes its place right after it, in the bar if «Медиа» is.
   static PepeNavLayout? fromJson(Object? json) {
     if (json is! Map) return null;
     PepeNavItem? named(Object? name) =>
@@ -144,6 +147,11 @@ class PepeNavLayout {
       for (final name in json['bar'] as List? ?? const []) ?named(name),
     };
     if (order.isEmpty) return null;
+    final video = order.indexOf(PepeNavItem.video);
+    if (!order.contains(PepeNavItem.music) && video >= 0) {
+      order.insert(video + 1, PepeNavItem.music);
+      if (bar.contains(PepeNavItem.video)) bar.add(PepeNavItem.music);
+    }
     return PepeNavLayout(order, bar);
   }
 

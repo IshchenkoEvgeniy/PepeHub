@@ -17,7 +17,8 @@ const startupSections = {
   'audio': 'Аудиокниги',
   'recommendations': 'Рекомендации',
   'statistics': 'Статистика',
-  'video': 'Видео',
+  'video': 'Медиа',
+  'music': 'Музыка',
   'pets': 'Питомник',
 };
 

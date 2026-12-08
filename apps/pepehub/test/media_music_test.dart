@@ -311,7 +311,7 @@ void main() {
 
   for (final width in [360.0, 1280.0]) {
     testWidgets(
-      'media library imports and filters music, opens a playlist and fits $width',
+      'music section imports music, keeps videos out, opens a playlist and fits $width',
       (tester) async {
         tester.view.physicalSize = Size(width, 800);
         tester.view.devicePixelRatio = 1;
@@ -370,8 +370,10 @@ void main() {
                   ),
                   home: VideoLibraryPage(
                     repository: videos,
+                    music: true,
+                    readTags: (_) async => null,
                     navigation: ShelfNavigation(
-                      current: PepeSection.video,
+                      current: PepeSection.music,
                       onSelect: (_) {},
                       onSettings: () {},
                     ),
@@ -419,11 +421,6 @@ void main() {
                 .isAudio,
             isTrue,
           );
-          final musicChip = find.widgetWithText(ChoiceChip, 'Музыка');
-          await tester.ensureVisible(musicChip);
-          await tester.pumpAndSettle();
-          await tester.tap(musicChip);
-          await settle(tester);
           expect(find.text('Existing video'), findsNothing);
           expect(find.text('Плейлист · треков: 2'), findsOneWidget);
           await screenshot('library');

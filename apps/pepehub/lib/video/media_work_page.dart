@@ -9,6 +9,7 @@ import '../library/models.dart';
 import '../library/personal_library.dart';
 import '../ui/shelf_components.dart';
 import 'media_editor_page.dart';
+import 'media_episodes.dart';
 import 'media_franchise.dart';
 import 'media_library.dart';
 import 'media_library_filters.dart';
@@ -298,12 +299,40 @@ class MediaWorkPage extends StatelessWidget {
                                 children: [
                                   Chip(label: Text(mediaStatusLabel(status))),
                                   if (libraryRating(item) != null)
-                                    Chip(
+                                    ActionChip(
+                                      key: const ValueKey('media-work-rating'),
+                                      tooltip: 'Изменить оценку',
                                       avatar: const Icon(
                                         Icons.star_rounded,
                                         size: 18,
                                       ),
                                       label: Text(mediaRatingText(item)!),
+                                      onPressed: deleted
+                                          ? null
+                                          : () => rateMediaCards(
+                                              context,
+                                              library,
+                                              [id],
+                                              title: mediaDisplayTitle(item),
+                                              current: libraryRating(item),
+                                            ),
+                                    )
+                                  else if (!planned &&
+                                      !deleted &&
+                                      status != mediaUnwatchedStatus)
+                                    ActionChip(
+                                      key: const ValueKey('media-work-rating'),
+                                      avatar: const Icon(
+                                        Icons.star_border_rounded,
+                                        size: 18,
+                                      ),
+                                      label: const Text('Оценить'),
+                                      onPressed: () => rateMediaCards(
+                                        context,
+                                        library,
+                                        [id],
+                                        title: mediaDisplayTitle(item),
+                                      ),
                                     ),
                                   if (rewatches > 0)
                                     Chip(
@@ -324,7 +353,7 @@ class MediaWorkPage extends StatelessWidget {
                                       visualDensity: VisualDensity.compact,
                                       label: Text(age),
                                     ),
-                                  if (RegExp(r'^ttd+$').hasMatch(imdb))
+                                  if (RegExp(r'^tt\d+$').hasMatch(imdb))
                                     ActionChip(
                                       key: const ValueKey('media-work-imdb'),
                                       visualDensity: VisualDensity.compact,
@@ -393,6 +422,24 @@ class MediaWorkPage extends StatelessWidget {
                       ),
                       const SizedBox(height: 16),
                     ],
+                    if (mediaNextEpisode(item) case final next?)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 16),
+                          child: OutlinedButton.icon(
+                            key: const ValueKey('media-work-add-episode'),
+                            onPressed: () =>
+                                addMediaEpisode(context, library, item),
+                            icon: const Icon(Icons.plus_one),
+                            label: Text(
+                              item.mediaType == 'course'
+                                  ? 'Пройден урок $next'
+                                  : 'Просмотрена серия $next',
+                            ),
+                          ),
+                        ),
+                      ),
                     if (cycle.isNotEmpty)
                       Card(
                         margin: const EdgeInsets.only(bottom: 16),
@@ -498,10 +545,21 @@ class MediaWorkPage extends StatelessWidget {
                     ],
                     if (episodes.isNotEmpty)
                       Padding(
+                        // Rows above come and go as episodes are ticked
+                        // («Начали смотреть»): the key keeps it open.
+                        key: const ValueKey('media-work-episode-list'),
                         padding: const EdgeInsets.only(top: 12),
                         child: _EpisodeList(
                           episodes: episodes,
-                          watched: mediaWatchedEpisodes(item, episodes),
+                          watched: mediaWatchedEpisodeSet(item),
+                          onMark: planned || deleted
+                              ? null
+                              : (watched) => markMediaEpisodes(
+                                  context,
+                                  library,
+                                  item,
+                                  watched,
+                                ),
                         ),
                       ),
                     if (source != null && !deleted)
@@ -544,11 +602,17 @@ class MediaWorkPage extends StatelessWidget {
   }
 }
 
-/// A season's episodes with their air dates; the watched ones ticked.
+/// A season's episodes with their air dates; the watched ones ticked. A tap
+/// ticks or unticks one; a long press ticks every one up to it.
 class _EpisodeList extends StatelessWidget {
   final List<MediaOnlineEpisode> episodes;
-  final int watched;
-  const _EpisodeList({required this.episodes, required this.watched});
+  final Set<int> watched;
+  final ValueChanged<Set<int>>? onMark;
+  const _EpisodeList({
+    required this.episodes,
+    required this.watched,
+    this.onMark,
+  });
   @override
   Widget build(BuildContext context) {
     final palette = ShelfPalette.of(context);
@@ -557,23 +621,45 @@ class _EpisodeList extends StatelessWidget {
       final date = DateTime.tryParse(e.date ?? '');
       return date != null && date.isAfter(today);
     }).length;
+    final seen = episodes.where((e) => watched.contains(e.number)).length;
     return Card(
       margin: EdgeInsets.zero,
       child: ExpansionTile(
         key: const ValueKey('media-work-episodes'),
         leading: const Icon(Icons.format_list_numbered),
         title: Text('Серии: ${episodes.length}'),
-        subtitle: upcoming == 0 ? null : Text('Ещё не вышло: $upcoming'),
+        subtitle: Text(
+          [
+            'просмотрено $seen',
+            if (upcoming > 0) 'ещё не вышло: $upcoming',
+            if (onMark != null) 'нажмите на серию, чтобы отметить',
+          ].join(' · '),
+        ),
         children: [
           for (final episode in episodes)
             ListTile(
+              key: ValueKey('media-episode:${episode.number}'),
               dense: true,
+              onTap: onMark == null
+                  ? null
+                  : () => onMark!(
+                      watched.contains(episode.number)
+                          ? ({...watched}..remove(episode.number))
+                          : {...watched, episode.number},
+                    ),
+              onLongPress: onMark == null
+                  ? null
+                  : () => onMark!({
+                      ...watched,
+                      for (final e in episodes)
+                        if (e.number <= episode.number) e.number,
+                    }),
               leading: Icon(
-                episode.number <= watched
+                watched.contains(episode.number)
                     ? Icons.check_circle
                     : Icons.radio_button_unchecked,
                 size: 18,
-                color: episode.number <= watched
+                color: watched.contains(episode.number)
                     ? palette.accent
                     : palette.muted,
               ),
@@ -593,6 +679,182 @@ class _EpisodeList extends StatelessWidget {
         ],
       ),
     );
+  }
+}
+
+/// Makes [watched] the watched episodes of [item]; tells when that finished
+/// the season or took it back, with «Вернуть».
+Future<void> markMediaEpisodes(
+  BuildContext context,
+  MediaLibrary library,
+  LibraryItem item,
+  Set<int> watched,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final before = mediaStatus(item);
+    final previous = await library.markEpisodes(item.id, watched);
+    if (previous == null) return;
+    final after = library.byId(item.id)?.item;
+    if (after == null) return;
+    _episodeOutcome(messenger, library, item.id, previous, before, after);
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
+  }
+}
+
+/// «+1 серия»: ticks the next episode of [item] and says which one.
+Future<void> addMediaEpisode(
+  BuildContext context,
+  MediaLibrary library,
+  LibraryItem item,
+) async {
+  final messenger = ScaffoldMessenger.of(context);
+  try {
+    final next = mediaNextEpisode(item);
+    final before = mediaStatus(item);
+    final previous = await library.addEpisode(item.id);
+    if (previous == null || next == null) return;
+    final after = library.byId(item.id)?.item;
+    if (after == null) return;
+    if (!_episodeOutcome(
+      messenger,
+      library,
+      item.id,
+      previous,
+      before,
+      after,
+    )) {
+      final title = mediaDisplayTitle(item);
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            key: const ValueKey('media-episode-added'),
+            persist: false,
+            duration: const Duration(seconds: 4),
+            content: Text(
+              item.mediaType == 'course'
+                  ? '$title: урок $next пройден'
+                  : '$title: серия $next просмотрена',
+            ),
+            action: SnackBarAction(
+              label: 'Вернуть',
+              onPressed: () => library.putValues(item.id, previous),
+            ),
+          ),
+        );
+    }
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
+  }
+}
+
+/// A season finished or reopened by its episodes: says so, with
+/// «Вернуть». False when the outcome did not change.
+bool _episodeOutcome(
+  ScaffoldMessengerState messenger,
+  MediaLibrary library,
+  String id,
+  Map<String, dynamic> previous,
+  String before,
+  LibraryItem after,
+) {
+  final now = mediaStatus(after);
+  if (now == before) return false;
+  final title = mediaDisplayTitle(after);
+  messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        key: const ValueKey('media-episode-outcome'),
+        persist: false,
+        duration: const Duration(seconds: 6),
+        content: Text(
+          now == 'finished'
+              ? 'Все серии отмечены: «$title» просмотрено'
+              : '«$title»: ${mediaStatusLabel(now).toLowerCase()}',
+        ),
+        action: SnackBarAction(
+          label: 'Вернуть',
+          onPressed: () => library.putValues(id, previous),
+        ),
+      ),
+    );
+  return true;
+}
+
+/// Your rating of [ids], or of the whole series [cycleKey], picked from
+/// 1–10.
+Future<void> rateMediaCards(
+  BuildContext context,
+  MediaLibrary library,
+  List<String> ids, {
+  required String title,
+  num? current,
+  String? cycleKey,
+}) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final picked = await showDialog<({num? score})>(
+    context: context,
+    builder: (context) => AlertDialog(
+      key: const ValueKey('media-rating-dialog'),
+      title: Text(cycleKey == null ? 'Ваша оценка' : 'Оценка сериала'),
+      content: SizedBox(
+        width: 340,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (var score = 1; score <= 10; score++)
+                  ChoiceChip(
+                    key: ValueKey('media-rate:$score'),
+                    label: Text('$score'),
+                    selected: current == score,
+                    onSelected: (_) =>
+                        Navigator.pop(context, (score: score as num?)),
+                  ),
+              ],
+            ),
+            if (cycleKey != null) ...[
+              const SizedBox(height: 12),
+              Text(
+                'Оценка всего сериала. Оценки сезонов не меняются.',
+                style: TextStyle(color: ShelfPalette.of(context).muted),
+              ),
+            ],
+          ],
+        ),
+      ),
+      actions: [
+        if (current != null)
+          TextButton(
+            key: const ValueKey('media-rate-clear'),
+            onPressed: () => Navigator.pop(context, (score: null)),
+            child: const Text('Без оценки'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Отмена'),
+        ),
+      ],
+    ),
+  );
+  if (picked == null) return;
+  try {
+    if (cycleKey != null) {
+      await library.setCycleRating(cycleKey, picked.score);
+    } else {
+      await library.setRating(ids, picked.score);
+    }
+  } catch (e) {
+    messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
   }
 }
 
@@ -764,26 +1026,73 @@ class MediaCyclePage extends StatelessWidget {
                 mediaLibraryTypes[first.mediaType] ?? '',
                 'просмотрено $watched из ${parts.length}',
                 if (average != null)
-                  'средняя оценка ${average.toStringAsFixed(1)}',
+                  'средняя оценка сезонов ${average.toStringAsFixed(1)}',
               ].join(' · '),
               style: TextStyle(color: palette.muted),
             ),
-            const SizedBox(height: 12),
-            for (final entry in parts)
-              MediaLibraryRow(
-                library: library,
-                item: entry.item,
-                title: mediaPartTitle(entry.item),
-                onTap: () => Navigator.push<void>(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => MediaWorkPage(
-                      library: library,
-                      id: entry.item.id,
-                      openFiles: openFiles,
-                    ),
+            if (parts.any((e) => mediaCanRate(e.item))) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ActionChip(
+                  key: const ValueKey('media-cycle-rating'),
+                  avatar: Icon(
+                    mediaSeriesRating(parts) == null
+                        ? Icons.star_border_rounded
+                        : Icons.star_rounded,
+                    size: 18,
+                  ),
+                  label: Text(switch (mediaSeriesRating(parts)) {
+                    final score? => 'Оценка сериала: ${mediaScoreText(score)}',
+                    null => 'Оценить сериал целиком',
+                  }),
+                  onPressed: () => rateMediaCards(
+                    context,
+                    library,
+                    const [],
+                    title: name,
+                    current: mediaSeriesRating(parts),
+                    cycleKey: cycleKey,
                   ),
                 ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            for (final entry in parts)
+              Builder(
+                builder: (context) {
+                  final add = mediaAddEpisodeAction(
+                    context,
+                    library,
+                    entry.item,
+                  );
+                  return MediaLibraryRow(
+                    library: library,
+                    item: entry.item,
+                    title: mediaPartTitle(entry.item),
+                    onAddEpisode: add?.run,
+                    addEpisodeLabel: add?.label,
+                    onRate: mediaCanRate(entry.item)
+                        ? () => rateMediaCards(
+                            context,
+                            library,
+                            [entry.item.id],
+                            title: mediaDisplayTitle(entry.item),
+                            current: libraryRating(entry.item),
+                          )
+                        : null,
+                    onTap: () => Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => MediaWorkPage(
+                          library: library,
+                          id: entry.item.id,
+                          openFiles: openFiles,
+                        ),
+                      ),
+                    ),
+                  );
+                },
               ),
           ],
         ),
@@ -834,6 +1143,16 @@ class MediaLibraryRow extends StatelessWidget {
 
   /// Episodes aired lately and not watched yet.
   final int fresh;
+
+  /// «+1 серия» on the row, and what its tooltip says; null without it.
+  final VoidCallback? onAddEpisode;
+  final String? addEpisodeLabel;
+
+  /// Changes the rating from the row; null keeps it plain text.
+  final VoidCallback? onRate;
+
+  /// A rating shown instead of the card's: a series rated as a whole.
+  final String? ratingText;
   const MediaLibraryRow({
     super.key,
     required this.library,
@@ -848,11 +1167,15 @@ class MediaLibraryRow extends StatelessWidget {
     this.tile = false,
     this.badge,
     this.fresh = 0,
+    this.onAddEpisode,
+    this.addEpisodeLabel,
+    this.onRate,
+    this.ratingText,
   });
 
   Widget _tile(BuildContext context) {
     final palette = ShelfPalette.of(context);
-    final rating = showRating ? mediaRatingText(item) : null;
+    final rating = ratingText ?? (showRating ? mediaRatingText(item) : null);
     final status = mediaStatus(item);
     final year = mediaYear(item);
     return Material(
@@ -1030,27 +1353,67 @@ class MediaLibraryRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                if (showRating ? mediaRatingText(item) : null
+                if (onAddEpisode != null)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6),
+                    child: Tooltip(
+                      message: addEpisodeLabel ?? '+1 серия',
+                      child: OutlinedButton(
+                        key: ValueKey('media-row-add-episode:${item.id}'),
+                        style: OutlinedButton.styleFrom(
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(horizontal: 10),
+                          minimumSize: const Size(0, 34),
+                        ),
+                        onPressed: onAddEpisode,
+                        child: const Text('+1'),
+                      ),
+                    ),
+                  ),
+                if (ratingText ?? (showRating ? mediaRatingText(item) : null)
                     case final rating?)
                   Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.star_rounded,
-                          size: 16,
-                          color: palette.accent,
+                    padding: const EdgeInsets.only(left: 4),
+                    child: InkWell(
+                      key: ValueKey('media-row-rating:${item.id}'),
+                      borderRadius: BorderRadius.circular(8),
+                      onTap: onRate,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 6,
                         ),
-                        const SizedBox(width: 2),
-                        Text(
-                          rating,
-                          style: TextStyle(
-                            color: palette.accent,
-                            fontWeight: FontWeight.w700,
-                          ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.star_rounded,
+                              size: 16,
+                              color: palette.accent,
+                            ),
+                            const SizedBox(width: 2),
+                            Text(
+                              rating,
+                              style: TextStyle(
+                                color: palette.accent,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ],
                         ),
-                      ],
+                      ),
+                    ),
+                  )
+                else if (onRate != null)
+                  IconButton(
+                    key: ValueKey('media-row-rating:${item.id}'),
+                    tooltip: 'Оценить',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: onRate,
+                    icon: Icon(
+                      Icons.star_border_rounded,
+                      size: 20,
+                      color: palette.muted,
                     ),
                   ),
                 if (item.values['pepehub_favorite'] == true)
@@ -1169,23 +1532,40 @@ class _PosterBadge extends StatelessWidget {
 }
 
 /// Episodes of a season watched: every aired one once it is marked
-/// watched, whatever «Просмотрено серий» says; otherwise that number.
+/// watched, whatever «Просмотрено серий» says; otherwise the ticked ones.
 int mediaWatchedEpisodes(
   LibraryItem item,
   List<MediaOnlineEpisode> episodes, {
   DateTime? now,
+}) => mediaWatchedEpisodeSet(item, now: now).length;
+
+/// «+1 серия» of a card's row and what its tooltip says: the next episode
+/// of a season or lesson of a course being watched. Null for films and
+/// cards watched to the end.
+({VoidCallback run, String label})? mediaAddEpisodeAction(
+  BuildContext context,
+  MediaLibrary library,
+  LibraryItem item, {
+  bool namePart = false,
 }) {
-  if (item.mediaType == 'movie') return 0;
-  if (mediaStatus(item) == 'finished') {
-    final today = now ?? DateTime.now();
-    var most = 0;
-    for (final e in episodes) {
-      final date = DateTime.tryParse(e.date ?? '');
-      if (date != null && date.isAfter(today)) continue;
-      if (e.number > most) most = e.number;
-    }
-    return most;
-  }
-  final progress = num.tryParse('${item.value('progress') ?? ''}');
-  return progress == null || progress < 0 ? 0 : progress.floor();
+  final next = mediaNextEpisode(item);
+  if (next == null) return null;
+  return (
+    run: () => addMediaEpisode(context, library, item),
+    label: [
+      if (namePart) mediaPartTitle(item),
+      item.mediaType == 'course'
+          ? 'Урок $next пройден'
+          : 'Серия $next просмотрена',
+    ].join(': '),
+  );
+}
+
+/// Whether a card's rating can be changed from its row: an outcome, not a
+/// plan or a season not watched yet.
+bool mediaCanRate(LibraryItem item) {
+  final status = mediaStatus(item);
+  return !isLibraryDeleted(item) &&
+      status != mediaPlannedStatus &&
+      status != mediaUnwatchedStatus;
 }

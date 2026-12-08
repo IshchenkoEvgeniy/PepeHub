@@ -5,6 +5,9 @@ import 'package:flutter/material.dart';
 import '../video/video_controller.dart';
 import '../video/video_repository.dart';
 import '../video/models.dart';
+import 'music_effects.dart';
+import 'music_lyrics.dart';
+import 'music_lyrics_page.dart';
 import 'music_metadata.dart';
 import 'music_statistics_page.dart';
 
@@ -33,10 +36,38 @@ class MusicPlayerView extends StatelessWidget {
     await Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => MusicStatisticsPage(repository: repository, item: item),
+        builder: (_) => MusicStatisticsPage(
+          repository: repository,
+          lessonIds: {for (final song in player.lessons) song.id},
+          title: item.title,
+        ),
       ),
     );
   });
+
+  Future<void> _lyrics(BuildContext context) => Navigator.push(
+    context,
+    MaterialPageRoute<void>(
+      builder: (_) => MusicLyricsPage(
+        player: player,
+        store: MusicLyricsStore(repository.repository),
+      ),
+    ),
+  );
+
+  Future<void> _sound(BuildContext context) async {
+    final effects = await MusicAudioEffects.load(repository.repository);
+    if (!context.mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => MusicEffectsSheet(
+        initial: effects,
+        onChanged: player.setAudioEffects,
+      ),
+    );
+  }
 
   Future<void> _edit(BuildContext context) async {
     final song = player.current;
@@ -326,6 +357,18 @@ class MusicPlayerView extends StatelessWidget {
                         Wrap(
                           spacing: 12,
                           children: [
+                            TextButton.icon(
+                              key: const ValueKey('music-lyrics-open'),
+                              onPressed: () => _lyrics(context),
+                              icon: const Icon(Icons.lyrics_outlined),
+                              label: const Text('Текст'),
+                            ),
+                            TextButton.icon(
+                              key: const ValueKey('music-sound'),
+                              onPressed: () => _sound(context),
+                              icon: const Icon(Icons.equalizer),
+                              label: const Text('Звук'),
+                            ),
                             PopupMenuButton<int>(
                               tooltip: 'Таймер сна',
                               onSelected: (minutes) => run(

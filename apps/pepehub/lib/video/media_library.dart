@@ -16,6 +16,7 @@ import '../library/metadata_values.dart';
 import '../library/personal_library.dart';
 import '../media/asset_store.dart';
 import 'media_cover_frames.dart';
+import 'media_episodes.dart';
 
 /// Kinds of watched works. A series or an anime is kept a season per card;
 /// seasons share a cycle (`series` + `pepehub_series_id`), like book volumes.
@@ -399,6 +400,55 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
       'pepehub_previous_end_dates': dates,
     };
   });
+
+  /// Your rating of several cards at once; null clears it.
+  Future<void> setRating(Iterable<String> ids, num? rating) =>
+      _update(ids, (_) => {'rating': rating});
+
+  /// The rating of a whole series, kept in every card of its cycle; null
+  /// clears it. Ratings of its seasons stay.
+  Future<void> setCycleRating(String key, num? rating) => _update([
+    for (final e in cycle(key)) e.item.id,
+  ], (_) => {mediaSeriesRatingKey: rating});
+
+  /// [watched] are the watched episodes of season [id]: its count, ticked
+  /// numbers and outcome follow. Returns the values it had, for «Вернуть».
+  Future<Map<String, dynamic>?> markEpisodes(
+    String id,
+    Set<int> watched, {
+    DateTime? now,
+  }) async {
+    final card = _byId[id];
+    if (card == null) return null;
+    final previous = Map<String, dynamic>.of(card.item.values);
+    await _update([id], (item) => mediaEpisodeChanges(item, watched, now: now));
+    return previous;
+  }
+
+  /// Ticks the next episode of season [id]; null when there is none.
+  Future<Map<String, dynamic>?> addEpisode(String id, {DateTime? now}) async {
+    final card = _byId[id];
+    if (card == null) return null;
+    final next = mediaNextEpisode(card.item, now: now);
+    if (next == null) return null;
+    return markEpisodes(id, {
+      ...mediaWatchedEpisodeSet(card.item, now: now),
+      next,
+    }, now: now);
+  }
+
+  /// Puts back the values a card had, keys added since included: undoes
+  /// [markEpisodes].
+  Future<void> putValues(String id, Map<String, dynamic> values) async {
+    await repository.mutate((cards) async {
+      final card = cards[id];
+      if (card == null) return;
+      cards[id] = LibraryEntry(
+        personalLibraryItem(id, card.item.mediaType, values),
+      );
+    });
+    await loadCached();
+  }
 
   Future<void> favorite(String id) => _update([id], (item) {
     return {'pepehub_favorite': item.values['pepehub_favorite'] != true};

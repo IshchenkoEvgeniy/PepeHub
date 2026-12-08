@@ -294,7 +294,7 @@ void main() {
     await tester.pumpWidget(PepeHubApp(repository: repo));
     await tester.pumpAndSettle();
     expect(find.byType(VideoLibraryPage), findsOneWidget);
-    expect(find.text('Добавьте видео или музыку'), findsOneWidget);
+    expect(find.text('Добавьте видео'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox());
     await tester.pumpAndSettle();
