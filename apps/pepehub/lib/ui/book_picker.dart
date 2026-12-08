@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'dialogs.dart';
+
 /// A bounded, searchable picker: even a large catalogue builds only visible rows.
 class BookPicker extends StatelessWidget {
   final Map<String, String> titles;
@@ -54,7 +56,7 @@ class _BookPickerDialogState extends State<_BookPickerDialog> {
       title: const Text('Выбрать книгу'),
       content: SizedBox(
         width: 480,
-        height: 480,
+        height: dialogBodyHeight(context, 480),
         child: Column(
           children: [
             TextField(

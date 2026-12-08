@@ -155,6 +155,7 @@ class _VideoCaptionSettingsDialogState
       enabled: !saving,
       decoration: InputDecoration(
         labelText: label,
+        helperMaxLines: 3,
         helperText: 'Секунды. Положительное значение — позже',
       ),
       validator: (value) {

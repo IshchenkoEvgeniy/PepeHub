@@ -435,6 +435,7 @@ class _LibraryArchivePageState extends State<LibraryArchivePage> {
           keyboardType: TextInputType.number,
           decoration: const InputDecoration(
             labelText: 'Книг и аудиокниг за год',
+            helperMaxLines: 3,
             helperText: 'Завершённые записи с датой окончания в этом году',
           ),
         ),
@@ -1286,6 +1287,7 @@ class _LibraryArchivePageState extends State<LibraryArchivePage> {
       isExpanded: true,
       decoration: InputDecoration(
         labelText: label,
+        helperMaxLines: 3,
         helperText: name == 'rating' ? 'Значение из карточки' : null,
         isDense: true,
       ),

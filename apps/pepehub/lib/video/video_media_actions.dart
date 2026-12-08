@@ -116,6 +116,9 @@ class _TitleDialogState extends State<_TitleDialog> {
       key: const ValueKey('media-title-field'),
       controller: controller,
       autofocus: true,
+      minLines: 1,
+      maxLines: 3,
+      textInputAction: TextInputAction.done,
       maxLength: 300,
       decoration: InputDecoration(labelText: 'Название', errorText: error),
       onSubmitted: (_) => _save(),
@@ -574,6 +577,16 @@ class _SkipDialogState extends State<_SkipDialog> {
                   ? duration - position
                   : null,
             ),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                key: const ValueKey('skip-off'),
+                onPressed: () =>
+                    Navigator.pop(context, (introMs: 0, outroMs: 0)),
+                icon: const Icon(Icons.block, size: 18),
+                label: const Text('Не пропускать'),
+              ),
+            ),
             if (error != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8),
@@ -586,10 +599,6 @@ class _SkipDialogState extends State<_SkipDialog> {
         ),
       ),
       actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context, (introMs: 0, outroMs: 0)),
-          child: const Text('Не пропускать'),
-        ),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const Text('Отмена'),

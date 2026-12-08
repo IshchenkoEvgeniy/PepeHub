@@ -597,6 +597,7 @@ class _VideoDiscoveryPageState extends State<VideoDiscoveryPage> {
                   if (candidates != null) ...[
                     const SizedBox(height: 16),
                     SegmentedButton<VideoGrouping>(
+                      showSelectedIcon: false,
                       segments: const [
                         ButtonSegment(
                           value: VideoGrouping.smart,

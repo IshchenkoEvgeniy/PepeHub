@@ -288,6 +288,7 @@ class _AudioRootsPageState extends State<AudioRootsPage> {
           maxLength: 500,
           autofocus: true,
           decoration: const InputDecoration(
+            helperMaxLines: 3,
             helperText: 'Имя папки на диске не изменится',
           ),
         ),

@@ -1,5 +1,8 @@
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/material.dart';
+
+import 'dialogs.dart';
+
 import 'package:path/path.dart' as p;
 
 import '../audio/audio_import.dart';
@@ -93,7 +96,7 @@ class _AudioImportDialogState extends State<AudioImportDialog> {
       ),
       content: SizedBox(
         width: 560,
-        height: 400,
+        height: dialogBodyHeight(context, 400),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

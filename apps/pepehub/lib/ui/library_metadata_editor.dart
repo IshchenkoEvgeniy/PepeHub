@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 
+import 'dialogs.dart';
+
 import 'audio_mini_player.dart';
 
 import '../library/models.dart';
@@ -198,7 +200,7 @@ class _LibraryMetadataEditorState extends State<LibraryMetadataEditor> {
         title: const Text('Выбрать цикл'),
         content: SizedBox(
           width: 440,
-          height: 320,
+          height: dialogBodyHeight(context, 320),
           child: ListView.builder(
             itemCount: matches.length,
             itemBuilder: (context, index) {
@@ -1002,6 +1004,7 @@ class _LibraryMetadataEditorState extends State<LibraryMetadataEditor> {
     final isDate = ['startDate', 'endDate', 'targetDate'].contains(semantic);
     final decoration = InputDecoration(
       labelText: label,
+      helperMaxLines: 3,
       helperText: semantic == 'total' || semantic == 'progress'
           ? 'В выбранных единицах объёма'
           : semantic == 'readingTime'

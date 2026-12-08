@@ -530,6 +530,7 @@ class _WardrobeViewState extends State<_WardrobeView> {
         Padding(
           padding: const EdgeInsets.symmetric(horizontal: 16),
           child: SegmentedButton<bool>(
+            showSelectedIcon: false,
             segments: const [
               ButtonSegment(
                 value: false,

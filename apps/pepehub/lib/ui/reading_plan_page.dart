@@ -221,6 +221,7 @@ class _ReadingPlanPageState extends State<ReadingPlanPage> {
             maxLength: 4,
             decoration: InputDecoration(
               labelText: 'Минут в день',
+              helperMaxLines: 3,
               helperText: 'Активное чтение этой книги · 1–1440',
               prefixIcon: IconButton(
                 tooltip: 'Меньше',

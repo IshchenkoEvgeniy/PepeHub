@@ -145,3 +145,12 @@ class _SessionDialogState extends State<SessionDialog> {
     ],
   );
 }
+
+/// Height for the list or text inside a dialog: [preferred] where the screen
+/// has room, less on a short phone or above the keyboard, so the dialog's
+/// title and buttons stay on screen.
+double dialogBodyHeight(BuildContext context, double preferred) {
+  final media = MediaQuery.of(context);
+  final room = media.size.height - media.viewInsets.bottom - 260;
+  return room.clamp(160.0, preferred);
+}

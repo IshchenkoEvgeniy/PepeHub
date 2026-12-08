@@ -74,6 +74,7 @@ class _SeekDialogState extends State<_SeekDialog> {
         autofocus: true,
         decoration: const InputDecoration(
           labelText: 'Время',
+          helperMaxLines: 3,
           helperText: 'Секунды, мм:сс или ч:мм:сс. Миллисекунды: .123',
         ),
         validator: (value) => _timeError(value, widget.durationMs),
@@ -222,6 +223,7 @@ class _LoopDialogState extends State<_LoopDialog> {
                 controller: pause,
                 decoration: const InputDecoration(
                   labelText: 'Пауза между проходами, секунд',
+                  helperMaxLines: 3,
                   helperText: 'От 0 до 30 секунд; для повторения вслух',
                 ),
                 validator: (value) {

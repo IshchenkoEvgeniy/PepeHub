@@ -8,6 +8,8 @@ import 'audio_timeline.dart';
 
 import 'package:flutter/material.dart';
 
+import 'dialogs.dart';
+
 import '../data/repository.dart';
 import '../media/audio_controller.dart';
 import 'pepe_widgets.dart';
@@ -67,7 +69,7 @@ class _AudioPageState extends State<AudioPage> {
         title: Text('Треки · ${tracks.length}'),
         content: SizedBox(
           width: 560,
-          height: 400,
+          height: dialogBodyHeight(context, 400),
           child: ListView.builder(
             itemCount: tracks.length,
             itemBuilder: (_, i) => ListTile(

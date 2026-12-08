@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'dialogs.dart';
+
 import '../audio/audio_catalog.dart';
 import '../audio/audio_folder.dart';
 import '../audio/audio_sidecar.dart';
@@ -105,7 +107,7 @@ class _AudioCatalogDialogState extends State<AudioCatalogDialog> {
       title: const Text('Книги в папке'),
       content: SizedBox(
         width: 560,
-        height: 440,
+        height: dialogBodyHeight(context, 440),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

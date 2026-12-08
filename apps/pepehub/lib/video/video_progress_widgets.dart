@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../ui/dialogs.dart';
+
 import '../ui/pepe_widgets.dart';
 import '../ui/shelf_components.dart';
 import 'models.dart';
@@ -289,7 +291,7 @@ class VideoCoverageBar extends StatelessWidget {
       title: const Text('Участки видео'),
       content: SizedBox(
         width: 480,
-        height: 320,
+        height: dialogBodyHeight(context, 320),
         child: ListView.builder(
           itemCount: actual.length,
           itemBuilder: (_, i) => ListTile(

@@ -641,6 +641,8 @@ class AppTheme extends ChangeNotifier {
       dialogTheme: DialogThemeData(
         backgroundColor: c.surface,
         surfaceTintColor: Colors.transparent,
+        // Flutter's 40 px sides leave a phone dialog ~230 px for content.
+        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
       ),
       bottomSheetTheme: BottomSheetThemeData(

@@ -1169,7 +1169,7 @@ class _LibraryPageState extends State<LibraryPage> {
           title: const Text('Экспорт Markdown'),
           content: SizedBox(
             width: 600,
-            height: 400,
+            height: dialogBodyHeight(context, 400),
             child: SingleChildScrollView(child: SelectableText(text)),
           ),
           actions: [

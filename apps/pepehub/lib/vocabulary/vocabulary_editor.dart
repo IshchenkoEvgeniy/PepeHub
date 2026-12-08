@@ -293,6 +293,7 @@ class VocabularyEditorState extends State<VocabularyEditor> {
                           if (_details) ...[
                             const SizedBox(height: 10),
                             SegmentedButton<VocabularyKind>(
+                              showSelectedIcon: false,
                               segments: const [
                                 ButtonSegment(
                                   value: VocabularyKind.word,

@@ -1,17 +1,17 @@
 # Graph Report - PepeHub  (2026-12-08)
 
 ## Corpus Check
-- 784 files · ~765,985 words
+- 785 files · ~766,714 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 204 file(s) not represented in the graph (top: .glb 140, .ttf 24, .xml 11)
 
 ## Summary
-- 14188 nodes · 22846 edges · 620 communities (394 shown, 226 thin omitted)
+- 14198 nodes · 22815 edges · 618 communities (395 shown, 223 thin omitted)
 - Extraction: 97% EXTRACTED · 3% INFERRED · 0% AMBIGUOUS · INFERRED: 602 edges (avg confidence: 0.86)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `e0b3279a`
+- Built from commit: `6107ab90`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
@@ -104,7 +104,7 @@
 - audio_import.dart
 - library_repository.dart
 - pets_section.dart
-- package:flutter_test/flutter_test.dart
+- VoidCallback
 - reader_resources.dart
 - reading_book_page.dart
 - video_folder_sync.dart
@@ -130,7 +130,7 @@
 - Проверка PepeHub
 - import_folder_test.dart
 - image_size.dart
-- audio_mini_player_navigation_test.dart
+- recommendations_actions_test.dart
 - reading_insights.dart
 - year_progress.dart
 - steps
@@ -159,7 +159,7 @@
 - steps
 - .configureFlutterEngine
 - reader/reader_controls.dart
-- reading_source_integrity_test.dart
+- dart:typed_data
 - dependencies
 - flutter_window.h
 - Detailed isometric reading room with arched window and glasses-wearing cat
@@ -182,7 +182,7 @@
 - video_tools_dialogs.dart
 - FlutterWindow
 - m4b_chapters.dart
-- VideoWindowChannel
+- media_library_batch_frames_test.dart
 - video_gestures.dart
 - update_installer_test.dart
 - update_delta_test.dart
@@ -194,7 +194,7 @@
 - shared_media_handler.dart
 - reader_selection_toolbar.dart
 - app_preferences.dart
-- ../data/repository.dart
+- _LibraryPageState
 - storage_settings_page.dart
 - update_delta.dart
 - build_bedroom
@@ -214,25 +214,25 @@
 - audio_player_regressions_test.dart
 - Как собрать и выпустить PepeHub
 - interface_settings.dart
-- library_folder_storage_test.dart
+- audio_mini_player_navigation_test.dart
 - package:audio_session/audio_session.dart
-- package:drift/drift.dart
+- package:path/path.dart
 - library_cover_search.dart
 - update_installer_app.dart
 - Архитектура PepeHub
 - Видео — этапы и ход реализации
 - folder_scan_progress.dart
 - .stage
-- video_annotations.dart
+- int get
 - library_backup.dart
 - components.js
 - media_library_batch_frames_test.dart
 - media_statistics_page.dart
-- statistics_exchange_page.dart
+- dart:async
 - statistics-concepts.html
 - statistics-concepts-v2.html
 - statistics-concepts-v3.html
-- series_draft.dart
+- models.dart
 - media_library_page.dart
 - metadata_input.dart
 - assets_ext.py
@@ -242,14 +242,14 @@
 - Читалка: восстановление позиции, поиск и оформление
 - APP_UPDATES.md
 - PepeHub 0.9.4 — разделы библиотеки и периоды статистики
-- ReminderReceiverTest.kt
+- audio_notes_page.dart
 - music_tags.dart
 - VideoFilesChannel
 - pet_scene.dart
 - video_media_actions.dart
 - ../media/asset_store.dart
 - media_series_editor_page.dart
-- audio_library_sort.dart
+- library_page_series.dart
 - pet_rules.dart
 - PepeHub
 - video_auto_discovery.dart
@@ -262,13 +262,13 @@
 - media_work_page.dart
 - personal_library.dart
 - support/video_engine.dart
-- dart:typed_data
+- Set
 - ТЗ: полноценный аудиоплеер PepeHub
 - VideoFilesChannelTest.kt
 - music_statistics_page.dart
 - compilerOptions
 - BookFileAccess.kt
-- audio_notes_page.dart
+- video_subtitles_test.dart
 - video_media_tools.dart
 - MainActivity
 - release.ps1
@@ -318,7 +318,7 @@
 - dev_dependencies
 - Statistics v2 concept with mobile and desktop dashboards, blue summary cards and bar charts
 - Desktop Books screen with current reading progress and a cover grid
-- reading_log.dart
+- return
 - Компактный журнал и таблица библиотеки — 0.9.2
 - video_course_editor.dart
 - 0.5.4 — управление подключёнными папками
@@ -333,17 +333,17 @@
 - Settings overview with themes, reading goals and Obsidian and Anki data options
 - opensubtitles.dart
 - manual_audio_progress.dart
-- book_image_export.dart
+- reader_layout_frame.dart
 - music_browse.dart
 - opensubtitles_dialog.dart
 - video_media_status.dart
 - Обложки и .pepehub — 0.6.0
-- android_book_files.dart
+- flutter_window.cpp
 - RELEASE_03116.md
 - music_effects.dart
 - Отображение книг — изменения после 0.12.2
 - Библиотека и заметки — 0.10.1
-- verified_stream_copy.dart
+- pets_progress_service.dart
 - analysis_options.yaml
 - fonts/README.md
 - DateTime
@@ -370,7 +370,7 @@
 - anki_export.dart
 - update_trust.dart
 - figcraft/package.json
-- library_rows.dart
+- book_picker.dart
 - Проверка замечаний о производительности — 31 октября 2026
 - PepeHub 0.23.1 — изображения PDF и надёжность библиотеки
 - Импорт папок — 0.5.1
@@ -378,7 +378,7 @@
 - PepeHub 0.30.3 — быстрое открытие книг
 - PepeHub 0.30.4 — PDF и удобное управление статистикой
 - PepeHub 0.30.5 — компактные серии и папка добавленных книг
-- reading_daily_totals.dart
+- Future
 - flutter
 - flutter_localizations
 - pepehub/README.md
@@ -424,99 +424,94 @@
 - RELEASE_0317.md
 - RELEASE_0318.md
 - RELEASE_0319.md
-- book_formats.dart
+- String id,
 - reader_contents.dart
 - Audiobook player with chapter list, pace control and playback progress
 - Recommendations screen with lists, search and book suggestions
-- win32_window.cpp
+- WindowClassRegistrar
 - performance_projections.dart
 - reader_selectable_paragraph.dart
 - music_lyrics_page.dart
 - Set
 - shelf_book_details.dart
-- Future
-- reader_layout_frame.dart
+- reader_shortcuts.dart
+- FolderFilesHistoryTest
 - video_annotations_panel.dart
 - Проверка больших каталогов
-- pets_progress_service.dart
+- reader_bookmarks.dart
 - Автоматическое чтение и карточка книги — код 0.10.1
 - MaterialPageRoute
 - error_log_page.dart
 - video_compact_controls.dart
 - music_metadata.dart
 - PepeHub: самостоятельное приложение для чтения и аудиокниг
-- statistics_history.dart
+- ../data/repository.dart
 - Планы чтения — исходники 0.10.1
 - RELEASE_03112.md
 - RELEASE_03113.md
 - RELEASE_0354.md
-- video_discovery_scan.dart
+- FolderFileSystem
 - audio_import_dialog.dart
 - RELEASE_03114.md
-- flutter_window.cpp
+- portable_history.dart
 - listening_timeline_test.dart
-- automatic_metadata.dart
+- library_exchange.dart
 - State
 - RELEASE_0341.md
 - CREDITS.md
 - RELEASE_03115.md
 - Устройство
 - Заметки и инструменты читалки — исходники 0.10.1
-- hexc
+- ReminderChannel.kt
 - RELEASE_0350.md
 - AudioController
 - RELEASE_03117.md
 - video_mini_player.dart
-- Map
+- FolderStagingFile
 - PDF: обложки и общие инструменты чтения
 - ../diagnostics/user_message.dart
-- Mp3AudioBoundsTest
+- pets_scene_preview.dart
 - support/reader_controls.dart
-- audio_artwork.dart
+- MediaFrameDecoder
 - MEDIA_MUSIC.md
 - RELEASE_0330.md
 - PepeHub 0.10.0 — экран чтения
-- reader_window.dart
-- ReaderWindowChannel
+- pet_games.dart
+- VideoWindowChannel.kt
 - statistics_range.dart
 - RELEASE_0310.md
 - RELEASE_0320.md
 - RELEASE_0352.md
-- activity_streak.dart
+- AnnualBookStatistics
 - VideoFrameSource
 - RELEASE_0342.md
-- .Create
+- Point
 - video_folder_dialog.dart
 - reader_keep_awake.dart
 - 0.5.2 — чтение аудиокниг из исходной папки
 - video_covers.dart
 - RELEASE_0351.md
-- .MessageHandler
+- AudioTimeline
 - BookFileChannel
-- ../ui/shelf_components.dart
 - Exception
 - RELEASE_0353.md
-- .length
 - Таймер и возврат аудиокниг, 17 октября 2026
 - Аудиокниги: анализ Smart AudioBook Player и PepeHub
 - RELEASE_0340.md
-- Словарь Anki, аудиопанель и папка по умолчанию
+- reading_hidden_books_page.dart
 - 0.5.3 — корни библиотеки и отдельные книги
 - Форматы PepeHub 0.12.0
 - PepeColors
 - NativeUpdatePlatform
-- PepeHub 0.20.0 — локальные Windows и Android сборки
 - RELEASE_0360.md
 - _StatisticsManagementPageState
-- MediaFrameDecoder
-- RecommendationDetailPage
-- RecommendationEditor
-- RecommendationSearchPage
-- RecommendationSourcesPage
-- RecommendationsPage
-- VideoGestureLayer
+- package:drift/native.dart
+- runner/CMakeLists.txt
 - Extension on Stopwatch
 - RELEASE_0361.md
+- _PdfReaderPageState
+- VideoGroupKind
+- RELEASE_0370.md
 
 ## God Nodes (most connected - your core abstractions)
 1. `Repository` - 87 edges
@@ -531,41 +526,41 @@
 10. `build_living()` - 44 edges
 
 ## Surprising Connections (you probably didn't know these)
-- `Хранение и проверка` --references--> `VideoFilesChannelTest`  [INFERRED]
-  docs/MEDIA_MUSIC.md → apps/pepehub/android/app/src/test/kotlin/app/pepehub/pepehub/VideoFilesChannelTest.kt
-- `9. Нативная часть Android` --references--> `UpdateChannel`  [INFERRED]
-  ARCHITECTURE.md → apps/pepehub/android/app/src/main/kotlin/app/pepehub/pepehub/UpdateChannel.kt
 - `Подтверждённый дефект` --references--> `UpdateChannel`  [INFERRED]
   docs/ANDROID_UPDATE_CERTIFICATES.md → apps/pepehub/android/app/src/main/kotlin/app/pepehub/pepehub/UpdateChannel.kt
+- `Хранение и проверка` --references--> `VideoFilesChannelTest`  [INFERRED]
+  docs/MEDIA_MUSIC.md → apps/pepehub/android/app/src/test/kotlin/app/pepehub/pepehub/VideoFilesChannelTest.kt
+- `Уже отсутствующий файл — 0.21.7` --references--> `confirmedAbsent()`  [INFERRED]
+  docs/ANDROID_BOOK_DELETE_ACCESS.md → apps/pepehub/android/app/src/main/kotlin/app/pepehub/pepehub/BookFileAccess.kt
+- `9. Нативная часть Android` --references--> `UpdateChannel`  [INFERRED]
+  ARCHITECTURE.md → apps/pepehub/android/app/src/main/kotlin/app/pepehub/pepehub/UpdateChannel.kt
 - `9. Нативная часть Android` --references--> `VideoWindowChannel`  [INFERRED]
   ARCHITECTURE.md → apps/pepehub/android/app/src/main/kotlin/app/pepehub/pepehub/VideoWindowChannel.kt
-- `9. Нативная часть Android` --references--> `FolderFilesChannel`  [INFERRED]
-  ARCHITECTURE.md → apps/pepehub/android/app/src/main/kotlin/app/pepehub/pepehub/FolderFilesChannel.kt
 
 ## Import Cycles
 - None detected.
 
-## Communities (620 total, 226 thin omitted)
+## Communities (618 total, 223 thin omitted)
 
 ### Community 0 - "dart:io"
 Cohesion: 0.02
-Nodes (130): ImportCancelled, AudioJournal, AudioRoot, LocalAsset, _checkRoot, clearTemporaryCopies, root, _size (+122 more)
+Nodes (111): ImportCancelled, AudioJournal, AudioRoot, LocalAsset, FolderScanCancelled, _checkRoot, clearTemporaryCopies, root (+103 more)
 
 ### Community 1 - "package:flutter/material.dart"
 Cohesion: 0.02
-Nodes (96): readerRoutes, ReaderViewport, _ReaderViewportState, book, main, action, asset, backgrounds (+88 more)
+Nodes (125): AudioLinkService, connect, repository, add, BookArchive, bytes, close, decoded (+117 more)
 
 ### Community 2 - "library_page.dart"
 Cohesion: 0.01
-Nodes (186): _action, _activeFilterCount, _addBook, _addSession, _allNotes, _appSettings, assets, audio (+178 more)
+Nodes (149): _action, _activeFilterCount, _addBook, _addSession, _allNotes, _appSettings, assets, audio (+141 more)
 
 ### Community 3 - "settings_components.dart"
-Cohesion: 0.06
-Nodes (26): clamp, identity, lockedPdfMatrix, maxPages, min, pdfRenderScale, y, build (+18 more)
+Cohesion: 0.09
+Nodes (19): build, children, enabled, icon, items, onChanged, onTap, SettingsDropdownTile (+11 more)
 
 ### Community 4 - "cube_pets.py"
-Cohesion: 0.10
-Nodes (29): _add_box(), add_clips(), _at(), base(), blink(), build_cube_pets(), build_pet(), bunny() (+21 more)
+Cohesion: 0.08
+Nodes (34): _add_box(), add_clips(), _at(), base(), blink(), build_cube_pets(), build_pet(), bunny() (+26 more)
 
 ### Community 5 - "audio_controller.dart"
 Cohesion: 0.01
@@ -577,7 +572,7 @@ Nodes (35): Card(), IconButton(), SubScreen(), Tabs(), E(), F(), R(), V() (+27 m
 
 ### Community 7 - "library_dashboard_filters_test.dart"
 Cohesion: 0.02
-Nodes (99): AppDatabase, LibraryService, main, db, library, local, main, reinstall (+91 more)
+Nodes (116): LibraryService, db, library, local, main, reinstall, root, add (+108 more)
 
 ### Community 8 - "library_folder_storage.dart"
 Cohesion: 0.01
@@ -585,7 +580,7 @@ Nodes (162): ancestors, _apply, attempt, base, _baselineKey, before, _beforeName
 
 ### Community 9 - "reader_page.dart"
 Cohesion: 0.01
-Nodes (128): activity, allowPop, _anki, _annotate, asset, bookFlow, bookFlowDocument, _bookmarkHere (+120 more)
+Nodes (126): activity, allowPop, _anki, _annotate, asset, bookFlow, bookFlowDocument, _bookmarkHere (+118 more)
 
 ### Community 10 - "reader_viewport.dart"
 Cohesion: 0.01
@@ -597,7 +592,7 @@ Nodes (127): ageRating, _anilist, _anilistDate, _anilistDetails, _anilistQuery, 
 
 ### Community 12 - "pdf_reader_page.dart"
 Cohesion: 0.01
-Nodes (123): _absolute, activity, activityStart, _anki, _annotate, _appearance, appearanceGeneration, asset (+115 more)
+Nodes (121): _absolute, activity, activityStart, _anki, _annotate, _appearance, appearanceGeneration, asset (+113 more)
 
 ### Community 13 - "video_controller.dart"
 Cohesion: 0.02
@@ -608,12 +603,12 @@ Cohesion: 0.02
 Nodes (107): _addEntry, at, _audioEventDialog, audioEvents, _audioItem, _audioList, automatic, bookId (+99 more)
 
 ### Community 15 - "package:pepehub/data/repository.dart"
-Cohesion: 0.03
-Nodes (68): Repository, BookTrash, LibraryRepository, clear, key, LibraryFolderPreference, load, _prefix (+60 more)
+Cohesion: 0.02
+Nodes (82): AppDatabase, Repository, BookTrash, LibraryRepository, clear, key, LibraryFolderPreference, load (+74 more)
 
 ### Community 16 - "library_archive_page.dart"
 Cohesion: 0.02
-Nodes (90): _activeFilters, _add, _advancedFilters, _amount, annualGoal, _bookTitle, build, canonical (+82 more)
+Nodes (92): _activeFilters, _add, _advancedFilters, _amount, annualGoal, _bookTitle, build, canonical (+84 more)
 
 ### Community 17 - "recommendations_page.dart"
 Cohesion: 0.02
@@ -621,7 +616,7 @@ Nodes (80): _acceptProgress, _action, book, _bookList, _bookMenu, _bookMenuButto
 
 ### Community 18 - "video_player_page.dart"
 Cohesion: 0.02
-Nodes (89): action, _annotation, _annotationKey, _back, _brightnessChanged, build, captions, _captionSettings (+81 more)
+Nodes (91): action, _annotation, _annotationKey, _back, _brightnessChanged, build, captions, _captionSettings (+83 more)
 
 ### Community 19 - "video_activity.dart"
 Cohesion: 0.02
@@ -652,8 +647,8 @@ Cohesion: 0.03
 Nodes (60): allowInstall, app, artifact, automatic, available, busy, _cache, cancelDownload (+52 more)
 
 ### Community 26 - "package:flutter_test/flutter_test.dart"
-Cohesion: 0.04
-Nodes (36): main, bytes, dataSize, main, sampleRate, silentWav, text, main (+28 more)
+Cohesion: 0.05
+Nodes (28): main, encode, _imagePdf, main, objects, offsets, out, pdfium (+20 more)
 
 ### Community 27 - "audio_statistics_page.dart"
 Cohesion: 0.03
@@ -661,11 +656,11 @@ Nodes (57): analytics, _archiveTitles, AudioStatisticsPage, _AudioStatisticsPage
 
 ### Community 28 - "settings_page.dart"
 Cohesion: 0.03
-Nodes (48): area, _back, build, _content, createState, dispose, _embedded, error (+40 more)
+Nodes (50): area, _back, build, _content, createState, dispose, _embedded, error (+42 more)
 
 ### Community 29 - "pets_windows.dart"
 Cohesion: 0.05
-Nodes (40): build, colors, createState, icon, label, line, o, onTap (+32 more)
+Nodes (40): _AlbumView, _BigChoice, build, colors, context, createState, description, enabled (+32 more)
 
 ### Community 30 - "reading_activity.dart"
 Cohesion: 0.03
@@ -677,11 +672,11 @@ Nodes (57): audio, available, completionPercent, connected, cover, coverageCompl
 
 ### Community 32 - "rooms_v3.py"
 Cohesion: 0.09
-Nodes (57): _arc_tube(), arrange_icons(), _bowl(), build_icons(), clear_glass(), _frame(), _frame_all(), icon_aquarium() (+49 more)
+Nodes (46): _egg(), icon_globe(), cork(), _egg_mat(), gradient_mat(), j_globe(), knit_stripes(), liquid() (+38 more)
 
 ### Community 33 - "library_data_page.dart"
 Cohesion: 0.04
-Nodes (49): LibraryFolderReport, allBackups, _backupPanel, backups, build, busy, _children, _chooseFolder (+41 more)
+Nodes (47): LibraryFolderReport, allBackups, _backupPanel, backups, build, busy, _children, _chooseFolder (+39 more)
 
 ### Community 34 - "audio_sidecar.dart"
 Cohesion: 0.05
@@ -689,7 +684,7 @@ Nodes (41): assets, backup, books, catalog, cell, data, days, directory (+33 mor
 
 ### Community 35 - "video_library_page.dart"
 Cohesion: 0.02
-Nodes (99): action, _addCardButton, _addedElsewhere, _addedSnack, _addLink, _addMenu, audio, _background (+91 more)
+Nodes (103): action, _addCardButton, _addedElsewhere, _addedSnack, _addLink, _addMenu, audio, _background (+95 more)
 
 ### Community 36 - "video_session.dart"
 Cohesion: 0.04
@@ -701,7 +696,7 @@ Nodes (60): accent, accentSoft, action, actions, activeLabel, background, _bar, 
 
 ### Community 38 - "video_media_extras_test.dart"
 Cohesion: 0.03
-Nodes (57): _byTitle, _file, _group, main, _mb, cancel, _file, files (+49 more)
+Nodes (57): PlatformVideoDiscoveryScanner, VideoDiscoveryScanner, db, main, media, open, pumpAndSettle, settle (+49 more)
 
 ### Community 39 - "text_book.dart"
 Cohesion: 0.04
@@ -709,7 +704,7 @@ Nodes (41): authors, buffer, bytes, chapter, chapters, cover, currentBookLayout,
 
 ### Community 40 - "library_metadata_editor.dart"
 Cohesion: 0.04
-Nodes (48): _addProperty, _audioPercent, _borrowSeriesMetadata, build, _chooseSeries, collection, collections, controllers (+40 more)
+Nodes (50): _addProperty, _audioPercent, _borrowSeriesMetadata, build, _chooseSeries, collection, collections, controllers (+42 more)
 
 ### Community 41 - "video_statistics_page.dart"
 Cohesion: 0.03
@@ -729,15 +724,15 @@ Nodes (17): AchievementMetric, AchievementProgress, coins, description, honor, i
 
 ### Community 45 - "annual_book_statistics.dart"
 Cohesion: 0.04
-Nodes (44): AnnualBookStatistics, _AnnualBookStatisticsState, audioActivityAllDays, audioActivityDays, audioDays, audioUndatedMs, _barRow, _bars (+36 more)
+Nodes (42): audioActivityAllDays, audioActivityDays, audioDays, audioUndatedMs, _barRow, _bars, _book, build (+34 more)
 
 ### Community 46 - "package:flutter/services.dart"
 Cohesion: 0.02
-Nodes (89): fromData, saveVideoFrame, target, VocabularyRepository, main, main, main, _Assets (+81 more)
+Nodes (71): main, main, main, _Assets, audioTracks, ensureVisible, firstTrackReads, main (+63 more)
 
 ### Community 47 - "readme_screenshots_test.dart"
 Cohesion: 0.03
-Nodes (57): main, b, box, main, u32, u64, artwork, assets (+49 more)
+Nodes (52): main, artwork, assets, bookDuration, bookFraction, bookPosition, bytes, canPlay (+44 more)
 
 ### Community 48 - "audio_journal.dart"
 Cohesion: 0.04
@@ -745,18 +740,18 @@ Nodes (45): activityDays, appendListening, at, _audible, AudioStats, averageSpee
 
 ### Community 49 - "folder_files.dart"
 Cohesion: 0.04
-Nodes (52): append, arguments, _base, bytes, _check, checkRoot, clock, deleted (+44 more)
+Nodes (44): append, arguments, _base, bytes, _check, checkRoot, clock, deleted (+36 more)
 
 ### Community 50 - "video_repository.dart"
 Cohesion: 0.02
 Nodes (123): addSources, addToPlaylist, allLearningStates, allProgress, annotations, applyFolderRefresh, applySourceCheck, audio (+115 more)
 
 ### Community 51 - "hidden_deleted_page.dart"
-Cohesion: 0.03
-Nodes (51): askBookDeletion, audioOnly, BookToDelete, days, deleteBooksToTrash, moved, player, retentionDays (+43 more)
+Cohesion: 0.04
+Nodes (42): audio, book, _bookTrash, build, busy, card, _count, createState (+34 more)
 
 ### Community 52 - "reading_roots_page.dart"
-Cohesion: 0.04
+Cohesion: 0.05
 Nodes (43): assets, bookCount, build, busy, byCount, colon, _confirmDisconnect, _connect (+35 more)
 
 ### Community 53 - "statistics_hub_page.dart"
@@ -772,16 +767,16 @@ Cohesion: 0.04
 Nodes (44): bookId, bookLength, _bookPanel, bookPlan, books, _calculate, _calculation, calendar (+36 more)
 
 ### Community 56 - "AUDIOBOOK_IMPLEMENTATION_PLAN.md"
-Cohesion: 0.15
+Cohesion: 0.17
 Nodes (3): PepeHub 0.16.0 — Android, PepeHub 0.17.0 — Android, PepeHub 0.18.2 — Android
 
 ### Community 57 - "note_store.dart"
-Cohesion: 0.09
-Nodes (22): ActivityStore, anchor, _apply, _audio, capture, edit, entries, id (+14 more)
+Cohesion: 0.07
+Nodes (24): ActivityStore, anchor, _apply, _audio, capture, edit, entries, id (+16 more)
 
 ### Community 58 - "library_series_editor_page.dart"
 Cohesion: 0.05
-Nodes (38): added, bookFormat, build, _checkConflicts, conflicts, createState, dispose, _edit (+30 more)
+Nodes (40): added, bookFormat, build, _checkConflicts, conflicts, createState, dispose, _edit (+32 more)
 
 ### Community 59 - "publish-update.ts"
 Cohesion: 0.08
@@ -809,23 +804,23 @@ Nodes (38): ReadingNote, bookFilter, bookIds, build, _card, character, character
 
 ### Community 66 - "audio_roots_page.dart"
 Cohesion: 0.05
-Nodes (35): assets, audiobookCount, audioRootSummary, build, busy, _connect, createState, dispose (+27 more)
+Nodes (38): assets, audiobookCount, audioRootSummary, build, busy, _connect, createState, dispose (+30 more)
 
 ### Community 67 - "video_discovery.dart"
 Cohesion: 0.02
-Nodes (100): b, _brackets, byFolder, _byPath, bySignature, candidate, candidates, clean (+92 more)
+Nodes (98): b, _brackets, byFolder, _byPath, bySignature, candidate, candidates, clean (+90 more)
 
 ### Community 68 - "Win32Window"
-Cohesion: 0.15
-Nodes (6): Win32Window::Destroy(), Win32Window::GetClientArea(), Win32Window, child_content_, quit_on_close_, window_handle_
+Cohesion: 0.11
+Nodes (13): Win32Window::Destroy(), Win32Window::GetClientArea(), Win32Window::GetHandle(), Win32Window::OnCreate(), Win32Window::Show(), EnableFullDpiSupportIfAvailable(), EnableNonClientDpiScaling, Scale() (+5 more)
 
 ### Community 69 - "app_theme.dart"
 Cohesion: 0.05
-Nodes (34): AppFonts, AppStyle, body, book, brightness, _closed, compact, copyWith (+26 more)
+Nodes (36): AppFonts, AppStyle, AppTheme, body, book, brightness, _closed, compact (+28 more)
 
 ### Community 70 - "math"
-Cohesion: 0.11
-Nodes (57): icon_book_stack(), arc_tube(), _blueberry4(), bowl4(), build_icons4(), ceramic(), _coll4(), _cycles_gpu() (+49 more)
+Cohesion: 0.10
+Nodes (78): _arc_tube(), _bowl(), clear_glass(), _frame(), _frame_all(), icon_aquarium(), icon_beanie(), icon_book_stack() (+70 more)
 
 ### Community 71 - "database_schema.dart"
 Cohesion: 0.05
@@ -849,7 +844,7 @@ Nodes (34): _apply, applyUpdateFlag, _backupDir, _before, beforeClose, bytes, _c
 
 ### Community 76 - "video_discovery_page.dart"
 Cohesion: 0.04
-Nodes (43): _add, _addRoot, _autoSwitch, build, candidates, createState, dispose, error (+35 more)
+Nodes (45): _add, _addRoot, _autoSwitch, build, candidates, createState, dispose, error (+37 more)
 
 ### Community 77 - "video_annotation_editor.dart"
 Cohesion: 0.05
@@ -857,7 +852,7 @@ Nodes (35): _body, build, createState, _details, dispose, draft, durationMs, edi
 
 ### Community 78 - "library_work_page.dart"
 Cohesion: 0.06
-Nodes (24): annualCategories, AnnualCategory, completions, counts, label, ids, libraryBatchAction, libraryBatchLabels (+16 more)
+Nodes (26): annualCategories, AnnualCategory, completions, counts, label, ids, libraryBatchAction, libraryBatchLabels (+18 more)
 
 ### Community 79 - "activity_store.dart"
 Cohesion: 0.05
@@ -868,32 +863,36 @@ Cohesion: 0.06
 Nodes (25): assets, _attachErrorLog, audio, audioError, build, createState, dispose, _externalChange (+17 more)
 
 ### Community 81 - "activity_page.dart"
-Cohesion: 0.06
-Nodes (33): activityTime, build, byDay, _changed, _chip, createState, days, _dayTitle (+25 more)
+Cohesion: 0.05
+Nodes (35): ActivityPage, _ActivityPageState, activityTime, build, byDay, _changed, _chip, createState (+27 more)
 
 ### Community 82 - "video_thumbnails.dart"
 Cohesion: 0.04
 Nodes (51): build, _bytes, cached, cancel, checked, _close, completer, concurrency (+43 more)
+
+### Community 83 - "Mp3AudioBoundsTest.kt"
+Cohesion: 0.10
+Nodes (4): Mp3AudioBounds, Mp3AudioBoundsTest, ExtractorOutput, Result
 
 ### Community 84 - "media_library.dart"
 Cohesion: 0.02
 Nodes (87): addEpisode, archive, assets, _byId, _check, coverHash, coverPath, covers (+79 more)
 
 ### Community 85 - "audio_import.dart"
-Cohesion: 0.08
+Cohesion: 0.07
 Nodes (24): AudioImportService, bytes, cached, cancelled, check, directory, extension, file (+16 more)
 
 ### Community 86 - "library_repository.dart"
-Cohesion: 0.07
-Nodes (24): _cache, _CatalogCache, _decodeCatalog, _decodeRows, _encodeCatalog, _encodeEntry, _encodeRows, entries (+16 more)
+Cohesion: 0.04
+Nodes (40): _cache, _CatalogCache, _decodeCatalog, _decodeRows, _encodeCatalog, _encodeEntry, _encodeRows, entries (+32 more)
 
 ### Community 87 - "pets_section.dart"
 Cohesion: 0.02
 Nodes (169): build, o, s, build, createState, dispose, icon, initState (+161 more)
 
-### Community 88 - "package:flutter_test/flutter_test.dart"
-Cohesion: 0.03
-Nodes (56): BookPicker, main, main, card, main, main, main, at (+48 more)
+### Community 88 - "VoidCallback"
+Cohesion: 0.07
+Nodes (17): BookActivityDay, AudioMiniPlayer, AudioPlayerFooter, child, controller, enabled, onOpen, BookActivityDayTile (+9 more)
 
 ### Community 89 - "reader_resources.dart"
 Cohesion: 0.06
@@ -928,20 +927,20 @@ Cohesion: 0.06
 Nodes (34): allowPop, _back, build, _context, createState, _deck, _details, dispose (+26 more)
 
 ### Community 97 - "audio_folder.dart"
-Cohesion: 0.06
-Nodes (32): CatalogFile, audioFolderChannel, audioSourceExists, audioSourceUri, books, bytes, entries, files (+24 more)
+Cohesion: 0.04
+Nodes (45): CatalogFile, audioFolderChannel, audioSourceExists, audioSourceUri, books, bytes, entries, files (+37 more)
 
 ### Community 98 - "database.dart"
 Cohesion: 0.15
 Nodes (11): AudioLibraryRepository, db, _defaultSpeed, durations, edition, lastPlayed, progressForTrack, registerSingleTrack (+3 more)
 
 ### Community 99 - "asset_store.dart"
-Cohesion: 0.06
-Nodes (27): add, addBook, audioImporter, audioTracks, _bookExtension, byHash, bytes, close (+19 more)
+Cohesion: 0.03
+Nodes (49): add, addBook, audioImporter, audioTracks, _bookExtension, byHash, bytes, close (+41 more)
 
 ### Community 100 - "video_caption_settings_dialog.dart"
 Cohesion: 0.06
-Nodes (31): audio, audioDelay, background, build, captions, _changed, createState, _delay (+23 more)
+Nodes (35): audio, audioDelay, background, build, captions, _changed, createState, _delay (+27 more)
 
 ### Community 101 - "vocabulary_page.dart"
 Cohesion: 0.09
@@ -961,15 +960,15 @@ Nodes (46): build, bytes, chooseMediaFrameCover, chosen, close, codec, count, cr
 
 ### Community 105 - "../media/asset_store.dart"
 Cohesion: 0.06
-Nodes (26): audioPlaybackUri, isMp3Source, source, close, _closed, _handle, isDirect, open (+18 more)
+Nodes (25): AudioBookActions, close, _closed, _handle, isDirect, open, path, PdfFileSource (+17 more)
 
 ### Community 106 - "pdf_search_page.dart"
 Cohesion: 0.08
 Nodes (23): build, busy, cachedPages, _changed, _characters, close, _closed, createState (+15 more)
 
 ### Community 107 - "reader_search.dart"
-Cohesion: 0.05
-Nodes (33): analyze, dispose, _disposed, events, foreign, incoming, _isolate, _listen (+25 more)
+Cohesion: 0.06
+Nodes (27): analyze, dispose, _disposed, events, foreign, incoming, _isolate, _listen (+19 more)
 
 ### Community 108 - "reader_rebase.dart"
 Cohesion: 0.07
@@ -988,16 +987,16 @@ Cohesion: 0.06
 Nodes (33): Android 0.4.0 — 14 сентября 2026, Аудиомодель 0.4.1 — 14 сентября 2026, Библиотека и заметки 0.10.0+22 — 19 сентября 2026, Импорт папок 0.5.1 — 15 сентября 2026, Исправление номера выпуска: 0.10.1+23 — 19 сентября 2026, Исправление фонового Android-плеера 0.5.6, Исходники: автоматическое чтение и полная карточка — 19 сентября 2026, Исходники: большие PDF и файлы Android — 21 сентября 2026 (+25 more)
 
 ### Community 112 - "import_folder_test.dart"
-Cohesion: 0.04
-Nodes (45): PetsActionError, _listen, main, _read, main, app, _balance, db (+37 more)
+Cohesion: 0.05
+Nodes (33): PetsActionError, _listen, main, _read, main, app, _balance, db (+25 more)
 
 ### Community 113 - "image_size.dart"
 Cohesion: 0.12
 Nodes (15): at, _be16, _be32, _bmp, _gif, imageHeaderSize, _jpeg, _le16 (+7 more)
 
-### Community 114 - "audio_mini_player_navigation_test.dart"
-Cohesion: 0.03
-Nodes (51): CatalogSearch, RecommendationStore, ShelfRail, artwork, assets, bookFraction, canPlay, clearQueue (+43 more)
+### Community 114 - "recommendations_actions_test.dart"
+Cohesion: 0.07
+Nodes (23): CatalogSearch, RecommendationStore, main, card, db, emptyCatalog, main, page (+15 more)
 
 ### Community 115 - "reading_insights.dart"
 Cohesion: 0.06
@@ -1012,16 +1011,12 @@ Cohesion: 0.06
 Nodes (30): runs-on, steps, GH_TOKEN, RELEASE_TAG, release_tag, jobs, build-and-upload, name (+22 more)
 
 ### Community 118 - "VideoFilesChannel"
-Cohesion: 0.06
-Nodes (7): attach(), detach(), requestBookWriteAccess(), work(), onReceive(), _PlaybackAction, _PlaybackIntent
+Cohesion: 0.09
+Nodes (6): attach(), detach(), requestBookWriteAccess(), work(), _PlaybackAction, _PlaybackIntent
 
 ### Community 119 - "pets_service.dart"
 Cohesion: 0.02
 Nodes (79): accessories, achievements, addTestMinutes, at, balance, bonus, book, _bookCandidates (+71 more)
-
-### Community 120 - "UpdateChannel"
-Cohesion: 0.11
-Nodes (6): UpdateChannel, Исправление, Подтверждённый дефект, Проверки, Публикация, Чтение подписи APK — 18 октября 2026
 
 ### Community 121 - "reading_statistics_data.dart"
 Cohesion: 0.07
@@ -1040,8 +1035,8 @@ Cohesion: 0.07
 Nodes (26): build, controller, createState, _custom, dispose, error, _goal, GoalAndReminderSettings (+18 more)
 
 ### Community 125 - "video_progress_widgets.dart"
-Cohesion: 0.06
-Nodes (30): VideoLearningState, VideoCourseCoverage, VideoStats, action, build, course, coverage, date (+22 more)
+Cohesion: 0.05
+Nodes (34): VideoLearningState, build, createState, days, month, VideoCourseCoverage, VideoStats, action (+26 more)
 
 ### Community 126 - "Android: локальная сборка"
 Cohesion: 0.07
@@ -1052,12 +1047,12 @@ Cohesion: 0.06
 Nodes (35): VideoPlaylist, addLessonsToPlaylist, askPlaylistTitle, audio, build, choice, controller, createState (+27 more)
 
 ### Community 128 - "reader_bookmarks_page.dart"
-Cohesion: 0.05
-Nodes (41): add, createdAt, delete, fromJson, hash, list, offset, _BookmarkNameDialog (+33 more)
+Cohesion: 0.07
+Nodes (27): _BookmarkNameDialog, _BookmarkNameDialogState, bookmarks, build, busy, chapterTitles, controller, createState (+19 more)
 
 ### Community 129 - "reader_progress_panel.dart"
 Cohesion: 0.07
-Nodes (25): accent, actions, _BookProgressPainter, build, child, createState, enabled, hidden (+17 more)
+Nodes (27): accent, actions, _BookProgressPainter, build, child, createState, enabled, hidden (+19 more)
 
 ### Community 130 - "update_manifest.dart"
 Cohesion: 0.07
@@ -1076,12 +1071,12 @@ Cohesion: 0.07
 Nodes (20): boxes, close, _closeDocument, _disabled, document, _documents, _imageRegions, lib (+12 more)
 
 ### Community 134 - "static const"
-Cohesion: 0.10
-Nodes (12): musicArtwork, channel, configure, ReminderScheduler, restore, supported, available, deleted (+4 more)
+Cohesion: 0.06
+Nodes (28): catalogStores, createSchema, hasRows, journalStores, LibraryRows, _meta, migrate, moveCatalog (+20 more)
 
 ### Community 135 - "media_editor_page.dart"
 Cohesion: 0.03
-Nodes (53): build, _chooseCover, cover, createState, creator, cycle, _cycleField, _cycleId (+45 more)
+Nodes (55): build, _chooseCover, cover, createState, creator, cycle, _cycleField, _cycleId (+47 more)
 
 ### Community 136 - "pdf_support.dart"
 Cohesion: 0.07
@@ -1108,20 +1103,20 @@ Cohesion: 0.10
 Nodes (8): EngineLifecycleListener, EngineLifecycleListener, EngineLifecycleListener, EngineLifecycleListener, EngineLifecycleListener, EngineLifecycleListener, EngineLifecycleListener, EngineLifecycleListener
 
 ### Community 142 - "reader/reader_controls.dart"
-Cohesion: 0.07
-Nodes (26): build, busy, _changed, controller, createState, currentChapter, debounce, dispose (+18 more)
+Cohesion: 0.08
+Nodes (23): build, busy, _changed, controller, createState, currentChapter, debounce, dispose (+15 more)
 
-### Community 143 - "reading_source_integrity_test.dart"
-Cohesion: 0.11
-Nodes (16): ReadingRoots, assets, cachedFiles, chunks, closes, connect, db, expectHistory (+8 more)
+### Community 143 - "dart:typed_data"
+Cohesion: 0.03
+Nodes (53): embeddedArtwork, file, base, bookImageFileName, bookImageType, clean, fromData, head (+45 more)
 
 ### Community 144 - "dependencies"
 Cohesion: 0.07
 Nodes (28): dependencies, archive, audio_service, audio_session, crypto, cryptography, drift, enough_convert (+20 more)
 
 ### Community 145 - "flutter_window.h"
-Cohesion: 0.08
-Nodes (8): Extension on String, wWinMain(), CreateAndAttachConsole(), GetCommandLineArguments(), Utf8FromUtf16(), project(pepehub), add_executable(${BINARY_NAME}), project(runner)
+Cohesion: 0.11
+Nodes (4): wWinMain(), CreateAndAttachConsole(), GetCommandLineArguments(), Utf8FromUtf16()
 
 ### Community 146 - "Detailed isometric reading room with arched window and glasses-wearing cat"
 Cohesion: 0.08
@@ -1153,23 +1148,23 @@ Nodes (23): _apply, bound, busy, delayFor, dispose, documents, error, _generatio
 
 ### Community 153 - "media_upcoming.dart"
 Cohesion: 0.04
-Nodes (45): LibraryItem, MediaOnlineEpisode, at, auto, build, client, coming, createState (+37 more)
+Nodes (47): LibraryItem, MediaOnlineEpisode, at, auto, build, client, coming, createState (+39 more)
 
 ### Community 154 - "library_card_actions.dart"
-Cohesion: 0.08
-Nodes (23): AudioBookActions, ReadingBookActions, allowFileDeletion, assets, audio, choice, deleteBookFilesWithAccess, deleteLibraryCards (+15 more)
+Cohesion: 0.06
+Nodes (32): askBookDeletion, audioOnly, BookToDelete, days, deleteBooksToTrash, moved, player, retentionDays (+24 more)
 
 ### Community 155 - "audio_catalog.dart"
-Cohesion: 0.08
-Nodes (21): 2, AudioBookDraft, connectAudioCatalog, count, disc, files, groupAudioCatalog, groups (+13 more)
+Cohesion: 0.05
+Nodes (34): deleteForever, hasRegisteredFiles, hideMany, 2, AudioBookDraft, connectAudioCatalog, count, disc (+26 more)
 
 ### Community 156 - "video_course_page.dart"
 Cohesion: 0.04
-Nodes (49): VideoPreferences, _appBar, audio, build, _continueButton, _course, courseSortLabels, covers (+41 more)
+Nodes (51): VideoPreferences, _appBar, audio, build, _continueButton, _course, courseSortLabels, covers (+43 more)
 
 ### Community 157 - "media_series_dialog.dart"
 Cohesion: 0.08
-Nodes (23): LibraryFolderHost, MediaCycle, MediaLibrary, build, chosen, _cleanTitle, createState, current (+15 more)
+Nodes (22): MediaCycle, build, chosen, _cleanTitle, createState, current, cycle, _defaultSeason (+14 more)
 
 ### Community 158 - "book_markup.dart"
 Cohesion: 0.08
@@ -1180,8 +1175,8 @@ Cohesion: 0.08
 Nodes (21): build, busy, _cache, changed, controller, createState, crop, cropped (+13 more)
 
 ### Community 160 - "statistics_exchange.dart"
-Cohesion: 0.04
-Nodes (41): load, ReadingStatisticsHistory, sessions, titles, canonical, catalog, data, end (+33 more)
+Cohesion: 0.08
+Nodes (22): _allowedKey, conflicts, data, day, decode, _decodeStatistics, _decodeStatisticsInBackground, _encodeStatistics (+14 more)
 
 ### Community 161 - "media_library_import.dart"
 Cohesion: 0.05
@@ -1189,7 +1184,7 @@ Nodes (40): anyHistory, best, bySeason, cover, cycleId, cycles, day, defaults (+
 
 ### Community 162 - "LibraryService"
 Cohesion: 0.07
-Nodes (22): libraryCardAction, libraryCardOpener, libraryItemIdForBook, null, open, build, createState, currentSeriesKey (+14 more)
+Nodes (24): libraryCardAction, libraryCardOpener, libraryItemIdForBook, null, open, build, createState, currentSeriesKey (+16 more)
 
 ### Community 163 - "video_tools_dialogs.dart"
 Cohesion: 0.09
@@ -1197,15 +1192,19 @@ Nodes (23): build, createState, dispose, durationMs, end, endMs, error, form (+1
 
 ### Community 164 - "FlutterWindow"
 Cohesion: 0.08
-Nodes (15): FlutterWindow, flutter_controller_, project_, reading_awake_, update_channel_, video_fullscreen_, video_mini_ex_style_, video_mini_placement_ (+7 more)
+Nodes (17): FlutterWindow::OnDestroy(), FlutterWindow, flutter_controller_, project_, reading_awake_, update_channel_, video_fullscreen_, video_mini_ex_style_ (+9 more)
 
 ### Community 165 - "m4b_chapters.dart"
 Cohesion: 0.09
 Nodes (22): BookChapter, _Box, _boxes, _child, chpl, data, file, list (+14 more)
 
+### Community 166 - "media_library_batch_frames_test.dart"
+Cohesion: 0.09
+Nodes (20): at, canvas, close, closed, codec, data, frame, h (+12 more)
+
 ### Community 167 - "video_gestures.dart"
 Cohesion: 0.04
-Nodes (44): _brightness, _bubble, build, _cancelSwipe, createState, didUpdateWidget, dispose, _doubleTap (+36 more)
+Nodes (46): _brightness, _bubble, build, _cancelSwipe, createState, didUpdateWidget, dispose, _doubleTap (+38 more)
 
 ### Community 168 - "update_installer_test.dart"
 Cohesion: 0.09
@@ -1232,8 +1231,8 @@ Cohesion: 0.15
 Nodes (3): PdfPreview, PdfPreviewTest, InputStream
 
 ### Community 174 - "database.dart"
-Cohesion: 0.08
-Nodes (15): BookTimeline, lengths, positionMs, totalMs, _addAudioSchema, _addEditionSchema, allSchemaEntities, allTables (+7 more)
+Cohesion: 0.07
+Nodes (14): _addAudioSchema, _addEditionSchema, allSchemaEntities, allTables, migration, open, openInDirectory, schemaVersion (+6 more)
 
 ### Community 175 - "shared_media_handler.dart"
 Cohesion: 0.09
@@ -1241,15 +1240,15 @@ Nodes (20): books, close, fastForward, _generation, onTaskRemoved, owner, pause,
 
 ### Community 176 - "reader_selection_toolbar.dart"
 Cohesion: 0.10
-Nodes (16): anchors, build, colors, copy, createState, highlight, icon, items (+8 more)
+Nodes (18): anchors, build, colors, copy, createState, highlight, icon, items (+10 more)
 
 ### Community 177 - "app_preferences.dart"
 Cohesion: 0.09
 Nodes (20): AboutAppSettings, _AboutAppSettingsState, assets, build, _copy, createState, error, initState (+12 more)
 
-### Community 178 - "../data/repository.dart"
-Cohesion: 0.08
-Nodes (20): AudioLinkService, connect, repository, csvCell, json, ListeningGoals, load, name (+12 more)
+### Community 178 - "_LibraryPageState"
+Cohesion: 0.09
+Nodes (18): LibraryPage, _LibraryPageState, _activeFilters, _addToLibrary, _archiveRecommendation, _batchBooks, _bookMenu, _bookMenuButton (+10 more)
 
 ### Community 179 - "storage_settings_page.dart"
 Cohesion: 0.10
@@ -1260,8 +1259,8 @@ Cohesion: 0.09
 Nodes (19): applyUpdateDelta, atEnd, bodyOffset, chunk, _DeltaReader, destination, false, _hash (+11 more)
 
 ### Community 181 - "build_bedroom"
-Cohesion: 0.16
-Nodes (42): ball(), box(), camera(), coll(), cone(), cyl(), M(), mat() (+34 more)
+Cohesion: 0.14
+Nodes (45): arrange_icons(), build_icons(), ball(), box(), camera(), coll(), cone(), cyl() (+37 more)
 
 ### Community 182 - "metadata_values.dart"
 Cohesion: 0.10
@@ -1273,15 +1272,15 @@ Nodes (33): Button(), CoverIcon(), Search(), SectionLabel(), I(), T(), work, Boo
 
 ### Community 184 - "media_franchise.dart"
 Cohesion: 0.04
-Nodes (42): build, _capitalize, chosen, client, close, createState, current, cycle (+34 more)
+Nodes (44): build, _capitalize, chosen, client, close, createState, current, cycle (+36 more)
 
 ### Community 185 - "FolderFilesHistoryTest.kt"
-Cohesion: 0.09
-Nodes (4): FolderFilesHistoryTest, HistoryContentResolverShadow, HistoryDocumentsProvider, Entry
+Cohesion: 0.06
+Nodes (3): HistoryContentResolverShadow, HistoryDocumentsProvider, Entry
 
 ### Community 186 - "Видео и обучение в PepeHub — спецификация"
-Cohesion: 0.10
-Nodes (21): 10. Источники технических решений, 1. Назначение, 2. Библиотека и курсы, 3. Источники и совместимость, 4. Воспроизведение, 5. Обучение, 6. Правила статистики, 7. Архитектура (+13 more)
+Cohesion: 0.06
+Nodes (31): Аудиопанель, Карточки для Anki, Папка по умолчанию, Проверка, Словарь Anki, аудиопанель и папка по умолчанию, Экспорт и импорт, PepeHub 0.20.0 — локальные Windows и Android сборки, Пакеты (+23 more)
 
 ### Community 187 - "Дневная проекция аудиособытий"
 Cohesion: 0.15
@@ -1297,39 +1296,39 @@ Nodes (15): build, createState, drag, duration, _edit, item, _lyrics, MusicPlaye
 
 ### Community 191 - "reading_roots.dart"
 Cohesion: 0.08
-Nodes (21): FolderScanCancelled, activeReadingScan, assets, availableIds, bookIds, connect, connectFromScan, disconnect (+13 more)
+Nodes (21): FolderScanProgress, activeReadingScan, assets, availableIds, bookIds, connect, connectFromScan, disconnect (+13 more)
 
 ### Community 192 - "media_library_filters.dart"
 Cohesion: 0.05
-Nodes (36): ageRating, ages, build, _cache, cast, _chips, copyWith, count (+28 more)
+Nodes (38): ageRating, ages, build, _cache, cast, _chips, copyWith, count (+30 more)
 
 ### Community 193 - "import_folder_page.dart"
 Cohesion: 0.11
-Nodes (13): assets, build, busy, _choose, _clear, _copy, count, createState (+5 more)
+Nodes (15): assets, build, busy, _choose, _clear, _copy, count, createState (+7 more)
 
 ### Community 194 - "video_transcript_panel.dart"
 Cohesion: 0.10
-Nodes (17): VideoSubtitleDocument, build, captions, _changed, createState, didUpdateWidget, dispose, filtered (+9 more)
+Nodes (19): VideoSubtitleDocument, build, captions, _changed, createState, didUpdateWidget, dispose, filtered (+11 more)
 
 ### Community 195 - "audio_player_regressions_test.dart"
-Cohesion: 0.07
-Nodes (26): ChapterLoadPlayer, controlsPlayer, GatedControlsPlayer, h, loadedIndexes, main, play, RefusingPlayer (+18 more)
+Cohesion: 0.09
+Nodes (23): ChapterLoadPlayer, controlsPlayer, GatedControlsPlayer, h, loadedIndexes, main, play, RefusingPlayer (+15 more)
 
 ### Community 196 - "Как собрать и выпустить PepeHub"
 Cohesion: 0.10
 Nodes (18): 1. Подготовить среду, 2. Выбрать версию и написать изменения, 3. Проверить Node.js-часть, 4. Собрать Windows, 5. Проверить нативный Android-код, 6. Собрать Android ARM64, 7. Подготовить пакеты без публикации, 8. Опубликовать в стабильном канале (+10 more)
 
 ### Community 197 - "interface_settings.dart"
-Cohesion: 0.12
-Nodes (13): appearance, _bar, build, _change, createState, _marked, _palettes, _preview (+5 more)
+Cohesion: 0.09
+Nodes (18): build, hotkeyGroups, HotkeysSettings, appearance, _bar, build, _change, createState (+10 more)
 
-### Community 198 - "library_folder_storage_test.dart"
-Cohesion: 0.05
-Nodes (39): legacyDatabase, main, raw, root, _featureTables, file, _legacyVideoIndexes, _listen (+31 more)
+### Community 198 - "audio_mini_player_navigation_test.dart"
+Cohesion: 0.04
+Nodes (37): main, bytes, dataSize, main, sampleRate, silentWav, text, ShelfRail (+29 more)
 
-### Community 200 - "package:drift/drift.dart"
-Cohesion: 0.05
-Nodes (27): deleteForever, hasRegisteredFiles, hideMany, absorb, assets, AudioMerge, _commonParent, merge (+19 more)
+### Community 200 - "package:path/path.dart"
+Cohesion: 0.04
+Nodes (41): assets, _cache, choose, CoverSync, discardCached, namespace, normalize, path (+33 more)
 
 ### Community 201 - "library_cover_search.dart"
 Cohesion: 0.11
@@ -1348,16 +1347,16 @@ Cohesion: 0.11
 Nodes (19): 14 октября 2026 — Windows и Android сборки по запросу, 14 октября 2026 — дорожки, субтитры и расшифровка, 14 октября 2026 — компактный плеер, постоянная сессия и папки, 14 октября 2026 — первый рабочий срез, 14 октября 2026 — подготовка, 14 октября 2026 — подробная статистика и прогресс курса, 14 октября 2026 — управление, фрагменты и заметки, 15 октября 2026 — заметка без перекрытия кадра (+11 more)
 
 ### Community 205 - "folder_scan_progress.dart"
-Cohesion: 0.08
-Nodes (20): activeFolderScan, cancel, cancellable, _cancelled, check, done, doneLabel, failed (+12 more)
+Cohesion: 0.13
+Nodes (14): activeFolderScan, cancel, cancellable, _cancelled, check, done, doneLabel, failed (+6 more)
 
 ### Community 206 - ".stage"
-Cohesion: 0.17
+Cohesion: 0.19
 Nodes (6): FolderFilesChannel, Archived, History, HistoryItem, HistoryPolicy, Node
 
-### Community 207 - "video_annotations.dart"
-Cohesion: 0.11
-Nodes (13): ListeningClock, milliseconds, setAudible, _since, _total, annotation, endMs, fromJson (+5 more)
+### Community 207 - "int get"
+Cohesion: 0.08
+Nodes (17): BookTimeline, lengths, positionMs, totalMs, ListeningClock, milliseconds, setAudible, _since (+9 more)
 
 ### Community 208 - "library_backup.dart"
 Cohesion: 0.08
@@ -1368,16 +1367,16 @@ Cohesion: 0.12
 Nodes (26): BottomBar(), COVERS, DesktopScreen(), Header(), NavItem(), PhoneScreen(), Rail(), SECTIONS (+18 more)
 
 ### Community 210 - "media_library_batch_frames_test.dart"
-Cohesion: 0.03
-Nodes (47): episodes, _iso, main, mediaLibraryItem, now, pumpAndSettle, pumpWidget, _season (+39 more)
+Cohesion: 0.04
+Nodes (40): episodes, _iso, main, mediaLibraryItem, now, pumpAndSettle, pumpWidget, _season (+32 more)
 
 ### Community 211 - "media_statistics_page.dart"
 Cohesion: 0.07
-Nodes (23): build, createState, episodes, fileStatistics, goal, _goalKey, _hours, initState (+15 more)
+Nodes (27): LibraryFolderHost, MediaLibrary, build, createState, episodes, fileStatistics, goal, _goalKey (+19 more)
 
-### Community 212 - "statistics_exchange_page.dart"
-Cohesion: 0.12
-Nodes (15): StatisticsImportResult, build, busy, _choose, createState, exchange, _export, _import (+7 more)
+### Community 212 - "dart:async"
+Cohesion: 0.10
+Nodes (13): _describe, describeError, error, _isRussian, _logged, text, book, main (+5 more)
 
 ### Community 213 - "statistics-concepts.html"
 Cohesion: 0.11
@@ -1391,13 +1390,13 @@ Nodes (17): PepeHub — статистика, концепт v2, Больше в
 Cohesion: 0.11
 Nodes (17): PepeHub — статистика, концепт v3, Больше всего времени, Время по месяцам, Выбранный день, Жанры и авторы НОВОЕ, Завершённые по месяцам, Книги за год, Книжный календарь (+9 more)
 
-### Community 216 - "series_draft.dart"
-Cohesion: 0.10
-Nodes (20): authors, conflicts, end, index, known, next, numbered, occupied (+12 more)
+### Community 216 - "models.dart"
+Cohesion: 0.05
+Nodes (34): assets, AutomaticMetadata, _cachedDetails, details, _foreign, local, refresh, withCover (+26 more)
 
 ### Community 217 - "media_library_page.dart"
 Cohesion: 0.04
-Nodes (48): add, _batch, build, _cards, chosen, _chosenCards, _compare, createState (+40 more)
+Nodes (50): add, _batch, build, _cards, chosen, _chosenCards, _compare, createState (+42 more)
 
 ### Community 218 - "metadata_input.dart"
 Cohesion: 0.12
@@ -1412,8 +1411,8 @@ Cohesion: 0.12
 Nodes (14): base, ms, parseVideoTimestamp, parts, pauseMs, seconds, toMs, total (+6 more)
 
 ### Community 221 - "library_backup.dart"
-Cohesion: 0.07
-Nodes (26): cards, covers, create, createdAt, directory, exportText, inspect, library (+18 more)
+Cohesion: 0.08
+Nodes (19): JournalDays, outsideArchive, slots, titles, cards, covers, create, createdAt (+11 more)
 
 ### Community 222 - "screens/library.js"
 Cohesion: 0.20
@@ -1424,12 +1423,16 @@ Cohesion: 0.22
 Nodes (8): Большие книги и точная позиция, Выделения, Закладки, Оформление, Поиск, Поиск в оглавлении, Проверка, Читалка: восстановление позиции, поиск и оформление
 
 ### Community 224 - "APP_UPDATES.md"
-Cohesion: 0.05
-Nodes (19): graphify, Правила библиотеки PepeHub, Дельта-обновления, Подготовка выпуска, Проверка и восстановление, Формат pepe-delta-v1, Библиотека медиа, Несколько устройств (+11 more)
+Cohesion: 0.04
+Nodes (29): graphify, Правила библиотеки PepeHub, Поведение исправления, Причина сообщения на скриншоте, Проверки, Удаление книги и доступ к Android SAF, Уже отсутствующий файл — 0.21.7, Исправление (+21 more)
 
 ### Community 225 - "PepeHub 0.9.4 — разделы библиотеки и периоды статистики"
 Cohesion: 0.40
 Nodes (5): PepeHub 0.9.4 — разделы библиотеки и периоды статистики, Папки книг, Следующая очередь: чтение, Статистика, Что изменилось
+
+### Community 226 - "audio_notes_page.dart"
+Cohesion: 0.10
+Nodes (19): audio, audioNoteLabels, AudioNotesPage, _AudioNotesPageState, bookId, build, busy, controller (+11 more)
 
 ### Community 227 - "music_tags.dart"
 Cohesion: 0.04
@@ -1444,16 +1447,16 @@ Cohesion: 0.04
 Nodes (53): action, askMediaTitle, build, changed, chooseMediaCover, clean, _closeSession, confirmed (+45 more)
 
 ### Community 231 - "../media/asset_store.dart"
-Cohesion: 0.03
-Nodes (59): AudioFolder, assets, _cache, choose, CoverSync, discardCached, namespace, normalize (+51 more)
+Cohesion: 0.04
+Nodes (40): AudioFolder, failures, files, hash, library, protectedEvents, protectedPositions, recoverAudioRoot (+32 more)
 
 ### Community 232 - "media_series_editor_page.dart"
 Cohesion: 0.05
-Nodes (38): MediaOnlineDetails, addMissing, _apply, build, _chooseCover, cover, createState, creating (+30 more)
+Nodes (40): MediaOnlineDetails, addMissing, _apply, build, _chooseCover, cover, createState, creating (+32 more)
 
-### Community 233 - "audio_library_sort.dart"
-Cohesion: 0.13
-Nodes (13): AudioBookSummary, audioRemainingLabel, author, compareAudioBooks, fraction, minutes, nullable, remaining (+5 more)
+### Community 233 - "library_page_series.dart"
+Cohesion: 0.11
+Nodes (19): book, _BookRow, _compareSeries, _compareVolumes, indent, _isDone, name, _nextVolume (+11 more)
 
 ### Community 234 - "pet_rules.dart"
 Cohesion: 0.04
@@ -1464,8 +1467,8 @@ Cohesion: 0.07
 Nodes (27): PDF, PepeHub, Аудиокниги, Библиотека, Возможности, Где хранятся данные, Для разработчиков, Документация (+19 more)
 
 ### Community 236 - "video_auto_discovery.dart"
-Cohesion: 0.09
-Nodes (17): checkSources, files, idle, _lastCheck, _manual, manualEnded, manualStarted, PlatformVideoSourceChecker (+9 more)
+Cohesion: 0.06
+Nodes (27): checkSources, files, idle, _lastCheck, _manual, manualEnded, manualStarted, PlatformVideoSourceChecker (+19 more)
 
 ### Community 237 - "error_log.dart"
 Cohesion: 0.09
@@ -1476,8 +1479,8 @@ Cohesion: 0.13
 Nodes (13): AudioRewindSettings, AudioRewindOptions, audioSeekReasonLabel, build, onResumeAfterInterruption, onSettings, onSleepEnabled, onSleepSeconds (+5 more)
 
 ### Community 239 - "listening_timeline.dart"
-Cohesion: 0.06
-Nodes (31): at, buildListeningTimeline, count, day, days, deltaMs, end, endMs (+23 more)
+Cohesion: 0.07
+Nodes (28): at, buildListeningTimeline, count, day, days, deltaMs, end, endMs (+20 more)
 
 ### Community 240 - "music_lyrics.dart"
 Cohesion: 0.05
@@ -1496,16 +1499,16 @@ Cohesion: 0.03
 Nodes (56): addEpisodeLabel, addMediaEpisode, badge, build, busy, createState, cycleKey, date (+48 more)
 
 ### Community 244 - "personal_library.dart"
-Cohesion: 0.08
-Nodes (21): fromBook, LibraryMapper, aliases, hash, isFinishedLibraryItem, isLibraryDeleted, libraryCompletionDate, libraryStartDate (+13 more)
+Cohesion: 0.12
+Nodes (15): aliases, hash, isFinishedLibraryItem, isLibraryDeleted, libraryCompletionDate, libraryStartDate, personalLibraryFields, personalLibraryItem (+7 more)
 
 ### Community 245 - "support/video_engine.dart"
 Cohesion: 0.13
 Nodes (13): VideoEngineState, close, closed, holdOpen, open, pause, play, seek (+5 more)
 
-### Community 246 - "dart:typed_data"
-Cohesion: 0.03
-Nodes (52): embeddedArtwork, file, add, BookArchive, bytes, close, decoded, entries (+44 more)
+### Community 246 - "Set"
+Cohesion: 0.11
+Nodes (15): VideoRepository, _FailOnceVideos, addThree, calls, choose, db, library, main (+7 more)
 
 ### Community 247 - "ТЗ: полноценный аудиоплеер PepeHub"
 Cohesion: 0.14
@@ -1520,12 +1523,12 @@ Cohesion: 0.15
 Nodes (12): compilerOptions, allowImportingTsExtensions, erasableSyntaxOnly, lib, module, moduleResolution, noEmit, skipLibCheck (+4 more)
 
 ### Community 251 - "BookFileAccess.kt"
-Cohesion: 0.22
-Nodes (13): completeFolder(), BookFileAccessFailure, confirmedAbsent(), denied(), grant(), root(), treeRoot(), writableDocument() (+5 more)
+Cohesion: 0.41
+Nodes (8): completeFolder(), BookFileAccessFailure, confirmedAbsent(), denied(), grant(), root(), treeRoot(), writableDocument()
 
-### Community 252 - "audio_notes_page.dart"
-Cohesion: 0.10
-Nodes (19): audio, audioNoteLabels, AudioNotesPage, _AudioNotesPageState, bookId, build, busy, controller (+11 more)
+### Community 252 - "video_subtitles_test.dart"
+Cohesion: 0.03
+Nodes (62): bold, decode, destinations, emit, output, _rtfLetter, rtfText, skip (+54 more)
 
 ### Community 253 - "video_media_tools.dart"
 Cohesion: 0.06
@@ -1533,7 +1536,7 @@ Nodes (32): _ago, build, _copyAction, createState, days, _deleteExtra, deleter, 
 
 ### Community 256 - "app_assets.py"
 Cohesion: 0.09
-Nodes (16): _camera_data(), cut_foreground(), export_app_assets(), export_decor(), export_rooms(), _match(), _render(), _tree() (+8 more)
+Nodes (18): _camera_data(), cut_foreground(), export_app_assets(), export_decor(), export_rooms(), _match(), _render(), _tree() (+10 more)
 
 ### Community 257 - "library_dates.dart"
 Cohesion: 0.18
@@ -1556,20 +1559,20 @@ Cohesion: 0.13
 Nodes (14): enabledKey, clockShiftKey, devClockShift, devCoins, devEnabled, devLevel, devMinutes, devMood (+6 more)
 
 ### Community 262 - "dialogs.dart"
-Cohesion: 0.15
-Nodes (12): AddBookDialog, _AddBookDialogState, audioOnly, build, createState, dispose, form, format (+4 more)
+Cohesion: 0.12
+Nodes (16): AddBookDialog, _AddBookDialogState, audioOnly, build, clamp, createState, dialogBodyHeight, dispose (+8 more)
 
 ### Community 263 - "audio_timeline.dart"
-Cohesion: 0.04
-Nodes (45): BookActivityDay, AudioMiniPlayer, AudioPlayerFooter, child, controller, enabled, onOpen, book (+37 more)
+Cohesion: 0.07
+Nodes (25): book, build, _chapter, _clock, controller, createState, days, _dayTitle (+17 more)
 
 ### Community 264 - "package:drift/drift.dart"
 Cohesion: 0.18
 Nodes (10): columns, createPetsSchema, customStatement, json, now, oldJson, upgradePetsSchemaV11, upgradePetsSchemaV12 (+2 more)
 
 ### Community 265 - "library_notes_page.dart"
-Cohesion: 0.09
-Nodes (18): FolderScanProgress, ReadingScanProgress, build, FolderScanPanel, progress, _action, build, _card (+10 more)
+Cohesion: 0.12
+Nodes (17): _action, build, _card, controllers, createState, dispose, initState, library (+9 more)
 
 ### Community 266 - "PepeHub · Тихий архив, v2"
 Cohesion: 0.20
@@ -1601,7 +1604,7 @@ Nodes (5): AudioPlayerScope, controller, of, updateShouldNotify, UpdateScope
 
 ### Community 273 - "pets_v5.py"
 Cohesion: 0.07
-Nodes (34): _acc_scene(), _accessories5(), _adopt(), _along(), bake5(), _bm_cone(), _bm_sphere(), bones5() (+26 more)
+Nodes (33): _acc_scene(), _accessories5(), _adopt(), _along(), bake5(), _bm_cone(), _bm_sphere(), bones5() (+25 more)
 
 ### Community 274 - "library_duration_input.dart"
 Cohesion: 0.12
@@ -1612,8 +1615,8 @@ Cohesion: 0.22
 Nodes (8): count, first, last, local, shown, statisticsChartWindow, statisticsDayPeriods, statisticsPeriodStart
 
 ### Community 276 - "video_media_views.dart"
-Cohesion: 0.04
-Nodes (40): byId, catchCoins, catchSeconds, coins, dailyCoins, description, memoryCoins, memoryPairs (+32 more)
+Cohesion: 0.06
+Nodes (29): actions, badge, build, cover, dimmed, frame, icon, image (+21 more)
 
 ### Community 277 - "video_fullscreen.dart"
 Cohesion: 0.10
@@ -1628,16 +1631,16 @@ Cohesion: 0.11
 Nodes (15): BookCalendarData, BookCalendar, _BookCalendarState, _books, build, _cover, createState, data (+7 more)
 
 ### Community 281 - "package:drift/native.dart"
-Cohesion: 0.01
-Nodes (176): VideoItem, book, main, messenger, _AppException, main, message, toString (+168 more)
+Cohesion: 0.02
+Nodes (127): VideoItem, clock, close, db, engine, Harness, main, modes (+119 more)
 
 ### Community 282 - "database-architect.md"
 Cohesion: 0.22
 Nodes (8): Changing a live database, Choosing a database, Hand-offs, How you work, Modeling rules, Multi-tenancy, Prove it, Reviewing a schema
 
 ### Community 283 - "book_folder_operations.dart"
-Cohesion: 0.10
-Nodes (17): assets, base, binding, BookFolderLocation, BookFolderOperations, candidate, checkedDirectory, hasPending (+9 more)
+Cohesion: 0.05
+Nodes (31): assets, base, binding, BookFolderLocation, BookFolderOperations, candidate, checkedDirectory, hasPending (+23 more)
 
 ### Community 284 - "Личная библиотека"
 Cohesion: 0.50
@@ -1652,8 +1655,8 @@ Cohesion: 0.25
 Nodes (7): catalogSearchTerms, every, haystack, matchesCatalogSearch, normalizeCatalogSearch, normalized, _searchSpaces
 
 ### Community 287 - "book_trash.dart"
-Cohesion: 0.08
-Nodes (22): hasSource, list, move, policyStartKey, purge, purgeExpired, removedAt, removedAtPrefix (+14 more)
+Cohesion: 0.11
+Nodes (16): hasSource, list, move, policyStartKey, purge, purgeExpired, removedAt, removedAtPrefix (+8 more)
 
 ### Community 288 - "media_formats.dart"
 Cohesion: 0.25
@@ -1711,17 +1714,17 @@ Nodes (3): Statistics concept board with activity heatmap, annual charts and yea
 Cohesion: 0.33
 Nodes (3): Taste Books concept with a reading progress card and local book covers, Desktop Books screen with current reading progress and a cover grid, Mobile Books screen with current reading progress and compact book rows
 
-### Community 302 - "reading_log.dart"
-Cohesion: 0.06
-Nodes (28): assets, bookmarks, _encodePacket, export, _export, exportAll, _exportDays, hashes (+20 more)
+### Community 302 - "return"
+Cohesion: 0.04
+Nodes (40): AndroidBookFiles, AndroidBookSource, bookFilesChannel, bookShareMime, _bookSource, dispose, disposed, drain (+32 more)
 
 ### Community 303 - "Компактный журнал и таблица библиотеки — 0.9.2"
 Cohesion: 0.33
 Nodes (6): Компактный журнал и таблица библиотеки — 0.9.2, Новый формат работы, Причина роста, Проверки, Ревизии и удаления — исправление восстановления от 13 октября 2026, Таблица
 
 ### Community 304 - "video_course_editor.dart"
-Cohesion: 0.11
-Nodes (17): VideoLessonEdit, build, createState, dispose, editLesson, error, item, lessons (+9 more)
+Cohesion: 0.12
+Nodes (16): VideoLessonEdit, build, createState, dispose, editLesson, error, item, lessons (+8 more)
 
 ### Community 305 - "0.5.4 — управление подключёнными папками"
 Cohesion: 0.40
@@ -1767,17 +1770,17 @@ Nodes (28): apiKey, _base, chunk, client, downloads, episode, file, fileId (+20 
 Cohesion: 0.40
 Nodes (4): audioProgressMs, manualAudioProgressStamp, unit, value
 
-### Community 317 - "book_image_export.dart"
-Cohesion: 0.08
-Nodes (22): base, bookImageFileName, bookImageType, clean, fromData, head, parts, saveBookImage (+14 more)
+### Community 317 - "reader_layout_frame.dart"
+Cohesion: 0.12
+Nodes (14): build, createState, dispose, _landscape, onResize, pageSize, pending, ReaderLayoutFrame (+6 more)
 
 ### Community 318 - "music_browse.dart"
 Cohesion: 0.06
 Nodes (31): album, artist, build, _clock, _duration, first, icon, leading (+23 more)
 
 ### Community 319 - "opensubtitles_dialog.dart"
-Cohesion: 0.07
-Nodes (30): build, busy, _client, createState, dispose, _download, downloading, _editKey (+22 more)
+Cohesion: 0.06
+Nodes (33): _breakable, build, busy, _client, createState, _details, dispose, _download (+25 more)
 
 ### Community 320 - "video_media_status.dart"
 Cohesion: 0.08
@@ -1786,10 +1789,6 @@ Nodes (23): VideoProgress, any, duration, entries, hidden, hideKey, item, lesson
 ### Community 321 - "Обложки и .pepehub — 0.6.0"
 Cohesion: 0.40
 Nodes (5): Восстановление, Обложки, Обложки и .pepehub — 0.6.0, Проверки, Снимки
-
-### Community 322 - "android_book_files.dart"
-Cohesion: 0.14
-Nodes (13): AndroidBookFiles, AndroidBookSource, bookFilesChannel, bookShareMime, _bookSource, dispose, disposed, drain (+5 more)
 
 ### Community 324 - "music_effects.dart"
 Cohesion: 0.07
@@ -1803,9 +1802,9 @@ Nodes (4): Границы поддержки, Отображение книг �
 Cohesion: 0.40
 Nodes (5): Библиотека, Библиотека и заметки — 0.10.1, Выделения и заметки, Дальше, Хранение и границы
 
-### Community 328 - "verified_stream_copy.dart"
-Cohesion: 0.08
-Nodes (22): _DigestSink, add, bytes, close, commands, completed, CopiedDigest, copyVerifiedStream (+14 more)
+### Community 328 - "pets_progress_service.dart"
+Cohesion: 0.17
+Nodes (11): gameCoinsToday, _progress, PetsService, buyPet, _checkProgress, finishGame, petOffers, PetsDev (+3 more)
 
 ### Community 331 - "analysis_options.yaml"
 Cohesion: 0.50
@@ -1816,8 +1815,8 @@ Cohesion: 0.50
 Nodes (3): Additional reading fonts, Interface fonts, Reader font
 
 ### Community 333 - "DateTime"
-Cohesion: 0.14
-Nodes (12): age, audio, build, date, days, folderScanReport, FolderScanSummary, folderScanTime (+4 more)
+Cohesion: 0.07
+Nodes (23): activityStreak, activityStreakMinimumMs, at, best, current, local, minimumMs, previous (+15 more)
 
 ### Community 338 - "Android 0.5.6: карточка в шторке и фоновый сервис"
 Cohesion: 0.50
@@ -1875,29 +1874,29 @@ Nodes (3): Initialize-PepeBuildPackages(), Invoke-PepeBuildCommand(), Write-Pepe
 Cohesion: 0.17
 Nodes (10): ankiText, field, html, location, name, out, saveAnkiExport, text (+2 more)
 
-### Community 359 - "library_rows.dart"
-Cohesion: 0.15
-Nodes (12): catalogStores, createSchema, hasRows, journalStores, LibraryRows, _meta, migrate, moveCatalog (+4 more)
+### Community 359 - "book_picker.dart"
+Cohesion: 0.18
+Nodes (10): BookPicker, _BookPickerDialog, _BookPickerDialogState, books, build, createState, onChanged, query (+2 more)
 
 ### Community 362 - "Импорт папок — 0.5.1"
 Cohesion: 0.67
 Nodes (3): Импорт папок — 0.5.1, Проверка на Android, Сборки
 
-### Community 368 - "reading_daily_totals.dart"
-Cohesion: 0.14
-Nodes (12): day, _decodeSpans, range, ReadingDailyTotals, refresh, _refresh, _refreshing, repository (+4 more)
+### Community 368 - "Future"
+Cohesion: 0.20
+Nodes (9): assets, AudioCover, _AudioCoverState, bookId, build, createState, didUpdateWidget, image (+1 more)
 
-### Community 414 - "book_formats.dart"
-Cohesion: 0.13
-Nodes (11): audioExtensions, bookExtensions, bookFormat, bookFormats, extension, format, formatLabel, name (+3 more)
+### Community 414 - "String id,"
+Cohesion: 0.22
+Nodes (6): hasSource, HiddenFile, hiddenFiles, rows, tab, title
 
 ### Community 415 - "reader_contents.dart"
 Cohesion: 0.18
 Nodes (11): build, _cachedQuery, controller, createState, didUpdateWidget, dispose, _indexes, query (+3 more)
 
-### Community 512 - "win32_window.cpp"
-Cohesion: 0.13
-Nodes (9): FlutterWindow::OnDestroy(), Win32Window::GetHandle(), Win32Window::OnCreate(), Win32Window::OnDestroy(), Win32Window::Show(), EnableNonClientDpiScaling, WindowClassRegistrar, class_registered_ (+1 more)
+### Community 512 - "WindowClassRegistrar"
+Cohesion: 0.25
+Nodes (3): WindowClassRegistrar, class_registered_, instance_
 
 ### Community 513 - "performance_projections.dart"
 Cohesion: 0.17
@@ -1913,31 +1912,27 @@ Nodes (26): build, _changed, _clear, createState, dispose, error, _follow, found
 
 ### Community 519 - "Set"
 Cohesion: 0.11
-Nodes (16): audio, bookId, build, busy, createState, error, initState, library (+8 more)
+Nodes (18): audio, bookId, build, busy, _Collections, _CollectionsState, createState, error (+10 more)
 
 ### Community 520 - "shelf_book_details.dart"
 Cohesion: 0.12
 Nodes (16): date, day, days, lastOpenedLabel, local, minimumSpeedSampleMs, minutes, _months (+8 more)
 
-### Community 521 - "Future"
-Cohesion: 0.20
-Nodes (9): assets, AudioCover, _AudioCoverState, bookId, build, createState, didUpdateWidget, image (+1 more)
-
-### Community 522 - "reader_layout_frame.dart"
-Cohesion: 0.13
-Nodes (14): build, createState, dispose, _landscape, onResize, pageSize, pending, ReaderLayoutFrame (+6 more)
+### Community 521 - "reader_shortcuts.dart"
+Cohesion: 0.29
+Nodes (5): editor, focus, readerShortcutsAllowed, readerTouchOnly, showReaderShortcuts
 
 ### Community 523 - "video_annotations_panel.dart"
 Cohesion: 0.11
-Nodes (16): VideoLesson, annotations, build, busy, createState, _delete, didUpdateWidget, error (+8 more)
+Nodes (18): VideoLesson, annotations, build, busy, createState, _delete, didUpdateWidget, error (+10 more)
 
 ### Community 525 - "Проверка больших каталогов"
 Cohesion: 0.50
 Nodes (3): Воспроизводимая проверка, Изменения, Проверка больших каталогов
 
-### Community 526 - "pets_progress_service.dart"
-Cohesion: 0.17
-Nodes (11): gameCoinsToday, _progress, PetsService, buyPet, _checkProgress, finishGame, petOffers, PetsDev (+3 more)
+### Community 526 - "reader_bookmarks.dart"
+Cohesion: 0.07
+Nodes (24): add, createdAt, delete, fromJson, hash, list, offset, _prefix (+16 more)
 
 ### Community 527 - "Автоматическое чтение и карточка книги — код 0.10.1"
 Cohesion: 0.29
@@ -1948,8 +1943,8 @@ Cohesion: 0.18
 Nodes (10): _updateNotice, build, _detail, _fileShelf, build, build, build, build (+2 more)
 
 ### Community 529 - "error_log_page.dart"
-Cohesion: 0.11
-Nodes (15): build, _clear, _copy, createState, ErrorLogPage, _ErrorLogPageState, initState, _load (+7 more)
+Cohesion: 0.20
+Nodes (9): build, _clear, _copy, createState, ErrorLogPage, _ErrorLogPageState, initState, _load (+1 more)
 
 ### Community 530 - "video_compact_controls.dart"
 Cohesion: 0.17
@@ -1963,33 +1958,37 @@ Nodes (8): album, coverPath, fromJson, MusicMetadata, MusicRepeat, subtitle, toJ
 Cohesion: 0.11
 Nodes (19): 10. Доступ, файлы и восстановление, 11. Порядок реализации и критерии готовности, 12. Предлагаемая структура репозитория, 13. Что ещё уточнить, 1. Продукт и исходные допущения, 2. Что уже есть в obsidian-habit-timer-main, 3. Технологии, 4. Поток данных (+11 more)
 
-### Community 533 - "statistics_history.dart"
-Cohesion: 0.08
-Nodes (22): _at, AudioDailyStore, AudioDailyTotals, bookDays, books, _end, forYear, lifetime (+14 more)
+### Community 533 - "../data/repository.dart"
+Cohesion: 0.04
+Nodes (44): _at, AudioDailyStore, AudioDailyTotals, bookDays, books, _end, forYear, lifetime (+36 more)
 
 ### Community 534 - "Планы чтения — исходники 0.10.1"
 Cohesion: 0.40
 Nodes (5): Где открыть, Как оценивается скорость, Планы чтения — исходники 0.10.1, Хранение и ограничения, Что показывает экран
 
-### Community 544 - "video_discovery_scan.dart"
-Cohesion: 0.11
-Nodes (15): cancel, _cancelled, errors, files, _listening, PlatformVideoDiscoveryScanner, scan, _scanDesktop (+7 more)
+### Community 544 - "FolderFileSystem"
+Cohesion: 0.40
+Nodes (5): FolderFileSystem, LocalFolderFiles, SafFolderFiles, _CountingFolderFiles, _SlowFolderFiles
 
 ### Community 545 - "audio_import_dialog.dart"
-Cohesion: 0.12
-Nodes (14): AudioImportControl, assets, build, busy, control, createState, dispose, error (+6 more)
+Cohesion: 0.10
+Nodes (17): AudioImportControl, _maxEnd, overlapping, ReaderRangeIndex, assets, build, busy, control (+9 more)
+
+### Community 547 - "portable_history.dart"
+Cohesion: 0.09
+Nodes (19): load, ReadingStatisticsHistory, sessions, titles, canonical, catalog, data, end (+11 more)
 
 ### Community 548 - "listening_timeline_test.dart"
-Cohesion: 0.29
-Nodes (5): evening, _listen, main, minute, _seek
+Cohesion: 0.20
+Nodes (8): JumpEntry, ListenSpan, TimelineEntry, evening, _listen, main, minute, _seek
 
-### Community 554 - "automatic_metadata.dart"
-Cohesion: 0.09
-Nodes (16): assets, AutomaticMetadata, _cachedDetails, details, _foreign, local, refresh, withCover (+8 more)
+### Community 554 - "library_exchange.dart"
+Cohesion: 0.08
+Nodes (19): bindings, catalog, detachRemovedCards, exportValues, importCached, journals, key, LibraryExchange (+11 more)
 
 ### Community 555 - "State"
-Cohesion: 0.03
-Nodes (102): ReaderBottomPanel, _ReaderBottomPanelState, _ReaderSelectionToolbar, _ReaderSelectionToolbarState, _Collections, _CollectionsState, ActivityPage, _ActivityPageState (+94 more)
+Cohesion: 0.06
+Nodes (42): AudioCatalogDialog, _AudioCatalogDialogState, AudioImportDialog, _AudioImportDialogState, AudioRecoveryPage, _AudioRecoveryPageState, AudioRootsPage, _AudioRootsPageState (+34 more)
 
 ### Community 560 - "Устройство"
 Cohesion: 0.33
@@ -1999,21 +1998,21 @@ Nodes (5): Окна PepeHub в FigCraft, Устройство, Что внутр
 Cohesion: 0.33
 Nodes (6): Заметки, Заметки и инструменты читалки — исходники 0.10.1, Полный экран и нажатия, Проверка перед общей сборкой, Сноски и иллюстрации, Цитата через страницы
 
-### Community 562 - "hexc"
-Cohesion: 0.25
-Nodes (19): _egg(), icon_globe(), cork(), _egg_mat(), j_globe(), liquid(), hexc(), _bump() (+11 more)
+### Community 562 - "ReminderChannel.kt"
+Cohesion: 0.09
+Nodes (4): onReceive(), ReminderChannel, ReminderReceiverTest, 9. Нативная часть Android
 
 ### Community 565 - "AudioController"
-Cohesion: 0.13
-Nodes (16): LibraryFolderStorage, AudioController, SharedMediaHandler, AppTheme, ThemeScope, UpdateService, VideoCaptionsController, VideoPlaybackController (+8 more)
+Cohesion: 0.16
+Nodes (14): LibraryFolderStorage, AudioController, SharedMediaHandler, UpdateService, VideoCaptionsController, VideoPlaybackController, VideoSeekPreviews, BaseAudioHandler (+6 more)
 
 ### Community 568 - "video_mini_player.dart"
-Cohesion: 0.18
-Nodes (6): build, createState, onOpen, perform, position, session
+Cohesion: 0.17
+Nodes (8): build, createState, onOpen, perform, position, session, VideoMiniPlayer, _VideoMiniPlayerState
 
-### Community 569 - "Map"
-Cohesion: 0.11
-Nodes (13): AudioStatisticsHistory, _event, events, load, _recordedBefore, titles, books, build (+5 more)
+### Community 569 - "FolderStagingFile"
+Cohesion: 0.67
+Nodes (3): FolderStagingFile, _LocalFolderStage, _SafFolderStage
 
 ### Community 570 - "PDF: обложки и общие инструменты чтения"
 Cohesion: 0.40
@@ -2023,13 +2022,17 @@ Nodes (5): PDF: обложки и общие инструменты чтения
 Cohesion: 0.11
 Nodes (12): editLibraryAudioTime, error, form, progress, saving, total, unit, fields (+4 more)
 
+### Community 572 - "pets_scene_preview.dart"
+Cohesion: 0.14
+Nodes (12): build, _capture, controller, createState, dispose, index, initState, main (+4 more)
+
 ### Community 573 - "support/reader_controls.dart"
 Cohesion: 0.14
 Nodes (13): openReaderMenu, pager, pump, pumpAndSettle, rect, showReaderControls, snack, tap (+5 more)
 
-### Community 574 - "audio_artwork.dart"
-Cohesion: 0.15
-Nodes (10): artworkOrder, ArtworkStore, assets, choose, findAudioArtwork, load, _load, lower (+2 more)
+### Community 574 - "MediaFrameDecoder"
+Cohesion: 0.67
+Nodes (3): MediaFrameDecoder, PlatformMediaFrameDecoder, FakeFrames
 
 ### Community 575 - "MEDIA_MUSIC.md"
 Cohesion: 0.15
@@ -2039,65 +2042,57 @@ Nodes (10): Библиотека, Медиа: видео и музыка, Пле
 Cohesion: 0.40
 Nodes (5): PepeHub 0.10.0 — экран чтения, Дальше по плану, Навигация и позиция, Оформление, Режимы
 
-### Community 578 - "reader_window.dart"
-Cohesion: 0.15
-Nodes (10): _active, channel, configure, _handle, onVolumeKey, ReaderWindow, reset, _send (+2 more)
+### Community 578 - "pet_games.dart"
+Cohesion: 0.09
+Nodes (18): byId, catchCoins, catchSeconds, coins, dailyCoins, description, memoryCoins, memoryPairs (+10 more)
 
 ### Community 580 - "statistics_range.dart"
 Cohesion: 0.25
 Nodes (6): date, end, now, pickStatisticsRange, rangeLabel, start
 
-### Community 584 - "activity_streak.dart"
-Cohesion: 0.15
-Nodes (11): activityStreak, activityStreakMinimumMs, at, best, current, local, minimumMs, previous (+3 more)
-
 ### Community 585 - "VideoFrameSource"
 Cohesion: 0.40
 Nodes (5): _NoFrames, PlatformVideoFrameSource, VideoFrameSource, DemoFrames, _Frames
 
-### Community 587 - ".Create"
-Cohesion: 0.15
-Nodes (8): Scale(), Point, x, y, Size, height, width, Win32Window::Win32Window()
+### Community 587 - "Point"
+Cohesion: 0.21
+Nodes (6): Point, x, y, Size, height, width
 
 ### Community 588 - "video_folder_dialog.dart"
-Cohesion: 0.20
-Nodes (8): apply, build, confirmed, createState, error, preview, saving, VideoFolderPreview
+Cohesion: 0.18
+Nodes (10): apply, build, confirmed, createState, error, preview, saving, VideoFolderRefreshDialog (+2 more)
 
 ### Community 589 - "reader_keep_awake.dart"
-Cohesion: 0.17
-Nodes (10): awake, channel, dispose, _enabled, idle, ReaderKeepAwake, _send, _set (+2 more)
+Cohesion: 0.12
+Nodes (13): awake, channel, dispose, _enabled, idle, ReaderKeepAwake, _send, _set (+5 more)
 
 ### Community 590 - "0.5.2 — чтение аудиокниг из исходной папки"
 Cohesion: 0.40
 Nodes (5): 0.5.2 — чтение аудиокниг из исходной папки, Поведение, Проверка на телефоне, Сборки 0.5.2, Хранение и ограничения
 
 ### Community 591 - "video_covers.dart"
-Cohesion: 0.09
-Nodes (19): currentDatabaseFilename, currentDatabaseVersion, directory, legacy, prepareDatabaseFiles, _snapshot, target, temporary (+11 more)
+Cohesion: 0.17
+Nodes (11): choose, directory, discard, file, instance, _name, _normalize, ready (+3 more)
 
 ### Community 595 - "BookFileChannel"
-Cohesion: 0.08
-Nodes (10): BookFileChannel, Incoming, BookFileProvider, ReminderChannel, 9. Нативная часть Android, Android: поделиться и открыть, PDF и обмен файлами Android: изменения в исходниках, Большие PDF (+2 more)
-
-### Community 596 - "../ui/shelf_components.dart"
-Cohesion: 0.29
-Nodes (4): build, createState, days, month
+Cohesion: 0.12
+Nodes (8): BookFileChannel, Incoming, BookFileProvider, Android: поделиться и открыть, PDF и обмен файлами Android: изменения в исходниках, Большие PDF, Проверка, Фиксация страницы
 
 ### Community 597 - "Exception"
 Cohesion: 0.25
 Nodes (7): _LibraryChangedDuringSave, LibraryFolderConflict, LibraryFolderPending, MusicLyricsException, MediaOnlineException, OpenSubtitlesException, VideoDiscoveryCancelled
 
 ### Community 600 - "Таймер и возврат аудиокниг, 17 октября 2026"
-Cohesion: 0.33
+Cohesion: 0.29
 Nodes (6): Исправления, Поведение, Проверки, Сравнение со Smart AudioBook Player, Таймер и возврат аудиокниг, 17 октября 2026, Хранение и статистика
 
 ### Community 601 - "Аудиокниги: анализ Smart AudioBook Player и PepeHub"
 Cohesion: 0.33
 Nodes (6): Аудиокниги: анализ Smart AudioBook Player и PepeHub, Вывод по архитектуре, Метод и ограничения, Разрыв с текущей реализацией, Рекомендуемая последовательность, Что подтверждено у ориентира
 
-### Community 603 - "Словарь Anki, аудиопанель и папка по умолчанию"
-Cohesion: 0.33
-Nodes (6): Аудиопанель, Карточки для Anki, Папка по умолчанию, Проверка, Словарь Anki, аудиопанель и папка по умолчанию, Экспорт и импорт
+### Community 603 - "reading_hidden_books_page.dart"
+Cohesion: 0.20
+Nodes (9): assets, audio, build, client, createState, dispose, library, ReadingHiddenBooksPage (+1 more)
 
 ### Community 604 - "0.5.3 — корни библиотеки и отдельные книги"
 Cohesion: 0.40
@@ -2115,33 +2110,37 @@ Nodes (4): MusicAudioEffects, PepeColors, PepeNavLayout, SettingsRoute
 Cohesion: 0.50
 Nodes (5): NativeUpdatePlatform, UpdateBaseProvider, UpdatePlatform, _InstalledApk, FakeUpdatePlatform
 
-### Community 608 - "PepeHub 0.20.0 — локальные Windows и Android сборки"
-Cohesion: 0.40
-Nodes (4): PepeHub 0.20.0 — локальные Windows и Android сборки, Пакеты, Проверки и ограничения, Что включено
+### Community 612 - "package:drift/native.dart"
+Cohesion: 0.02
+Nodes (85): currentDatabaseFilename, currentDatabaseVersion, directory, legacy, prepareDatabaseFiles, _snapshot, target, temporary (+77 more)
 
-### Community 611 - "MediaFrameDecoder"
-Cohesion: 0.67
-Nodes (3): MediaFrameDecoder, PlatformMediaFrameDecoder, FakeFrames
+### Community 616 - "runner/CMakeLists.txt"
+Cohesion: 0.29
+Nodes (3): project(pepehub), add_executable(${BINARY_NAME}), project(runner)
+
+### Community 620 - "_PdfReaderPageState"
+Cohesion: 0.40
+Nodes (4): PdfReaderPage, _PdfReaderPageState, ReaderPage, _ReaderPageState
 
 ## Knowledge Gaps
-- **8996 isolated node(s):** `MusicPlay`, `ten`, `minutes`, `seconds`, `path` (+8991 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 10953 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **226 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **9004 isolated node(s):** `MusicReplayGain`, `label`, `musicEqualizerBands`, `musicEqualizerPresets`, `musicEqualizerLimit` (+8999 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 10994 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **223 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `9. Нативная часть Android` connect `BookFileChannel` to `UpdateChannel`, `Архитектура PepeHub`, `VideoWindowChannel`, `.stage`?**
-  _High betweenness centrality (0.034) - this node is a cross-community bridge._
-- **What connects `MusicPlay`, `ten`, `minutes` to the rest of the system?**
-  _8996 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Why does `BookFileChannel` connect `BookFileChannel` to `ReminderChannel.kt`, `VideoFilesChannel`, `MainActivity`?**
+  _High betweenness centrality (0.060) - this node is a cross-community bridge._
+- **What connects `MusicReplayGain`, `label`, `musicEqualizerBands` to the rest of the system?**
+  _9004 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `dart:io` be split into smaller, more focused modules?**
-  _Cohesion score 0.01726576598546554 - nodes in this community are weakly interconnected._
-- **Why does `Архитектура PepeHub` connect `Архитектура PepeHub` to `APP_UPDATES.md`, `BookFileChannel`?**
-  _High betweenness centrality (0.034) - this node is a cross-community bridge._
+  _Cohesion score 0.020274935660033896 - nodes in this community are weakly interconnected._
+- **Why does `9. Нативная часть Android` connect `ReminderChannel.kt` to `VideoWindowChannel.kt`, `Архитектура PepeHub`, `.stage`, `BookFileChannel`, `UpdateChannel`?**
+  _High betweenness centrality (0.048) - this node is a cross-community bridge._
 - **Should `package:flutter/material.dart` be split into smaller, more focused modules?**
-  _Cohesion score 0.02350332594235033 - nodes in this community are weakly interconnected._
-- **Why does `BookFileChannel` connect `BookFileChannel` to `VideoFilesChannel`, `MainActivity`?**
-  _High betweenness centrality (0.031) - this node is a cross-community bridge._
+  _Cohesion score 0.018586676481413322 - nodes in this community are weakly interconnected._
+- **Why does `Архитектура PepeHub` connect `Архитектура PepeHub` to `APP_UPDATES.md`, `ReminderChannel.kt`?**
+  _High betweenness centrality (0.048) - this node is a cross-community bridge._
 - **Should `library_page.dart` be split into smaller, more focused modules?**
-  _Cohesion score 0.011111111111111112 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.011494252873563218 - nodes in this community are weakly interconnected._

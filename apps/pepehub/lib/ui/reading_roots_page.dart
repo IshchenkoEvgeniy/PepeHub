@@ -324,6 +324,7 @@ class _ReadingRootsPageState extends State<ReadingRootsPage> {
           maxLength: 500,
           onChanged: (v) => title = v,
           decoration: const InputDecoration(
+            helperMaxLines: 3,
             helperText: 'Имя папки на диске не изменится',
           ),
         ),

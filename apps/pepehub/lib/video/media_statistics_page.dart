@@ -199,6 +199,7 @@ class _MediaStatisticsPageState extends State<MediaStatisticsPage> {
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(
               labelText: 'Фильмов и сезонов',
+              helperMaxLines: 3,
               helperText: 'От 1 до 10000. 0 — без цели',
             ),
             onChanged: (v) => update(() => value = v),

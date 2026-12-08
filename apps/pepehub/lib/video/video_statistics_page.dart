@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../ui/dialogs.dart';
+
 import '../audio/statistics_export.dart' show saveStatisticsFile;
 import '../diagnostics/user_message.dart';
 import '../statistics/statistics_period.dart';
@@ -1340,7 +1342,7 @@ class _ScopeDialogState extends State<_ScopeDialog> {
       contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       content: SizedBox(
         width: 480,
-        height: 440,
+        height: dialogBodyHeight(context, 440),
         child: Column(
           children: [
             TextField(

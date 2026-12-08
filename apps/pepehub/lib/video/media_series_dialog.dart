@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../ui/dialogs.dart';
+
 import '../ui/shelf_components.dart';
 import 'media_library.dart';
 import 'media_library_import.dart';
@@ -251,7 +253,7 @@ class _CyclePickerState extends State<_CyclePicker> {
       contentPadding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
       content: SizedBox(
         width: 440,
-        height: 420,
+        height: dialogBodyHeight(context, 420),
         child: Column(
           children: [
             TextField(

@@ -654,9 +654,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/music/music_statistics_page.dart": {
-    "mtime": 1796729195.9294202,
-    "seen": 1796729391.4731677,
-    "ast_hash": "9b2bd25ff29b41840dfa382ab7046dc8",
+    "mtime": 1796732869.7722023,
+    "seen": 1796732989.8806639,
+    "ast_hash": "fec9b114f8266cccba8f9e7c38445067",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/notifications/reminder_scheduler.dart": {
@@ -1566,9 +1566,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/video_engine.dart": {
-    "mtime": 1796728679.3809085,
-    "seen": 1796729391.4734974,
-    "ast_hash": "c77f712641ea02af77c8d3965537cf41",
+    "mtime": 1796732870.0315623,
+    "seen": 1796732989.8811932,
+    "ast_hash": "3cb1f510375c2918ead09f959c5a7c0d",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/video_fingerprint.dart": {
@@ -1608,9 +1608,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/video_library_page.dart": {
-    "mtime": 1796730000.99122,
-    "seen": 1796730082.8748648,
-    "ast_hash": "44188d9d8d74e5ce1bb2d59c4dcd8d01",
+    "mtime": 1796732870.096524,
+    "seen": 1796732989.881232,
+    "ast_hash": "5fec850835466570816b57195d3f3850",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/video_mini_player.dart": {
@@ -1710,9 +1710,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/pubspec.yaml": {
-    "mtime": 1796676092.6854787,
-    "seen": 1796729391.47354,
-    "ast_hash": "c8d170c97c2616c00a50bceb28845ccb",
+    "mtime": 1796733031.4743395,
+    "seen": 1796736671.0378683,
+    "ast_hash": "03031c9c1f1084abe36067bb4aff950d",
     "semantic_hash": ""
   },
   "apps/pepehub/test/android_book_files_test.dart": {
@@ -5532,9 +5532,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_library.dart": {
-    "mtime": 1796727363.7310112,
-    "seen": 1796729391.4734519,
-    "ast_hash": "e7aa6f7457d242556b8819e0298a93ec",
+    "mtime": 1796732869.8800595,
+    "seen": 1796732989.8811088,
+    "ast_hash": "4fa1ab3bd830dda6da9bebf61722d46d",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_library_import.dart": {
@@ -5550,9 +5550,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_work_page.dart": {
-    "mtime": 1796727670.3373878,
-    "seen": 1796729391.4734688,
-    "ast_hash": "8437ba49699e54b5c255e9f7b7d91162",
+    "mtime": 1796732869.998029,
+    "seen": 1796732989.8811362,
+    "ast_hash": "c20c0783454a8f6a580927ae44d9c926",
     "semantic_hash": ""
   },
   "apps/pepehub/test/media_library_test.dart": {
@@ -5730,81 +5730,87 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/music/music_browse.dart": {
-    "mtime": 1796728253.8069592,
-    "seen": 1796729391.47315,
-    "ast_hash": "cf7673237a92ae5b407751505df57620",
+    "mtime": 1796732870.1793723,
+    "seen": 1796732989.8806427,
+    "ast_hash": "16a0734d040b74cf79b639210a0e20d4",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/music/music_catalog.dart": {
-    "mtime": 1796728216.5651581,
-    "seen": 1796729391.4731543,
-    "ast_hash": "97794bcf55aa4364db596d5822737edb",
+    "mtime": 1796732870.1830714,
+    "seen": 1796732989.8806465,
+    "ast_hash": "53e1b306eb43b117c93761aa58987c8f",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/music/music_effects.dart": {
-    "mtime": 1796728008.9836214,
-    "seen": 1796729391.4731567,
-    "ast_hash": "9a9724b85a0b7970bea38ac8db703dbb",
+    "mtime": 1796732870.1998327,
+    "seen": 1796732989.8806489,
+    "ast_hash": "fceba709495fd79fc33a6892f78c7da4",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/music/music_lyrics.dart": {
-    "mtime": 1796728671.3341615,
-    "seen": 1796729391.4731588,
-    "ast_hash": "0c27f2309f33b4fc0ce2da4d7cc19641",
+    "mtime": 1796732930.5754588,
+    "seen": 1796732989.8806522,
+    "ast_hash": "2ad09874a4cb8fcc03d69edc2f65de67",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/music/music_lyrics_page.dart": {
-    "mtime": 1796729282.074077,
-    "seen": 1796729391.473161,
-    "ast_hash": "f656167a2297b26e03346fce6956d8d4",
+    "mtime": 1796732870.2093747,
+    "seen": 1796732989.880655,
+    "ast_hash": "d5ada178bb1b996f6ea54892952d0f54",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/music/music_tags.dart": {
-    "mtime": 1796728132.8043165,
-    "seen": 1796729391.4731698,
-    "ast_hash": "350343e797a4780a58b53a6e3a96e9ad",
+    "mtime": 1796732870.2169075,
+    "seen": 1796732989.8806672,
+    "ast_hash": "e1ca04d4b2812c7401092cc5f1fb1db4",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/media_episodes.dart": {
-    "mtime": 1796727359.4314578,
-    "seen": 1796729391.4734457,
-    "ast_hash": "9b2f8abeff5387794e6dd747fb43ba50",
+    "mtime": 1796732870.2372267,
+    "seen": 1796732989.8810997,
+    "ast_hash": "601a1a6807bc42ed461c71a464b44e02",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/opensubtitles.dart": {
-    "mtime": 1796728806.2564564,
-    "seen": 1796729391.4734712,
-    "ast_hash": "1d386fe2c2770173b385ea171cb25c9b",
+    "mtime": 1796732870.241779,
+    "seen": 1796732989.881141,
+    "ast_hash": "03b0b8f7d709bd15777055d4fc131f67",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/video/opensubtitles_dialog.dart": {
-    "mtime": 1796729272.4507556,
-    "seen": 1796729391.4734726,
-    "ast_hash": "8ce07fb4150c6bfd8f22b96fd8037466",
+    "mtime": 1796736613.7976587,
+    "seen": 1796736671.03777,
+    "ast_hash": "ed8dfb18dcf2f1dd4c612d498eced67b",
     "semantic_hash": ""
   },
   "apps/pepehub/test/media_episodes_test.dart": {
-    "mtime": 1796727621.8698995,
-    "seen": 1796729391.4736514,
-    "ast_hash": "dc216807b79f6dc16d4b56b1fef3e644",
+    "mtime": 1796732870.2553644,
+    "seen": 1796732989.8815076,
+    "ast_hash": "9c056f7a1b88604599d106f163e251a2",
     "semantic_hash": ""
   },
   "apps/pepehub/test/music_features_test.dart": {
-    "mtime": 1796729328.8308263,
-    "seen": 1796729391.4736652,
-    "ast_hash": "cc7335a944b4f87a82c6bdc58506316f",
+    "mtime": 1796732870.2685697,
+    "seen": 1796732989.8815396,
+    "ast_hash": "c7b9945f0c2cf684fc6e02d1db37779c",
     "semantic_hash": ""
   },
   "apps/pepehub/test/music_screens_test.dart": {
-    "mtime": 1796729328.4798045,
-    "seen": 1796729391.473668,
-    "ast_hash": "94f3daf70b178e662cf4acceee0d5214",
+    "mtime": 1796736534.6623259,
+    "seen": 1796736671.0380533,
+    "ast_hash": "a6bbb07b15b9989f238f7aec8c917cbc",
     "semantic_hash": ""
   },
   "docs/releases/RELEASE_0361.md": {
     "mtime": 1796676082.876022,
     "seen": 1796729391.47418,
     "ast_hash": "224d14b3ee077a732b601b91899d9dc0",
+    "semantic_hash": ""
+  },
+  "docs/releases/RELEASE_0370.md": {
+    "mtime": 1796733017.2571402,
+    "seen": 1796736671.0385408,
+    "ast_hash": "cb2fd892462b9a09c60263a3c7597119",
     "semantic_hash": ""
   },
   "package-lock.json": {

@@ -3,6 +3,8 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../ui/dialogs.dart';
+
 import '../media/audio_controller.dart';
 import '../ui/pepe_widgets.dart';
 import '../ui/shelf_components.dart';
@@ -1810,7 +1812,10 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         ButtonSegment(
           value: value,
           icon: icons ? Icon(icon) : null,
-          label: Text(label, maxLines: 1, softWrap: false),
+          label: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Text(label, maxLines: 1, softWrap: false),
+          ),
         );
     return SegmentedButton<String>(
       key: const ValueKey('media-grouping'),
@@ -2233,7 +2238,7 @@ class _VideoImportDialogState extends State<_VideoImportDialog> {
     ),
     content: SizedBox(
       width: 600,
-      height: 400,
+      height: dialogBodyHeight(context, 400),
       child: Column(
         children: [
           TextField(

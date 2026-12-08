@@ -82,6 +82,7 @@ Future<void> libraryBatchAction(
                   maxLength: 500,
                   decoration: InputDecoration(
                     labelText: label,
+                    helperMaxLines: 3,
                     helperText: action == 'author'
                         ? 'Несколько авторов — через ;'
                         : null,

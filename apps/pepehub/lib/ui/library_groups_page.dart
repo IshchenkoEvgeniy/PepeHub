@@ -59,6 +59,7 @@ class _LibraryGroupsPageState extends State<LibraryGroupsPage> {
           controller: input,
           keyboardType: TextInputType.number,
           decoration: const InputDecoration(
+            helperMaxLines: 3,
             helperText: 'От 1 до 500. Пусто — число томов неизвестно.',
           ),
         ),

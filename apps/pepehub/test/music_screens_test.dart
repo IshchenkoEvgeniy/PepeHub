@@ -238,7 +238,7 @@ void main() {
   testWidgets('OpenSubtitles: asks for the key, searches, returns the file', (
     tester,
   ) async {
-    narrow(tester, 400);
+    narrow(tester, 360);
     final db = AppDatabase(NativeDatabase.memory());
     final repository = Repository(db);
     const lesson = VideoLesson(
@@ -314,6 +314,11 @@ void main() {
       find.byKey(const ValueKey('opensubtitles-query')),
     );
     expect(query.controller!.text, 'The Expanse');
+    // On a phone the title field keeps most of the width.
+    expect(
+      tester.getSize(find.byKey(const ValueKey('opensubtitles-query'))).width,
+      greaterThan(260),
+    );
     expect(find.text('2'), findsOneWidget);
     expect(find.text('5'), findsOneWidget);
 
@@ -330,7 +335,9 @@ void main() {
       await tester.runAsync(() => repository.meta(openSubtitlesKeyKey)),
       'my-key',
     );
-    expect(find.text('The.Expanse.S02E05.RUS'), findsOneWidget);
+    expect(find.byKey(const ValueKey('opensubtitles-hit:7')), findsOneWidget);
+    expect(find.textContaining('S02E05'), findsWidgets);
+    expect(tester.takeException(), isNull);
     expect(keys.last, 'my-key');
     await tester.tap(find.byKey(const ValueKey('opensubtitles-hit:7')));
     await settle(tester);

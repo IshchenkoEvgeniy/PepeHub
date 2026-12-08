@@ -183,36 +183,185 @@ class _OpenSubtitlesDialogState extends State<OpenSubtitlesDialog> {
     if (mounted) setState(() => key = next);
   }
 
+  /// Release names are one long word of dots: let them wrap at the dots.
+  static String _breakable(String text) =>
+      text.replaceAllMapped(RegExp(r'[._\-]'), (m) => '${m[0]}​');
+
+  static String _details(OpenSubtitlesHit hit) {
+    String two(int n) => n.toString().padLeft(2, '0');
+    return [
+      if (hit.hashMatch) '✓ подходит к этому файлу',
+      if (hit.season != null && hit.episode != null)
+        'S${two(hit.season!)}E${two(hit.episode!)}',
+      if (hit.title.isNotEmpty) hit.title,
+      if (hit.year != null && hit.episode == null) '${hit.year}',
+      if (hit.downloads > 0) '↓ ${hit.downloads}',
+      if (hit.hearingImpaired) 'для слабослышащих',
+      if (hit.machineTranslated) 'машинный перевод',
+    ].join(' · ');
+  }
+
+  Widget _hit(BuildContext context, OpenSubtitlesHit hit) {
+    final palette = ShelfPalette.of(context);
+    final details = _details(hit);
+    final idle = downloading == null;
+    return InkWell(
+      key: ValueKey('opensubtitles-hit:${hit.fileId}'),
+      borderRadius: BorderRadius.circular(10),
+      onTap: idle ? () => _download(hit) : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 4),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: 34,
+              padding: const EdgeInsets.symmetric(vertical: 4),
+              margin: const EdgeInsets.only(top: 1),
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: palette.raised,
+                borderRadius: BorderRadius.circular(6),
+              ),
+              child: Text(
+                hit.language.toUpperCase(),
+                maxLines: 1,
+                style: const TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _breakable(
+                      hit.release.isNotEmpty ? hit.release : hit.fileName,
+                    ),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.25,
+                    ),
+                  ),
+                  if (details.isNotEmpty) ...[
+                    const SizedBox(height: 3),
+                    Text(
+                      details,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: hit.hashMatch ? palette.accent : palette.muted,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            SizedBox.square(
+              dimension: 24,
+              child: downloading == hit.fileId
+                  ? const Padding(
+                      padding: EdgeInsets.all(2),
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : Icon(
+                      Icons.download,
+                      color: idle ? palette.text : palette.muted,
+                    ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = ShelfPalette.of(context);
+    final size = MediaQuery.sizeOf(context);
+    final narrow = size.width < 600;
     final found = hits;
-    return AlertDialog(
-      key: const ValueKey('opensubtitles-dialog'),
-      titlePadding: const EdgeInsets.fromLTRB(24, 20, 12, 0),
-      title: Row(
-        children: [
-          const Expanded(child: Text('Субтитры из OpenSubtitles')),
-          IconButton(
-            key: const ValueKey('opensubtitles-edit-key'),
-            tooltip: 'Ключ API',
-            onPressed: busy ? null : _editKey,
-            icon: Icon(key.isEmpty ? Icons.key_off_outlined : Icons.key),
-          ),
-        ],
+    final status = [
+      hash == null
+          ? 'OpenSubtitles · поиск по названию'
+          : 'OpenSubtitles · поиск по названию и по самому файлу',
+      if (found != null && found.isNotEmpty) 'найдено: ${found.length}',
+    ].join(' · ');
+    Widget number(TextEditingController controller, String label) => SizedBox(
+      width: 84,
+      child: TextField(
+        controller: controller,
+        keyboardType: TextInputType.number,
+        textInputAction: TextInputAction.search,
+        onSubmitted: (_) => busy ? null : _search(),
+        decoration: InputDecoration(labelText: label, isDense: true),
       ),
-      content: SizedBox(
-        width: 560,
-        height: (MediaQuery.sizeOf(context).height - 240).clamp(280.0, 520.0),
-        child: !ready
-            ? const Center(child: CircularProgressIndicator())
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+    );
+    return Dialog(
+      key: const ValueKey('opensubtitles-dialog'),
+      insetPadding: EdgeInsets.symmetric(
+        horizontal: narrow ? 12 : 40,
+        vertical: narrow ? 16 : 24,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 600,
+          maxHeight: (size.height - 32).clamp(320.0, 680.0),
+        ),
+        child: Padding(
+          padding: EdgeInsets.fromLTRB(narrow ? 16 : 24, 8, 8, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
                 children: [
-                  Row(
-                    children: [
-                      Expanded(
-                        child: TextField(
+                  Expanded(
+                    child: Text(
+                      'Поиск субтитров',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('opensubtitles-edit-key'),
+                    tooltip: 'Ключ API',
+                    onPressed: busy ? null : _editKey,
+                    icon: Icon(
+                      key.isEmpty ? Icons.key_off_outlined : Icons.key,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Закрыть',
+                    onPressed: () => Navigator.pop(context),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+              if (!ready)
+                const Padding(
+                  padding: EdgeInsets.all(32),
+                  child: Center(child: CircularProgressIndicator()),
+                )
+              else
+                Flexible(
+                  child: Padding(
+                    padding: EdgeInsets.only(right: narrow ? 8 : 16),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const SizedBox(height: 4),
+                        TextField(
                           key: const ValueKey('opensubtitles-query'),
                           controller: query,
                           textInputAction: TextInputAction.search,
@@ -220,171 +369,110 @@ class _OpenSubtitlesDialogState extends State<OpenSubtitlesDialog> {
                           decoration: const InputDecoration(
                             labelText: 'Название',
                             prefixIcon: Icon(Icons.search),
+                            isDense: true,
                           ),
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 64,
-                        child: TextField(
-                          controller: season,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'Сезон'),
+                        const SizedBox(height: 10),
+                        Row(
+                          children: [
+                            number(season, 'Сезон'),
+                            const SizedBox(width: 8),
+                            number(episode, 'Серия'),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: FilledButton.icon(
+                                key: const ValueKey('opensubtitles-search'),
+                                onPressed: busy ? null : _search,
+                                icon: const Icon(Icons.search),
+                                label: const Text('Найти'),
+                              ),
+                            ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      SizedBox(
-                        width: 64,
-                        child: TextField(
-                          controller: episode,
-                          keyboardType: TextInputType.number,
-                          decoration: const InputDecoration(labelText: 'Серия'),
+                        const SizedBox(height: 10),
+                        SingleChildScrollView(
+                          scrollDirection: Axis.horizontal,
+                          child: Row(
+                            children: [
+                              for (final entry
+                                  in openSubtitlesLanguages.entries)
+                                Padding(
+                                  padding: const EdgeInsets.only(right: 6),
+                                  child: FilterChip(
+                                    key: ValueKey(
+                                      'opensubtitles-lang:${entry.key}',
+                                    ),
+                                    showCheckmark: false,
+                                    visualDensity: VisualDensity.compact,
+                                    label: Text(entry.value),
+                                    selected: languages.contains(entry.key),
+                                    onSelected: (on) => setState(() {
+                                      if (on) {
+                                        languages = {...languages, entry.key};
+                                      } else if (languages.length > 1) {
+                                        languages = {...languages}
+                                          ..remove(entry.key);
+                                      }
+                                    }),
+                                  ),
+                                ),
+                            ],
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      children: [
-                        for (final entry in openSubtitlesLanguages.entries)
+                        const SizedBox(height: 8),
+                        Text(
+                          status,
+                          style: TextStyle(color: palette.muted, fontSize: 12),
+                        ),
+                        const SizedBox(height: 4),
+                        SizedBox(
+                          height: 3,
+                          child: busy ? const LinearProgressIndicator() : null,
+                        ),
+                        if (error != null)
                           Padding(
-                            padding: const EdgeInsets.only(right: 6),
-                            child: FilterChip(
-                              key: ValueKey('opensubtitles-lang:${entry.key}'),
-                              label: Text(entry.value),
-                              selected: languages.contains(entry.key),
-                              onSelected: (on) => setState(() {
-                                if (on) {
-                                  languages = {...languages, entry.key};
-                                } else if (languages.length > 1) {
-                                  languages = {...languages}..remove(entry.key);
-                                }
-                              }),
+                            padding: const EdgeInsets.only(top: 8),
+                            child: Text(
+                              error!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
                             ),
                           ),
+                        const SizedBox(height: 4),
+                        Flexible(
+                          child: found == null || found.isEmpty
+                              ? Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 32,
+                                  ),
+                                  child: Text(
+                                    found != null
+                                        ? 'Ничего не найдено. Уточните название или языки.'
+                                        : key.isEmpty
+                                        ? 'Нужен ваш ключ API OpenSubtitles: нажмите значок ключа.'
+                                        : 'Нажмите «Найти».',
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(color: palette.muted),
+                                  ),
+                                )
+                              : ListView.separated(
+                                  shrinkWrap: true,
+                                  itemCount: found.length,
+                                  separatorBuilder: (_, _) =>
+                                      Divider(height: 1, color: palette.line),
+                                  itemBuilder: (context, i) =>
+                                      _hit(context, found[i]),
+                                ),
+                        ),
                       ],
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  Row(
-                    children: [
-                      FilledButton.icon(
-                        key: const ValueKey('opensubtitles-search'),
-                        onPressed: busy ? null : _search,
-                        icon: const Icon(Icons.search),
-                        label: const Text('Найти'),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Text(
-                          hash == null
-                              ? 'Поиск по названию'
-                              : 'Поиск по названию и по самому файлу',
-                          style: TextStyle(color: palette.muted, fontSize: 12),
-                        ),
-                      ),
-                    ],
-                  ),
-                  if (busy) const LinearProgressIndicator(),
-                  if (error != null)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: Text(
-                        error!,
-                        style: TextStyle(
-                          color: Theme.of(context).colorScheme.error,
-                        ),
-                      ),
-                    ),
-                  const SizedBox(height: 8),
-                  Expanded(
-                    child: found == null
-                        ? Center(
-                            child: Text(
-                              key.isEmpty
-                                  ? 'Нужен ваш ключ API OpenSubtitles: нажмите значок ключа.'
-                                  : 'Нажмите «Найти».',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(color: palette.muted),
-                            ),
-                          )
-                        : found.isEmpty
-                        ? Center(
-                            child: Text(
-                              'Ничего не найдено. Уточните название или языки.',
-                              style: TextStyle(color: palette.muted),
-                            ),
-                          )
-                        : ListView.builder(
-                            itemCount: found.length,
-                            itemBuilder: (context, i) {
-                              final hit = found[i];
-                              return ListTile(
-                                key: ValueKey(
-                                  'opensubtitles-hit:${hit.fileId}',
-                                ),
-                                contentPadding: EdgeInsets.zero,
-                                enabled: downloading == null,
-                                leading: CircleAvatar(
-                                  radius: 18,
-                                  child: Text(
-                                    hit.language.toUpperCase(),
-                                    style: const TextStyle(fontSize: 11),
-                                  ),
-                                ),
-                                title: Text(
-                                  hit.release.isNotEmpty
-                                      ? hit.release
-                                      : hit.fileName,
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                subtitle: Text(
-                                  [
-                                    if (hit.hashMatch) '✓ для этого файла',
-                                    if (hit.title.isNotEmpty)
-                                      [
-                                        hit.title,
-                                        if (hit.season != null &&
-                                            hit.episode != null)
-                                          'S${hit.season}E${hit.episode}',
-                                        ?hit.year?.toString(),
-                                      ].join(' '),
-                                    'скачиваний: ${hit.downloads}',
-                                    if (hit.hearingImpaired)
-                                      'для слабослышащих',
-                                    if (hit.machineTranslated)
-                                      'машинный перевод',
-                                  ].join(' · '),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                trailing: downloading == hit.fileId
-                                    ? const SizedBox.square(
-                                        dimension: 20,
-                                        child: CircularProgressIndicator(
-                                          strokeWidth: 2,
-                                        ),
-                                      )
-                                    : const Icon(Icons.download),
-                                onTap: downloading == null
-                                    ? () => _download(hit)
-                                    : null,
-                              );
-                            },
-                          ),
-                  ),
-                ],
-              ),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const Text('Закрыть'),
+                ),
+            ],
+          ),
         ),
-      ],
+      ),
     );
   }
 }

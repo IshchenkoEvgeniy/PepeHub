@@ -230,10 +230,17 @@ class _MusicEffectsSheetState extends State<MusicEffectsSheet> {
             ),
             const SizedBox(height: 8),
             SegmentedButton<MusicReplayGain>(
+              showSelectedIcon: false,
               key: const ValueKey('music-replaygain'),
               segments: [
                 for (final mode in MusicReplayGain.values)
-                  ButtonSegment(value: mode, label: Text(mode.label)),
+                  ButtonSegment(
+                    value: mode,
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(mode.label, maxLines: 1),
+                    ),
+                  ),
               ],
               selected: {effects.replayGain},
               onSelectionChanged: (value) =>

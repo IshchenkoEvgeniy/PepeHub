@@ -241,6 +241,7 @@ class _GoalInputDialogState extends State<_GoalInputDialog> {
       inputFormatters: [FilteringTextInputFormatter.digitsOnly],
       decoration: InputDecoration(
         labelText: 'Минут',
+        helperMaxLines: 3,
         helperText: '0 — без цели, максимум ${widget.max}',
       ),
       onSubmitted: (_) => _submit(),

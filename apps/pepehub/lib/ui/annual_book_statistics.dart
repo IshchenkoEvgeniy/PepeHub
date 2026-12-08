@@ -155,6 +155,7 @@ class _AnnualBookStatisticsState extends State<AnnualBookStatistics> {
             keyboardType: TextInputType.number,
             decoration: const InputDecoration(
               labelText: 'Книг и аудиокниг',
+              helperMaxLines: 3,
               helperText: 'От 1 до 10000',
             ),
             onChanged: (v) => update(() => value = v),

@@ -2011,6 +2011,7 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
       keyboardType: key == 'pages' ? TextInputType.number : null,
       decoration: InputDecoration(
         labelText: fields[key],
+        helperMaxLines: 3,
         helperText: listFields.contains(key)
             ? 'Через запятую или с новой строки'
             : null,

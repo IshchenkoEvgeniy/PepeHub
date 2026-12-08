@@ -100,6 +100,7 @@ Future<void> showBookFolderDialog(
                     TextFormField(
                       decoration: const InputDecoration(
                         labelText: 'Папка назначения внутри корня',
+                        helperMaxLines: 3,
                         helperText: 'Пусто — прямо в корень. Папка должна существовать.',
                       ),
                       onChanged: (v) => parent = v.trim(),

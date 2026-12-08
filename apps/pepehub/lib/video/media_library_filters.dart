@@ -448,6 +448,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                   ),
                   const SizedBox(height: 6),
                   SegmentedButton<String>(
+                    showSelectedIcon: false,
                     key: const ValueKey('media-filter-online'),
                     segments: [
                       const ButtonSegment(value: 'all', label: Text('Все')),
