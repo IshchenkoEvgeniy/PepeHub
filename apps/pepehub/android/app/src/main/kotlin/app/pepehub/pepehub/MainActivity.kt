@@ -14,6 +14,7 @@ class MainActivity : AudioServiceActivity() {
         private val reminderChannels = java.util.WeakHashMap<FlutterEngine, ReminderChannel>()
         private val readerWindowChannels = java.util.WeakHashMap<FlutterEngine, ReaderWindowChannel>()
         private val driveChannels = java.util.WeakHashMap<FlutterEngine, GoogleDriveChannel>()
+        private val ocrChannels = java.util.WeakHashMap<FlutterEngine, OcrChannel>()
         private const val LEGACY_SYNC_JOB_ID = 42591
     }
     private var folders: AudioFolderChannel? = null
@@ -113,6 +114,13 @@ class MainActivity : AudioServiceActivity() {
             })
         }
         drive?.attach(this)
+        ocrChannels[flutterEngine] ?: OcrChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger).also { channel ->
+            ocrChannels[flutterEngine] = channel
+            flutterEngine.addEngineLifecycleListener(object : FlutterEngine.EngineLifecycleListener {
+                override fun onPreEngineRestart() {}
+                override fun onEngineWillDestroy() { channel.dispose(); ocrChannels.remove(flutterEngine) }
+            })
+        }
     }
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (readerWindow?.handleKey(event) == true) return true

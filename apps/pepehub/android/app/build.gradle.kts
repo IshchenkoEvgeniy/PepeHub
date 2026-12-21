@@ -49,6 +49,8 @@ android {
 dependencies {
     // Google sign-in for backups on Google Drive (drive.file only).
     implementation("com.google.android.gms:play-services-auth:21.3.0")
+    // Reading screenshots on the device (Russian and English, tessdata_fast).
+    implementation("cz.adaptech.tesseract4android:tesseract4android:4.9.0")
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.robolectric:robolectric:4.16.1")
     testImplementation("androidx.media3:media3-extractor:1.4.1")

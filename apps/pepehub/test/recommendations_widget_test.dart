@@ -16,10 +16,12 @@ void main() {
   late AppDatabase db;
   late Repository repo;
   late RecommendationStore store;
-  setUp(() {
+  setUp(() async {
     db = AppDatabase(NativeDatabase.memory());
     repo = Repository(db);
     store = RecommendationStore(repo);
+    // These cover the ranked list; the author and cover views have their own.
+    await repo.setMeta('recommendations-view', 'list');
   });
   tearDown(() => db.close());
 

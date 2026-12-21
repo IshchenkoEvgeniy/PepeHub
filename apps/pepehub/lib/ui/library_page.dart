@@ -17,6 +17,7 @@ import '../video/media_library.dart';
 import '../library/library_backup.dart';
 import '../video/video_library_page.dart';
 import '../video/video_repository.dart';
+import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_store.dart';
 import '../recommendations/book_catalog.dart';
 import '../audio/audio_roots.dart';
@@ -163,6 +164,25 @@ class _LibraryPageState extends State<LibraryPage> {
   MediaLibrary get mediaLibrary =>
       _mediaLibrary ??= MediaLibrary(widget.repository, assets: widget.assets);
   late final recommendations = RecommendationStore(widget.repository);
+
+  /// The library as recommendations see it, rebuilt only when it reloads.
+  Object? _lookupEntries;
+  LibraryLookup? _lookup;
+  LibraryLookup _recommendationLibrary() {
+    final entries = personalLibrary.visibleEntries;
+    if (!identical(entries, _lookupEntries) || _lookup == null) {
+      _lookupEntries = entries;
+      _lookup = libraryLookup([
+        for (final e in entries)
+          (
+            title: e.item.title,
+            authors: e.item.authors,
+            status: libraryStatusesLocal[libraryStatus(e.item)] ?? '',
+          ),
+      ]);
+    }
+    return _lookup!;
+  }
 
   /// Copies of everything on the user's Google Drive.
   late final driveBackups = DriveBackupService(
@@ -1774,6 +1794,7 @@ class _LibraryPageState extends State<LibraryPage> {
         catalog: bookCatalog,
         navigation: _navigation,
         onCompleted: _archiveRecommendation,
+        library: _recommendationLibrary(),
       );
     }
     if (metadataSection) {

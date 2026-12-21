@@ -18,6 +18,44 @@ class CatalogSearch {
   });
 }
 
+/// A person found in the catalog.
+class CatalogAuthor {
+  final String id, name, description;
+  const CatalogAuthor({
+    required this.id,
+    required this.name,
+    this.description = '',
+  });
+}
+
+/// One series of an author, its books in reading order.
+class CatalogSeries {
+  final String id, name;
+  final List<CatalogBook> books;
+  const CatalogSeries({
+    required this.id,
+    required this.name,
+    required this.books,
+  });
+}
+
+class AuthorBibliography {
+  final CatalogAuthor author;
+  final List<CatalogSeries> series;
+  final List<CatalogBook> standalone;
+
+  /// Only the first few hundred works were read.
+  final bool truncated;
+  const AuthorBibliography({
+    required this.author,
+    required this.series,
+    required this.standalone,
+    this.truncated = false,
+  });
+  int get count =>
+      standalone.length + series.fold(0, (n, s) => n + s.books.length);
+}
+
 int compareCatalogBooks(CatalogBook a, CatalogBook b, String query) {
   final exactA = a.title.toLowerCase() == query.toLowerCase();
   final exactB = b.title.toLowerCase() == query.toLowerCase();
@@ -449,6 +487,135 @@ class BookCatalog {
       labels['ru'] ?? labels['en'] ?? labels.values.firstOrNull,
     );
   }
+
+  /// People named [name] in Inventaire (Wikidata), best match first.
+  Future<List<CatalogAuthor>> findAuthors(String name) async {
+    name = name.trim();
+    if (name.length < 2 || name.length > 200) return [];
+    final value = await _checkedJson(
+      Uri.https('inventaire.io', '/api/search', {
+        'types': 'humans',
+        'search': name,
+        'lang': 'ru',
+        'limit': '6',
+      }),
+      (value) => value['results'] is List,
+      'Изменилась структура поиска Inventaire',
+    );
+    return [
+      for (final row in (value['results'] as List).whereType<Map>())
+        if (_validEntity('${row['uri']}') &&
+            catalogText(row['label']).isNotEmpty)
+          CatalogAuthor(
+            id: row['uri'] as String,
+            name: catalogText(row['label']),
+            description: catalogText(row['description']),
+          ),
+    ];
+  }
+
+  /// An author's books from Inventaire, by series in their order, then the
+  /// books outside any series. Russian titles where Wikidata has them.
+  Future<AuthorBibliography> authorBibliography(CatalogAuthor author) async {
+    if (!_validEntity(author.id)) {
+      throw const FormatException('Неверный ID Inventaire');
+    }
+    final value = await _checkedJson(
+      Uri.https('inventaire.io', '/api/entities', {
+        'action': 'author-works',
+        'uri': author.id,
+      }),
+      (value) => value['works'] is List && value['series'] is List,
+      'Изменилась структура списка книг Inventaire',
+    );
+    final rows = [
+      for (final row in (value['works'] as List).whereType<Map>())
+        if (_validEntity('${row['uri']}')) row,
+    ].take(_bibliographyLimit).toList();
+    final seriesIds = [
+      for (final row in (value['series'] as List).whereType<Map>())
+        if (_validEntity('${row['uri']}')) row['uri'] as String,
+    ];
+    for (final row in rows) {
+      final serie = row['serie'];
+      if (serie is String &&
+          _validEntity(serie) &&
+          !seriesIds.contains(serie)) {
+        seriesIds.add(serie);
+      }
+    }
+    final ids = {...seriesIds, for (final row in rows) row['uri'] as String};
+    final entities = <String, dynamic>{};
+    final list = ids.toList();
+    for (var i = 0; i < list.length; i += 50) {
+      entities.addAll(
+        await _entities(list.sublist(i, (i + 50).clamp(0, list.length))),
+      );
+    }
+    final books = <String, List<CatalogBook>>{};
+    final standalone = <CatalogBook>[];
+    for (final row in rows) {
+      final uri = row['uri'] as String;
+      final entity = entities[uri];
+      final title = _label(entity);
+      if (entity is! Map || title.isEmpty) continue;
+      final claims = entity['claims'] as Map? ?? {};
+      final serie = row['serie'] is String ? row['serie'] as String : null;
+      final cover = entity['image'];
+      final date = '${row['date'] ?? ''}';
+      final book = CatalogBook(
+        source: 'inventaire',
+        sourceId: uri,
+        sourceUrl: 'https://inventaire.io/entity/$uri',
+        data: {
+          'title': title,
+          'authors': [author.name],
+          if (serie != null && _label(entities[serie]).isNotEmpty)
+            'series': _label(entities[serie]),
+          'seriesIndex': num.tryParse(
+            strings(claims['wdt:P1545']).firstOrNull ?? '',
+          ),
+          'publicationDate': RegExp(r'^\d{4}').stringMatch(date),
+          'coverUrl': safeWebUrl(
+            cover is Map ? cover['url'] : cover,
+            base: Uri.https('inventaire.io'),
+          ),
+        },
+      );
+      if (serie != null && seriesIds.contains(serie)) {
+        (books[serie] ??= []).add(book);
+      } else {
+        standalone.add(book);
+      }
+    }
+    int byOrder(CatalogBook a, CatalogBook b) {
+      final ia = a.data['seriesIndex'] as num?,
+          ib = b.data['seriesIndex'] as num?;
+      if (ia != null && ib != null && ia != ib) return ia.compareTo(ib);
+      if ((ia == null) != (ib == null)) return ia == null ? 1 : -1;
+      final ya = '${a.data['publicationDate'] ?? '9999'}',
+          yb = '${b.data['publicationDate'] ?? '9999'}';
+      return ya != yb ? ya.compareTo(yb) : a.title.compareTo(b.title);
+    }
+
+    final series = [
+      for (final id in seriesIds)
+        if (books[id] case final list? when list.isNotEmpty)
+          CatalogSeries(
+            id: id,
+            name: _label(entities[id]).isEmpty ? 'Серия' : _label(entities[id]),
+            books: list..sort(byOrder),
+          ),
+    ]..sort((a, b) => byOrder(a.books.first, b.books.first));
+    return AuthorBibliography(
+      author: author,
+      series: series,
+      standalone: standalone..sort(byOrder),
+      truncated: (value['works'] as List).length > _bibliographyLimit,
+    );
+  }
+
+  static const _bibliographyLimit = 400;
 
   Future<CatalogBook> _inventaireDetails(CatalogBook book) async {
     final entities = await _entities([book.sourceId]);

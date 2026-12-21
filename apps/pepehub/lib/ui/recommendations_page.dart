@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -5,28 +6,49 @@ import 'package:flutter/services.dart';
 
 import '../data/repository.dart';
 import '../recommendations/book_catalog.dart';
+import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_store.dart';
 import 'pepe_widgets.dart';
+import 'recommendation_expand_page.dart';
+import 'recommendation_import_page.dart';
 import 'shelf_components.dart';
 import '../diagnostics/user_message.dart';
+
+part 'recommendations_page_views.dart';
 
 class RecommendationsPage extends StatefulWidget {
   final RecommendationStore store;
   final BookCatalog catalog;
   final ShelfNavigation? navigation;
   final Future<void> Function(RecommendedBook)? onCompleted;
+
+  /// Finds a recommended book in the personal library, to mark it.
+  final LibraryLookup? library;
   const RecommendationsPage({
     super.key,
     required this.store,
     required this.catalog,
     this.navigation,
     this.onCompleted,
+    this.library,
   });
   @override
   State<RecommendationsPage> createState() => _RecommendationsPageState();
 }
 
 class _RecommendationsPageState extends State<RecommendationsPage> {
+  static const viewKey = 'recommendations-view';
+
+  /// 'authors', 'covers' or 'list'; remembered between visits.
+  String view = 'authors';
+  bool viewLoaded = false;
+  final expandedAuthors = <String>{};
+  void _update(VoidCallback change) => setState(change);
+
+  /// A tap shows the book beside the list on a wide window, else opens it.
+  void _open(RecommendedBook book, bool detail) =>
+      detail ? setState(() => selectedId = book.id) : unawaited(_view(book));
+
   RecommendationShelf? shelf;
   String? category, error;
   final queryController = TextEditingController();
@@ -40,6 +62,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
       : sort ??
             (hasCategory ? RecommendationSort.top : RecommendationSort.title);
   bool get canReorder =>
+      view == 'list' &&
       hasCategory &&
       query.isEmpty &&
       effectiveSort == RecommendationSort.top &&
@@ -64,6 +87,11 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
   Future<void> _load() async {
     try {
       final next = await widget.store.load();
+      if (!viewLoaded) {
+        final saved = await widget.store.repository.meta(viewKey);
+        viewLoaded = true;
+        if (recommendationViews.containsKey(saved)) view = saved!;
+      }
       if (!mounted) return;
       setState(() {
         shelf = next;
@@ -350,7 +378,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
           const PopupMenuItem(value: 'view', child: Text('Посмотреть')),
           const PopupMenuItem(value: 'edit', child: Text('Редактировать')),
           const PopupMenuItem(value: 'categories', child: Text('В подборки')),
-          if (widget.onCompleted != null)
+          if (widget.onCompleted != null && book.isBook)
             const PopupMenuItem(
               value: 'finished',
               child: Text('Уже прочитано / прослушано'),
@@ -403,10 +431,12 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
         borderRadius: BorderRadius.circular(18),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
-          onTap: wide
+          onTap: !book.isBook
+              ? () => _expand(book)
+              : wide
               ? () => setState(() => selectedId = book.id)
               : () => _view(book),
-          onDoubleTap: wide ? () => _edit(book: book) : null,
+          onDoubleTap: wide && book.isBook ? () => _edit(book: book) : null,
           child: Padding(
             padding: const EdgeInsets.fromLTRB(14, 12, 4, 12),
             child: Row(
@@ -505,7 +535,10 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
                     ],
                   ),
                 ),
-                _bookMenuButton(book, index, count),
+                if (book.isBook)
+                  _bookMenuButton(book, index, count)
+                else
+                  _entryMenu(book),
               ],
             ),
           ),
@@ -777,6 +810,12 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
           icon: const Icon(Icons.travel_explore),
           label: const Text('Найти книгу в интернете'),
         ),
+        FilledButton.tonalIcon(
+          key: const ValueKey('recommendation-import'),
+          onPressed: _import,
+          icon: const Icon(Icons.playlist_add),
+          label: const Text('Список или скриншот'),
+        ),
         OutlinedButton.icon(
           onPressed: () => _edit(),
           icon: const Icon(Icons.add),
@@ -784,6 +823,30 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
         ),
       ],
     );
+    Widget shelfView(
+      List<RecommendedBook> books,
+      bool wide,
+      bool detail, {
+      required Widget header,
+      required EdgeInsets padding,
+    }) => switch (view) {
+      'authors' => _authorsView(
+        palette,
+        books,
+        detail,
+        header: header,
+        padding: padding,
+      ),
+      'covers' => _coversView(
+        palette,
+        books,
+        wide,
+        detail,
+        header: header,
+        padding: padding,
+      ),
+      _ => _bookList(palette, books, detail, header: header, padding: padding),
+    };
     final search = TextField(
       controller: queryController,
       decoration: InputDecoration(
@@ -825,23 +888,31 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
           ),
         );
       }
+      final bookCount = shelf!.books.where((b) => b.isBook).length;
+      final waiting = shelf!.books.length - bookCount;
       if (!wide) {
-        return _bookList(
-          palette,
+        return shelfView(
           visible,
+          false,
           false,
           padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
           header: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                '${shelf!.books.length} книг · ${shelf!.categories.length} категорий · свои топы и планы на чтение',
+                [
+                  '$bookCount ${_books(bookCount)}',
+                  if (waiting > 0) 'авторов и серий без книг: $waiting',
+                  '${shelf!.categories.length} категорий',
+                ].join(' · '),
                 style: TextStyle(fontSize: 13, color: palette.muted),
               ),
               const SizedBox(height: 16),
               buttons,
               const SizedBox(height: 16),
               search,
+              const SizedBox(height: 12),
+              _viewSwitch(icons: false),
               const SizedBox(height: 14),
               Wrap(
                 spacing: 8,
@@ -877,8 +948,10 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
                   alignment: Alignment.centerRight,
                   child: _categoryMenuButton(),
                 ),
-              const SizedBox(height: 14),
-              _sortControl(),
+              if (view != 'authors') ...[
+                const SizedBox(height: 14),
+                _sortControl(),
+              ],
               const SizedBox(height: 14),
               if (visible.isEmpty) empty,
             ],
@@ -894,9 +967,9 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
             SizedBox(width: 230, child: _categories(palette)),
             const SizedBox(width: 24),
             Expanded(
-              child: _bookList(
-                palette,
+              child: shelfView(
                 visible,
+                true,
                 detail,
                 padding: const EdgeInsets.only(bottom: 28),
                 header: Column(
@@ -916,7 +989,15 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
                     ),
                     const SizedBox(height: 4),
                     Text(
-                      '${visible.length} книг · ${_sortLabel(effectiveSort).toLowerCase()}',
+                      [
+                        '${visible.where((b) => b.isBook).length} '
+                            '${_books(visible.where((b) => b.isBook).length)}',
+                        if (visible.any((b) => !b.isBook))
+                          'авторов и серий без книг: '
+                              '${visible.where((b) => !b.isBook).length}',
+                        if (view != 'authors')
+                          _sortLabel(effectiveSort).toLowerCase(),
+                      ].join(' · '),
                       style: TextStyle(fontSize: 13, color: palette.muted),
                     ),
                     const SizedBox(height: 16),
@@ -924,7 +1005,15 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
                     const SizedBox(height: 12),
                     buttons,
                     const SizedBox(height: 12),
-                    _sortControl(),
+                    Row(
+                      children: [
+                        Flexible(child: _viewSwitch()),
+                        if (view != 'authors') ...[
+                          const SizedBox(width: 16),
+                          Expanded(child: _sortControl()),
+                        ],
+                      ],
+                    ),
                     const SizedBox(height: 18),
                     if (visible.isEmpty) empty,
                   ],
@@ -1984,6 +2073,7 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
           categories: {
             for (final id in selected) id: int.tryParse(ranks[id]!.text.trim()),
           },
+          kind: widget.book?.kind ?? 'book',
         ),
       );
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {

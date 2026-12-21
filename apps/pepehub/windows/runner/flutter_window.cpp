@@ -1,9 +1,28 @@
 #include "flutter_window.h"
 
 #include <optional>
+#include <thread>
 #include <flutter/standard_method_codec.h>
 
 #include "flutter/generated_plugin_registrant.h"
+#include "ocr.h"
+
+namespace {
+
+// Carries an OcrOutcome from a recognition thread to the window thread.
+constexpr UINT kOcrDoneMessage = WM_APP + 0x4F;
+
+std::wstring Wide(const std::string& value) {
+  if (value.empty()) return {};
+  const int size = MultiByteToWideChar(CP_UTF8, 0, value.data(),
+                                       static_cast<int>(value.size()), nullptr, 0);
+  std::wstring out(size, L'\0');
+  MultiByteToWideChar(CP_UTF8, 0, value.data(), static_cast<int>(value.size()),
+                      out.data(), size);
+  return out;
+}
+
+}  // namespace
 
 FlutterWindow::FlutterWindow(const flutter::DartProject& project)
     : project_(project) {}
@@ -43,6 +62,44 @@ bool FlutterWindow::OnCreate() {
           result->Success();
           PostMessage(GetHandle(), WM_CLOSE, 0, 0);
         } else { result->NotImplemented(); }
+      });
+  ocr_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+      flutter_controller_->engine()->messenger(), "app.pepehub/ocr",
+      &flutter::StandardMethodCodec::GetInstance());
+  ocr_channel_->SetMethodCallHandler(
+      [this](const flutter::MethodCall<flutter::EncodableValue>& call,
+             std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result) {
+        if (call.method_name() == "available") {
+          result->Success(flutter::EncodableValue(pepehub_ocr::Available(L"ru")));
+          return;
+        }
+        if (call.method_name() != "recognize") {
+          result->NotImplemented();
+          return;
+        }
+        const auto* parameters = call.arguments() ? std::get_if<flutter::EncodableMap>(call.arguments()) : nullptr;
+        auto text = [parameters](const char* key) {
+          if (!parameters) return std::string();
+          const auto entry = parameters->find(flutter::EncodableValue(key));
+          const auto* value = entry == parameters->end() ? nullptr : std::get_if<std::string>(&entry->second);
+          return value ? *value : std::string();
+        };
+        const std::wstring path = Wide(text("path"));
+        std::wstring language = Wide(text("language"));
+        if (path.empty()) { result->Error("arguments", "Expected an image path"); return; }
+        if (language.empty()) language = L"ru";
+        const int id = ++ocr_next_;
+        ocr_pending_[id] = std::move(result);
+        const HWND window = GetHandle();
+        // The recogniser blocks for a second or more: off the window thread.
+        std::thread([window, id, path, language]() {
+          auto* outcome = new OcrOutcome();
+          outcome->id = id;
+          outcome->ok = pepehub_ocr::Recognize(path, language, outcome->text, outcome->error);
+          if (!PostMessage(window, kOcrDoneMessage, 0, reinterpret_cast<LPARAM>(outcome))) {
+            delete outcome;
+          }
+        }).detach();
       });
   video_window_channel_ = std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
       flutter_controller_->engine()->messenger(), "pepehub/video-window",
@@ -119,6 +176,8 @@ void FlutterWindow::OnDestroy() {
   SetThreadExecutionState(ES_CONTINUOUS);
   video_window_channel_.reset();
   update_channel_.reset();
+  ocr_pending_.clear();
+  ocr_channel_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }
@@ -217,6 +276,19 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case kOcrDoneMessage: {
+      std::unique_ptr<OcrOutcome> outcome(reinterpret_cast<OcrOutcome*>(lparam));
+      const auto pending = ocr_pending_.find(outcome->id);
+      if (pending != ocr_pending_.end()) {
+        if (outcome->ok) {
+          pending->second->Success(flutter::EncodableValue(outcome->text));
+        } else {
+          pending->second->Error("ocr", outcome->error);
+        }
+        ocr_pending_.erase(pending);
+      }
+      return 0;
+    }
     case WM_DISPLAYCHANGE:
       if (video_fullscreen_) ResizeVideoFullscreen();
       break;

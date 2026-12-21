@@ -203,6 +203,17 @@ class _AboutAppSettingsState extends State<AboutAppSettings> {
         'Версия, система, пути и последние ошибки — чтобы приложить к сообщению о проблеме. Перед отправкой просмотрите текст: в путях бывают названия книг.',
         style: TextStyle(color: Theme.of(context).hintColor),
       ),
+      const SizedBox(height: 16),
+      Align(
+        alignment: Alignment.centerLeft,
+        child: TextButton.icon(
+          key: const ValueKey('about-licenses'),
+          onPressed: () =>
+              showLicensePage(context: context, applicationName: 'PepeHub'),
+          icon: const Icon(Icons.gavel_outlined),
+          label: const Text('Лицензии'),
+        ),
+      ),
     ],
   );
 }

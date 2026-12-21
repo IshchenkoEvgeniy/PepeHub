@@ -48,9 +48,11 @@ RecommendedBook card(
 void main() {
   late AppDatabase db;
   late RecommendationStore store;
-  setUp(() {
+  setUp(() async {
     db = AppDatabase(NativeDatabase.memory());
     store = RecommendationStore(Repository(db));
+    // These cover the ranked list; the author and cover views have their own.
+    await store.repository.setMeta('recommendations-view', 'list');
   });
   tearDown(() => db.close());
 
@@ -366,6 +368,7 @@ void main() {
       await store.saveBook(card('Book', description: description));
       await page(tester);
       await tester.ensureVisible(find.text('Book'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Book'));
       await tester.pumpAndSettle();
       expect(find.byType(RecommendationDetailPage), findsOneWidget);

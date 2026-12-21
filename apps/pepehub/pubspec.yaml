@@ -69,6 +69,7 @@ flutter:
     - assets/fonts/PTSans-OFL.txt
     - assets/fonts/Roboto-OFL.txt
     - assets/fonts/OpenSans-OFL.txt
+    - assets/licenses/
   fonts:
     - family: Manrope
       fonts:

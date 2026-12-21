@@ -27,6 +27,7 @@ import 'video/video_repository.dart';
 import 'video/video_session.dart';
 import 'video/video_player_page.dart';
 import 'video/video_mini_player.dart';
+import 'ui/third_party_licenses.dart';
 
 Future<void> main([List<String> args = const []]) {
   // The unpacked new version installs itself over the old one; see
@@ -47,6 +48,7 @@ Future<void> startPepeHub({
 }) async {
   WidgetsFlutterBinding.ensureInitialized();
   ErrorLog.install();
+  registerThirdPartyLicenses();
   unawaited(_attachErrorLog());
   // Paint immediately; the library opens behind a lightweight screen.
   runApp(const _StartupScreen());

@@ -101,9 +101,21 @@ class RecommendationCategory {
       RecommendationCategory(value['id'] as String, value['name'] as String);
 }
 
+/// What a recommendation names: one book, an author whose books are still to
+/// be chosen, or a series of an author.
+const recommendationKinds = {
+  'book': 'Книга',
+  'author': 'Автор',
+  'series': 'Серия',
+};
+
 class RecommendedBook {
   final String id, notes, createdAt;
   final CatalogBook catalog;
+
+  /// 'book', 'author' or 'series'. An author or a series keeps its name in
+  /// the catalog title (a series also its author) until books are chosen.
+  final String kind;
 
   /// Each category owns its optional top position; a book can belong to many.
   final Map<String, int?> categories;
@@ -113,13 +125,22 @@ class RecommendedBook {
     required this.notes,
     required this.categories,
     required this.createdAt,
+    this.kind = 'book',
   });
-  RecommendedBook withCatalog(CatalogBook next) => RecommendedBook(
+  bool get isBook => kind == 'book';
+  RecommendedBook withCatalog(CatalogBook next) => copyWith(catalog: next);
+  RecommendedBook copyWith({
+    CatalogBook? catalog,
+    String? notes,
+    Map<String, int?>? categories,
+    String? kind,
+  }) => RecommendedBook(
     id: id,
-    catalog: next,
-    notes: notes,
-    categories: categories,
+    catalog: catalog ?? this.catalog,
+    notes: notes ?? this.notes,
+    categories: categories ?? this.categories,
     createdAt: createdAt,
+    kind: kind ?? this.kind,
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -127,6 +148,8 @@ class RecommendedBook {
     'notes': notes,
     'categories': categories,
     'createdAt': createdAt,
+    // Absent for books, so older versions read the shelf unchanged.
+    if (kind != 'book') 'kind': kind,
   };
   factory RecommendedBook.fromJson(Map<String, dynamic> value) =>
       RecommendedBook(
@@ -137,6 +160,9 @@ class RecommendedBook {
         notes: value['notes'] as String,
         createdAt: value['createdAt'] as String,
         categories: Map<String, int?>.from(value['categories'] as Map),
+        kind: recommendationKinds.containsKey(value['kind'])
+            ? value['kind'] as String
+            : 'book',
       );
 }
 
@@ -321,11 +347,7 @@ class RecommendationStore {
               if (b.id != bookId)
                 b
               else
-                RecommendedBook(
-                  id: b.id,
-                  catalog: b.catalog,
-                  notes: b.notes,
-                  createdAt: b.createdAt,
+                b.copyWith(
                   categories: {for (final id in selected) id: b.categories[id]},
                 ),
           ]),
@@ -362,13 +384,7 @@ class RecommendationStore {
           if (!ranks.containsKey(b.id))
             b
           else
-            RecommendedBook(
-              id: b.id,
-              catalog: b.catalog,
-              notes: b.notes,
-              createdAt: b.createdAt,
-              categories: {...b.categories, categoryId: ranks[b.id]},
-            ),
+            b.copyWith(categories: {...b.categories, categoryId: ranks[b.id]}),
       ]),
     );
   }
@@ -410,6 +426,46 @@ class RecommendationStore {
           ),
         );
       });
+
+  /// Adds many recommendations in one write: an imported list, or the books
+  /// chosen for an author. A card already on the shelf (the same source card)
+  /// is skipped, so repeating an import adds nothing twice. [replace] swaps
+  /// existing entries in the same write. Returns how many were added.
+  Future<int> addMany(
+    List<RecommendedBook> incoming, {
+    Map<String, RecommendedBook> replace = const {},
+  }) => _change((shelf) async {
+    final valid = shelf.categories.map((c) => c.id).toSet();
+    final known = {
+      for (final b in shelf.books)
+        if (b.catalog.sourceId.isNotEmpty)
+          '${b.catalog.source}:${b.catalog.sourceId}',
+    };
+    final ids = shelf.books.map((b) => b.id).toSet();
+    final added = <RecommendedBook>[];
+    for (final book in incoming) {
+      if (book.catalog.title.trim().isEmpty || !ids.add(book.id)) continue;
+      final key = '${book.catalog.source}:${book.catalog.sourceId}';
+      if (book.catalog.sourceId.isNotEmpty && !known.add(key)) continue;
+      added.add(
+        book.copyWith(
+          categories: {
+            for (final e in book.categories.entries)
+              if (valid.contains(e.key)) e.key: e.value,
+          },
+        ),
+      );
+    }
+    if (added.isEmpty && replace.isEmpty) return 0;
+    await _write(
+      RecommendationShelf(shelf.categories, [
+        for (final b in shelf.books) replace[b.id] ?? b,
+        ...added,
+      ]),
+    );
+    return added.length;
+  });
+
   Future<void> deleteBook(String id) => _change(
     (shelf) async => _write(
       RecommendationShelf(

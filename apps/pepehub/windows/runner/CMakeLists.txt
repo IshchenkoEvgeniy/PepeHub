@@ -34,6 +34,15 @@ target_compile_definitions(${BINARY_NAME} PRIVATE "NOMINMAX")
 # dependencies here.
 target_link_libraries(${BINARY_NAME} PRIVATE flutter flutter_wrapper_app)
 target_link_libraries(${BINARY_NAME} PRIVATE "dwmapi.lib")
+
+# Screenshot text recognition through Windows.Media.Ocr. C++/WinRT throws
+# exceptions, so it is built apart from the runner's standard settings.
+add_library(pepehub_ocr STATIC "ocr.cpp")
+target_compile_features(pepehub_ocr PUBLIC cxx_std_17)
+target_compile_options(pepehub_ocr PRIVATE /EHsc /W3 /permissive- /bigobj)
+target_compile_definitions(pepehub_ocr PRIVATE "NOMINMAX" "WIN32_LEAN_AND_MEAN")
+target_link_libraries(pepehub_ocr PRIVATE "windowsapp.lib")
+target_link_libraries(${BINARY_NAME} PRIVATE pepehub_ocr)
 target_include_directories(${BINARY_NAME} PRIVATE "${CMAKE_SOURCE_DIR}")
 
 # Run the Flutter tool portions of the build. This must not be removed.
