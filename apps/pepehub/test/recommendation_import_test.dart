@@ -8,6 +8,7 @@ import 'package:http/testing.dart';
 import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
 import 'package:pepehub/recommendations/book_catalog.dart';
+import 'package:pepehub/recommendations/recommendation_board.dart';
 import 'package:pepehub/recommendations/recommendation_import.dart';
 import 'package:pepehub/recommendations/recommendation_store.dart';
 import 'package:pepehub/ui/recommendation_expand_page.dart';
@@ -465,6 +466,176 @@ void main() {
       expect(updated.catalog.title, 'МИФические приключения');
       expect(updated.catalog.data['importedAs'], 'Мифическая серия');
       expect(updated.catalog.authors, ['Роберт Линн Асприн']);
+    });
+
+    testWidgets(
+      'the series window shows its series and what is read; the chip opens all the author\'s books',
+      (tester) async {
+        phone(tester);
+        await store.load();
+        final entry = importedToRecommendation(
+          parseRecommendationList('Асприн (Мифическая серия)').single,
+          id: 'myth',
+          categories: const {},
+          createdAt: '2026-12-21T00:00:00Z',
+        );
+        await store.addMany([entry]);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: RecommendationExpandPage(
+              store: store,
+              catalog: BookCatalog(inventaire(), interval: Duration.zero),
+              entry: entry,
+              progress: progressLookup([
+                (
+                  title: 'МИФОуказания',
+                  authors: 'Роберт Асприн',
+                  status: 'finished',
+                ),
+              ]),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.textContaining('Серия · Асприн'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('expand-section-wd:Q6949110')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('expand-section-wd:Q17065971')),
+          findsNothing,
+        );
+        expect(find.text('1982 · прочитано'), findsOneWidget);
+        expect(find.textContaining('прочитано 1'), findsOneWidget);
+
+        await tester.tap(find.byKey(const ValueKey('expand-all-books')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('expand-section-wd:Q17065971')),
+          findsOneWidget,
+        );
+        expect(find.textContaining('Вне серий'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+    );
+
+    testWidgets('a waiting author opens his window on tap, no pick buttons', (
+      tester,
+    ) async {
+      phone(tester);
+      await store.load();
+      await store.addMany([
+        importedToRecommendation(
+          parseRecommendationList('Асприн').single,
+          id: 'asprin',
+          categories: const {},
+          createdAt: '2026-12-21T00:00:00Z',
+        ),
+      ]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RecommendationsPage(
+            store: store,
+            catalog: BookCatalog(inventaire(), interval: Duration.zero),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Подобрать'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('recommendation-entry-asprin')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(RecommendationExpandPage), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('expand-section-wd:Q17065971')),
+        findsOneWidget,
+      );
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      // The rest is in the row's menu.
+      await tester.tap(
+        find.byKey(const ValueKey('recommendation-entry-menu-asprin')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Книги автора'), findsOneWidget);
+      expect(find.text('Убрать автора'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a book page opens its series and its author', (tester) async {
+      phone(tester);
+      final shelf = await store.load();
+      final cat = shelf.categories.first.id;
+      final book = RecommendedBook(
+        id: 'b1',
+        catalog: CatalogBook(
+          source: 'inventaire',
+          sourceId: 'wd:Q4177635',
+          sourceUrl: '',
+          data: {
+            'title': 'Ещё один великолепный МИФ',
+            'authors': ['Роберт Линн Асприн'],
+            'series': 'МИФические приключения',
+            'seriesIndex': 1,
+          },
+        ),
+        notes: '',
+        categories: {cat: 1},
+        createdAt: '2026-12-21T00:00:00Z',
+      );
+      await store.addMany([book]);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: RecommendationDetailPage(
+            store: store,
+            catalog: BookCatalog(inventaire(), interval: Duration.zero),
+            book: book,
+            categories: shelf.categories,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('recommendation-open-series')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('recommendation-open-series')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(RecommendationExpandPage), findsOneWidget);
+      // The book itself is on the shelf already: shown as picked.
+      expect(find.text('1978 · подобрана'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('expand-section-wd:Q17065971')),
+        findsNothing,
+      );
+      expect(find.text('Добавить 1'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('expand-add')));
+      await tester.pumpAndSettle();
+      final saved = await store.load();
+      // Only the new book is added, into the book's collection; no stray
+      // series record appears.
+      expect(saved.books.map((b) => b.catalog.title), [
+        'Ещё один великолепный МИФ',
+        'МИФОуказания',
+      ]);
+      expect(saved.books.last.categories.keys, [cat]);
+      expect(saved.books.every((b) => b.id.isNotEmpty && b.isBook), isTrue);
+
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('recommendation-open-author')),
+      );
+      await tester.tap(
+        find.byKey(const ValueKey('recommendation-open-author')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('expand-section-wd:Q17065971')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('an author with chosen books leaves «Ждут выбора»', (

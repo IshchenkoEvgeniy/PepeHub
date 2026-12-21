@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -133,6 +134,14 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     }
   }
 
+  /// Cards follow the mouse at once on a computer, a long press on a phone.
+  bool get _mouseDrag => switch (defaultTargetPlatform) {
+    TargetPlatform.windows ||
+    TargetPlatform.linux ||
+    TargetPlatform.macOS => true,
+    _ => false,
+  };
+
   Future<void> _view(RecommendedBook book) async {
     await Navigator.push<void>(
       context,
@@ -142,6 +151,8 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
           catalog: widget.catalog,
           book: book,
           categories: shelf!.categories,
+          library: widget.library,
+          progress: widget.progress,
         ),
       ),
     );
@@ -641,12 +652,16 @@ class RecommendationDetailPage extends StatefulWidget {
   final BookCatalog catalog;
   final RecommendedBook book;
   final List<RecommendationCategory> categories;
+  final LibraryLookup? library;
+  final ProgressLookup? progress;
   const RecommendationDetailPage({
     super.key,
     required this.store,
     required this.catalog,
     required this.book,
     required this.categories,
+    this.library,
+    this.progress,
   });
   @override
   State<RecommendationDetailPage> createState() =>
@@ -695,6 +710,50 @@ class _RecommendationDetailPageState extends State<RecommendationDetailPage> {
     }
   }
 
+  /// Opens the window of the book's author, or of its series.
+  Future<void> _openRelated(String kind) async {
+    final author = book.catalog.authors.firstOrNull ?? '';
+    final series = '${book.catalog.data['series'] ?? ''}'.trim();
+    await Navigator.push<int>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => RecommendationExpandPage(
+          store: widget.store,
+          catalog: widget.catalog,
+          library: widget.library,
+          progress: widget.progress,
+          entry: RecommendedBook(
+            id: '',
+            kind: kind,
+            catalog: CatalogBook(
+              source: 'manual',
+              sourceId: '',
+              sourceUrl: '',
+              data: {
+                'title': kind == 'author' ? author : series,
+                'authors': kind == 'author' ? <String>[] : [author],
+                if (kind == 'series') 'series': series,
+              },
+            ),
+            notes: '',
+            // Books added from here join the book's own collections.
+            categories: {for (final c in book.categories.keys) c: null},
+            createdAt: '',
+          ),
+        ),
+      ),
+    );
+    if (!mounted) return;
+    final next = await widget.store.load();
+    final updated = next.books.where((b) => b.id == book.id).firstOrNull;
+    if (mounted && updated != null) {
+      setState(() {
+        book = updated;
+        categories = next.categories;
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) => PepeSubpage(
     title: 'Рекомендация',
@@ -716,6 +775,28 @@ class _RecommendationDetailPageState extends State<RecommendationDetailPage> {
       children: [
         if (opening) const LinearProgressIndicator(),
         RecommendationDetails(book: book, categories: categories, onEdit: null),
+        if (book.catalog.authors.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if ('${book.catalog.data['series'] ?? ''}'.trim().isNotEmpty)
+                OutlinedButton.icon(
+                  key: const ValueKey('recommendation-open-series'),
+                  onPressed: () => _openRelated('series'),
+                  icon: const Icon(Icons.collections_bookmark_outlined),
+                  label: Text('Серия «${book.catalog.data['series']}»'),
+                ),
+              OutlinedButton.icon(
+                key: const ValueKey('recommendation-open-author'),
+                onPressed: () => _openRelated('author'),
+                icon: const Icon(Icons.person_outline),
+                label: Text('Все книги: ${book.catalog.authors.first}'),
+              ),
+            ],
+          ),
+        ],
       ],
     ),
   );

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -345,6 +346,37 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('on a computer a card follows the mouse at once', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    try {
+      size(tester, const Size(1800, 1000));
+      await store.saveBook(card('A'));
+      await page(tester);
+      final from = tester.getCenter(
+        find.byKey(const ValueKey('recommendation-card-A')),
+      );
+      final to = tester.getCenter(
+        find.byKey(const ValueKey('board-column-queue')),
+      );
+      // No hold first: the mouse is pressed and moved.
+      final gesture = await tester.startGesture(
+        from,
+        kind: PointerDeviceKind.mouse,
+      );
+      for (var step = 1; step <= 12; step++) {
+        await gesture.moveTo(from + (to - from) * (step / 12));
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect((await store.load()).books.single.stage, recommendationQueue);
+      expect(find.text('В ОЧЕРЕДИ · 1'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    } finally {
+      debugDefaultTargetPlatformOverride = null;
+    }
+  });
 
   testWidgets('reading and finished books come from the library, not by hand', (
     tester,

@@ -456,7 +456,10 @@ extension _RecommendationBoardViews on _RecommendationsPageState {
         child: InkWell(
           key: ValueKey('recommendation-entry-${entry.id}'),
           borderRadius: BorderRadius.circular(12),
-          onTap: () => _entryActions(entry),
+          // The row opens the author's or the series' window; the menu holds
+          // the rest. A name the catalog does not know opens the menu.
+          onTap: () => entry.notFound ? _entryActions(entry) : _expand(entry),
+          onLongPress: () => _entryActions(entry),
           child: Padding(
             padding: const EdgeInsets.fromLTRB(8, 6, 6, 6),
             child: Row(
@@ -500,25 +503,20 @@ extension _RecommendationBoardViews on _RecommendationsPageState {
                   ),
                 ),
                 const SizedBox(width: 6),
-                entry.notFound
-                    ? TextButton(
-                        onPressed: () => _renameEntry(entry),
-                        child: const Text('Исправить'),
-                      )
-                    : FilledButton(
-                        key: ValueKey('recommendation-pick-${entry.id}'),
-                        style: FilledButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          textStyle: const TextStyle(
-                            fontFamily: AppFonts.body,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                          ),
-                        ),
-                        onPressed: () => _expand(entry),
-                        child: const Text('Подобрать'),
-                      ),
+                if (entry.notFound)
+                  TextButton(
+                    onPressed: () => _renameEntry(entry),
+                    child: const Text('Исправить'),
+                  )
+                else
+                  IconButton(
+                    key: ValueKey('recommendation-entry-menu-${entry.id}'),
+                    tooltip: 'Ещё',
+                    visualDensity: VisualDensity.compact,
+                    color: palette.muted,
+                    onPressed: () => _entryActions(entry),
+                    icon: const Icon(Icons.more_vert, size: 20),
+                  ),
               ],
             ),
           ),
@@ -540,8 +538,10 @@ extension _RecommendationBoardViews on _RecommendationsPageState {
               subtitle: Text(entry.kind == 'author' ? 'Автор' : 'Серия'),
             ),
             ListTile(
-              leading: const Icon(Icons.library_add_check_outlined),
-              title: const Text('Подобрать книги'),
+              leading: const Icon(Icons.menu_book_outlined),
+              title: Text(
+                entry.kind == 'author' ? 'Книги автора' : 'Книги серии',
+              ),
               onTap: () => Navigator.pop(context, 'expand'),
             ),
             ListTile(
@@ -756,22 +756,40 @@ extension _RecommendationBoardViews on _RecommendationsPageState {
         child: _bookCardBody(palette, book, trailing: _bookMenuButton(book, s)),
       ),
     );
-    final draggable = LongPressDraggable<String>(
-      key: ValueKey('recommendation-card-${book.id}'),
-      data: book.id,
-      onDragStarted: () => _update(() => dragging = book.id),
-      onDragUpdate: _dragScroll,
-      onDragEnd: (_) => _update(() => dragging = null),
-      onDraggableCanceled: (_, _) => _update(() => dragging = null),
-      feedback: Material(
-        color: palette.raised,
-        elevation: 8,
-        borderRadius: BorderRadius.circular(12),
-        child: SizedBox(width: width, child: _bookCardBody(palette, book)),
-      ),
-      childWhenDragging: Opacity(opacity: .35, child: card),
-      child: card,
+    final feedback = Material(
+      color: palette.raised,
+      elevation: 8,
+      borderRadius: BorderRadius.circular(12),
+      child: SizedBox(width: width, child: _bookCardBody(palette, book)),
     );
+    final key = ValueKey('recommendation-card-${book.id}');
+    void started() => _update(() => dragging = book.id);
+    void ended() => _update(() => dragging = null);
+    // A mouse drags at once, as on any desktop board; a finger holds
+    // first, so that a swipe still scrolls the column.
+    final draggable = _mouseDrag
+        ? Draggable<String>(
+            key: key,
+            data: book.id,
+            onDragStarted: started,
+            onDragUpdate: _dragScroll,
+            onDragEnd: (_) => ended(),
+            onDraggableCanceled: (_, _) => ended(),
+            feedback: feedback,
+            childWhenDragging: Opacity(opacity: .35, child: card),
+            child: MouseRegion(cursor: SystemMouseCursors.grab, child: card),
+          )
+        : LongPressDraggable<String>(
+            key: key,
+            data: book.id,
+            onDragStarted: started,
+            onDragUpdate: _dragScroll,
+            onDragEnd: (_) => ended(),
+            onDraggableCanceled: (_, _) => ended(),
+            feedback: feedback,
+            childWhenDragging: Opacity(opacity: .35, child: card),
+            child: card,
+          );
     // Dropped on a card: the book goes before it (a new place in the top,
     // or a new column at that place).
     return DragTarget<String>(
@@ -851,6 +869,7 @@ extension _RecommendationBoardViews on _RecommendationsPageState {
           catalog: widget.catalog,
           entry: entry,
           library: widget.library,
+          progress: widget.progress,
         ),
       ),
     );

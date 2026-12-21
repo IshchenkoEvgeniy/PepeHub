@@ -375,8 +375,17 @@ try {
             Write-Note "Коммит: Release $newVersion+$newBuild ($($staged.Count) файлов)"
         }
         Write-Note "Отправляю ветку $branch..."
-        & git -C $releaseRoot push -u origin $branch
-        if ($LASTEXITCODE -ne 0) { Write-Note 'git push не удался: выпуск опубликован, отправьте коммит вручную.' Yellow }
+        # git reports a push on stderr even when it succeeds ("To https://…");
+        # Get-Git judges it by the exit code, so that report stops nothing.
+        $pushed = @(Get-Git @('push', '-u', 'origin', $branch) -AllowFailure)
+        $local = @(Get-Git @('rev-parse', 'HEAD') -AllowFailure)
+        $remote = @(Get-Git @('rev-parse', "origin/$branch") -AllowFailure)
+        if ($local.Count -gt 0 -and $remote.Count -gt 0 -and $local[0] -eq $remote[0]) {
+            Write-Note "Ветка $branch на GitHub совпадает с локальной."
+        } else {
+            Write-Note 'git push не удался: выпуск опубликован, отправьте коммит вручную.' Yellow
+            $pushed | ForEach-Object { Write-Note $_ Yellow }
+        }
     }
 
     Write-Host ''
