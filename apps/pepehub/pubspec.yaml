@@ -1,7 +1,7 @@
 name: pepehub
 description: "Offline personal library, reader and activity journal."
 publish_to: 'none'
-version: 0.38.1+150
+version: 0.39.0+151
 
 environment:
   sdk: ^3.13.3
