@@ -528,9 +528,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/main.dart": {
-    "mtime": 1794330405.8383808,
-    "seen": 1795159690.6286538,
-    "ast_hash": "c1b78ee6f6ce984f6c140a709665af87",
+    "mtime": 1797865884.6312733,
+    "seen": 1797866264.2139716,
+    "ast_hash": "37fa95efcb55c77a7dc080032424f8cb",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/media/android_book_files.dart": {
@@ -1044,9 +1044,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/lib/ui/app_preferences.dart": {
-    "mtime": 1796728445.9291773,
-    "seen": 1796729391.4733222,
-    "ast_hash": "91245da3ec44a7f06682852a8c49815f",
+    "mtime": 1797865887.3988287,
+    "seen": 1797866264.2142596,
+    "ast_hash": "fc8508debd6cef06bbe95c48ce63fd0b",
     "semantic_hash": ""
   },
   "apps/pepehub/lib/ui/app_theme.dart": {
@@ -1710,9 +1710,9 @@
     "semantic_hash": ""
   },
   "apps/pepehub/pubspec.yaml": {
-    "mtime": 1797860436.5150113,
-    "seen": 1797863711.6351023,
-    "ast_hash": "a98b9b2ea16f3ffb3a6c1aac480772b4",
+    "mtime": 1797865878.2477975,
+    "seen": 1797866264.2146025,
+    "ast_hash": "aa2294fa0da04861d17b68d24a42aab6",
     "semantic_hash": ""
   },
   "apps/pepehub/test/android_book_files_test.dart": {
@@ -5979,6 +5979,42 @@
     "mtime": 1797865094.0777879,
     "seen": 1797865335.238621,
     "ast_hash": "b7c31da2d23561f96abd102c0973985c",
+    "semantic_hash": ""
+  },
+  "apps/pepehub/lib/ui/third_party_licenses.dart": {
+    "mtime": 1797865888.4283183,
+    "seen": 1797866264.2144077,
+    "ast_hash": "0df471877b2ecef29c24ec52df27cb6a",
+    "semantic_hash": ""
+  },
+  "apps/pepehub/test/third_party_licenses_test.dart": {
+    "mtime": 1797865890.1837819,
+    "seen": 1797866264.214896,
+    "ast_hash": "ba3a540aff13a3199d5dd48de8568916",
+    "semantic_hash": ""
+  },
+  "apps/pepehub/assets/licenses/apache-2.0.txt": {
+    "mtime": 1797865862.2777343,
+    "seen": 1797866264.2150674,
+    "ast_hash": "3b83ef96387f14655fc854ddc3c6bd57",
+    "semantic_hash": ""
+  },
+  "apps/pepehub/assets/licenses/leptonica.txt": {
+    "mtime": 1797865862.8048143,
+    "seen": 1797866264.2150693,
+    "ast_hash": "809b282cea2df68975fbe0ffe02b560f",
+    "semantic_hash": ""
+  },
+  "apps/pepehub/assets/licenses/libjpeg-turbo.txt": {
+    "mtime": 1797865863.399763,
+    "seen": 1797866264.2150705,
+    "ast_hash": "d21daef3b4b318f77062055059c72934",
+    "semantic_hash": ""
+  },
+  "apps/pepehub/assets/licenses/libpng.txt": {
+    "mtime": 1797865863.991067,
+    "seen": 1797866264.215072,
+    "ast_hash": "9dc350edbbbee660c7d9af79487168f2",
     "semantic_hash": ""
   },
   "package-lock.json": {

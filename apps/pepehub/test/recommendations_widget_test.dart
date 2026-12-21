@@ -20,8 +20,6 @@ void main() {
     db = AppDatabase(NativeDatabase.memory());
     repo = Repository(db);
     store = RecommendationStore(repo);
-    // These cover the ranked list; the author and cover views have their own.
-    await repo.setMeta('recommendations-view', 'list');
   });
   tearDown(() => db.close());
 
@@ -30,6 +28,14 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+  }
+
+  /// «+» opens the add sheet; then one of its actions.
+  Future<void> add(WidgetTester tester, String action) async {
+    await tester.tap(find.byKey(const ValueKey('recommendation-add')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(action));
+    await tester.pumpAndSettle();
   }
 
   BookCatalog emptyCatalog() => BookCatalog(
@@ -73,8 +79,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Добавить вручную'));
-      await tester.pumpAndSettle();
+      await add(tester, 'Добавить вручную');
       await tester.enterText(
         find.byKey(const ValueKey('recommendation-title')),
         'Мой будущий роман',
@@ -181,8 +186,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Найти книгу в интернете'));
-      await tester.pumpAndSettle();
+      await add(tester, 'Найти книгу в интернете');
       await tester.enterText(find.byType(TextField), 'Found book');
       await tester.tap(find.text('Искать'));
       await tester.pumpAndSettle();
@@ -272,10 +276,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.widgetWithText(ChoiceChip, 'Без категории'));
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('recommendation-tab-')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('recommendation-tab-')));
     await tester.pumpAndSettle();
     expect(find.text('С категорией'), findsNothing);
-    expect(find.text('Без категории'), findsNWidgets(2));
+    expect(find.text('Без категории'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }

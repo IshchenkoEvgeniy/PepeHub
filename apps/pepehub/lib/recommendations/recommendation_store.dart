@@ -109,6 +109,9 @@ const recommendationKinds = {
   'series': 'Серия',
 };
 
+/// The only stage a recommendation keeps by hand: «В очереди».
+const recommendationQueue = 'queue';
+
 class RecommendedBook {
   final String id, notes, createdAt;
   final CatalogBook catalog;
@@ -119,6 +122,11 @@ class RecommendedBook {
 
   /// Each category owns its optional top position; a book can belong to many.
   final Map<String, int?> categories;
+
+  /// The board stage a book was moved to by hand: [recommendationQueue], or
+  /// null for «Подобраны». «Читаю» and «Прочитано» come from the files and
+  /// the library, never from here.
+  final String? stage;
   const RecommendedBook({
     required this.id,
     required this.catalog,
@@ -126,14 +134,19 @@ class RecommendedBook {
     required this.categories,
     required this.createdAt,
     this.kind = 'book',
+    this.stage,
   });
   bool get isBook => kind == 'book';
+
+  /// The catalog did not know this author or series when books were picked.
+  bool get notFound => catalog.data['catalogNotFound'] == true;
   RecommendedBook withCatalog(CatalogBook next) => copyWith(catalog: next);
   RecommendedBook copyWith({
     CatalogBook? catalog,
     String? notes,
     Map<String, int?>? categories,
     String? kind,
+    String? Function()? stage,
   }) => RecommendedBook(
     id: id,
     catalog: catalog ?? this.catalog,
@@ -141,6 +154,7 @@ class RecommendedBook {
     categories: categories ?? this.categories,
     createdAt: createdAt,
     kind: kind ?? this.kind,
+    stage: stage == null ? this.stage : stage(),
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -150,6 +164,7 @@ class RecommendedBook {
     'createdAt': createdAt,
     // Absent for books, so older versions read the shelf unchanged.
     if (kind != 'book') 'kind': kind,
+    if (stage != null) 'stage': stage,
   };
   factory RecommendedBook.fromJson(Map<String, dynamic> value) =>
       RecommendedBook(
@@ -163,6 +178,9 @@ class RecommendedBook {
         kind: recommendationKinds.containsKey(value['kind'])
             ? value['kind'] as String
             : 'book',
+        stage: value['stage'] == recommendationQueue
+            ? recommendationQueue
+            : null,
       );
 }
 
@@ -283,15 +301,7 @@ class RecommendationStore {
       });
   Future<void> deleteCategory(String id) => _change((shelf) async {
     final books = shelf.books
-        .map(
-          (b) => RecommendedBook(
-            id: b.id,
-            catalog: b.catalog,
-            notes: b.notes,
-            createdAt: b.createdAt,
-            categories: {...b.categories}..remove(id),
-          ),
-        )
+        .map((b) => b.copyWith(categories: {...b.categories}..remove(id)))
         .toList();
     await _write(
       RecommendationShelf(
@@ -464,6 +474,39 @@ class RecommendationStore {
       ]),
     );
     return added.length;
+  });
+
+  /// Moves a book to «В очереди» ([recommendationQueue]) or back to
+  /// «Подобраны» (null). Authors and series have no stage.
+  Future<void> setStage(String id, String? stage) => _change((shelf) async {
+    if (stage != null && stage != recommendationQueue) {
+      throw ArgumentError('Неизвестный этап');
+    }
+    final book = shelf.books.where((b) => b.id == id).firstOrNull;
+    if (book == null) throw StateError('Рекомендация удалена');
+    if (!book.isBook) throw StateError('Сначала подберите книги');
+    if (book.stage == stage) return;
+    await _write(
+      RecommendationShelf(shelf.categories, [
+        for (final b in shelf.books)
+          b.id == id ? b.copyWith(stage: () => stage) : b,
+      ]),
+    );
+  });
+
+  /// Remembers that the catalog did not know an author or series, so the
+  /// board shows it under «Не найдены» instead of offering it again.
+  Future<void> setNotFound(String id, bool notFound) => _change((shelf) async {
+    final book = shelf.books.where((b) => b.id == id).firstOrNull;
+    if (book == null || book.notFound == notFound) return;
+    final data = {...book.catalog.data};
+    notFound ? data['catalogNotFound'] = true : data.remove('catalogNotFound');
+    await _write(
+      RecommendationShelf(shelf.categories, [
+        for (final b in shelf.books)
+          b.id == id ? b.withCatalog(b.catalog.withData(data)) : b,
+      ]),
+    );
   });
 
   Future<void> deleteBook(String id) => _change(

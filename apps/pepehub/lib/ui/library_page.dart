@@ -17,6 +17,7 @@ import '../video/media_library.dart';
 import '../library/library_backup.dart';
 import '../video/video_library_page.dart';
 import '../video/video_repository.dart';
+import '../recommendations/recommendation_board.dart';
 import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_store.dart';
 import '../recommendations/book_catalog.dart';
@@ -182,6 +183,27 @@ class _LibraryPageState extends State<LibraryPage> {
       ]);
     }
     return _lookup!;
+  }
+
+  /// «Читаю» and «Прочитано» of the recommendations board: every card,
+  /// the file shelves' started books included, not only the library.
+  Object? _progressEntries;
+  ProgressLookup? _progress;
+  ProgressLookup _recommendationProgress() {
+    final entries = personalLibrary.entries;
+    if (!identical(entries, _progressEntries) || _progress == null) {
+      _progressEntries = entries;
+      _progress = progressLookup([
+        for (final e in entries)
+          if (!isLibraryDeleted(e.item))
+            (
+              title: e.item.title,
+              authors: e.item.authors,
+              status: libraryStatus(e.item),
+            ),
+      ]);
+    }
+    return _progress!;
   }
 
   /// Copies of everything on the user's Google Drive.
@@ -1795,6 +1817,7 @@ class _LibraryPageState extends State<LibraryPage> {
         navigation: _navigation,
         onCompleted: _archiveRecommendation,
         library: _recommendationLibrary(),
+        progress: _recommendationProgress(),
       );
     }
     if (metadataSection) {

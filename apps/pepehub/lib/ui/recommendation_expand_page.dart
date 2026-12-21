@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/repository.dart';
 import '../diagnostics/user_message.dart';
 import '../recommendations/book_catalog.dart';
+import '../recommendations/recommendation_board.dart';
 import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_store.dart';
 import 'pepe_widgets.dart';
@@ -123,17 +124,7 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
       final result = await widget.catalog.authorBibliography(next);
       if (!mounted || author != next) return;
       final focus = _focus;
-      CatalogSeries? match;
-      if (focus.isNotEmpty) {
-        var best = 0.0;
-        for (final s in result.series) {
-          final score = titleMatch(focus, s.name);
-          if (score > best && score >= .5) {
-            best = score;
-            match = s;
-          }
-        }
-      }
+      final match = matchSeries(focus, result);
       setState(() {
         works = result;
         loading = false;
@@ -195,30 +186,11 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
             createdAt: now,
           ),
     ];
-    // The entry takes the catalog's spelling, so the author's books group
-    // under it; what the list said stays in importedAs.
     final entry = widget.entry;
-    final chosenSeries = {
+    final updated = chosenEntry(entry, who, {
       for (final s in result.series)
         if (s.books.any((b) => selected.contains(b.sourceId))) s.name,
-    };
-    final newTitle = entry.kind == 'author'
-        ? who.name
-        : chosenSeries.length == 1
-        ? chosenSeries.first
-        : entry.catalog.title;
-    final updated = entry.withCatalog(
-      entry.catalog.withData({
-        ...entry.catalog.data,
-        'title': newTitle,
-        if (entry.kind == 'series') 'series': newTitle,
-        if (entry.kind == 'series') 'authors': [who.name],
-        'catalogAuthor': who.id,
-        if (newTitle != entry.catalog.title &&
-            entry.catalog.data['importedAs'] == null)
-          'importedAs': entry.catalog.title,
-      }),
-    );
+    });
     try {
       final added = await widget.store.addMany(
         books,

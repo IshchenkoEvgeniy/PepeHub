@@ -364,6 +364,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('recommendation-add')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('recommendation-import')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -400,9 +402,9 @@ void main() {
         ),
         isTrue,
       );
-      // The author view shows the author waiting for books.
+      // The board shows the author waiting for books to be chosen.
       expect(find.text('Трой Деннинг'), findsOneWidget);
-      expect(find.text('книги ещё не выбраны'), findsWidgets);
+      expect(find.text('ЖДУТ ВЫБОРА · 2'), findsOneWidget);
     });
 
     testWidgets('a series entry turns into its books in reading order', (
@@ -465,7 +467,7 @@ void main() {
       expect(updated.catalog.authors, ['Роберт Линн Асприн']);
     });
 
-    testWidgets('authors view joins spellings and orders a series', (
+    testWidgets('an author with chosen books leaves «Ждут выбора»', (
       tester,
     ) async {
       // Tall enough for the header and the opened author at once.
@@ -513,27 +515,16 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Асприн'), findsOneWidget);
-      expect(find.textContaining('2 книги · серий: 1'), findsOneWidget);
-      expect(find.textContaining('в библиотеке: 1'), findsOneWidget);
-      await tester.tap(find.text('Асприн'));
-      await tester.pumpAndSettle();
-      final first = tester.getTopLeft(
-        find.text('1. Ещё один великолепный МИФ'),
-      );
-      final second = tester.getTopLeft(find.text('2. МИФОтолкования'));
-      expect(first.dy, lessThan(second.dy));
-      expect(find.text('в библиотеке: Брошена'), findsOneWidget);
-
-      // Covers show the books only, the author waits in the other view.
-      await tester.tap(find.text('Обложки'));
-      await tester.pumpAndSettle();
+      // «Асприн» and «Роберт Линн Асприн» are one author: his books answer
+      // the entry, so it no longer waits.
+      expect(find.text('ЖДУТ ВЫБОРА · 0'), findsOneWidget);
+      expect(find.text('ПОДОБРАНЫ · 2'), findsOneWidget);
+      expect(find.text('Асприн'), findsNothing);
       expect(
-        find.byKey(const ValueKey('recommendation-cover-Q1')),
+        find.text('Роберт Линн Асприн · МИФические приключения, 1'),
         findsOneWidget,
       );
-      expect(find.text('Асприн'), findsNothing);
-      expect(await store.repository.meta('recommendations-view'), 'covers');
+      expect(tester.takeException(), isNull);
     });
   });
 }
