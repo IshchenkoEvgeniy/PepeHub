@@ -206,6 +206,11 @@ const settingsSearchIndex = <SettingsSearchEntry>[
     keywords: 'бэкап восстановить экспорт перенос папка библиотеки синхронизация syncthing телефон пк',
   ),
   (
+    title: 'Копии на Google Диске',
+    route: SettingsRoute(SettingsArea.data),
+    keywords: 'google drive гугл диск облако бэкап расписание войти аккаунт',
+  ),
+  (
     title: 'Место на диске',
     route: SettingsRoute(SettingsArea.storage),
     keywords: 'кэш очистить временные размер база сжать',

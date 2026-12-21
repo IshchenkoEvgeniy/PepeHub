@@ -7,6 +7,7 @@ import '../data/repository.dart';
 import '../diagnostics/user_message.dart';
 import '../library/activity_store.dart';
 import '../library/cover_sync.dart';
+import '../library/library_backup.dart';
 import '../library/library_features.dart';
 import '../library/library_folder_storage.dart';
 import '../library/library_repository.dart';
@@ -186,6 +187,17 @@ LibraryItem mediaLibraryItem(
   Map<String, dynamic> values, {
   String? id,
 }) => personalLibraryItem(id ?? uuid.v4(), type, values);
+
+/// The media library's backup archive, made and checked like the books'.
+LibraryBackup mediaLibraryBackup(MediaLibrary media) => LibraryBackup.catalog(
+  media,
+  profile: mediaFolderProfile,
+  format: 'pepehub-media',
+  fileStem: 'PepeHub-media',
+  folder: 'media-backups',
+  reload: media.reload,
+  assets: media.assets,
+);
 
 /// Values a new card starts with.
 Map<String, dynamic> mediaDraftValues(

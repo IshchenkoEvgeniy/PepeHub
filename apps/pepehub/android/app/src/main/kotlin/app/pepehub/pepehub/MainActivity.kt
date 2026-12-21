@@ -13,6 +13,7 @@ class MainActivity : AudioServiceActivity() {
         private val updateChannels = java.util.WeakHashMap<FlutterEngine, UpdateChannel>()
         private val reminderChannels = java.util.WeakHashMap<FlutterEngine, ReminderChannel>()
         private val readerWindowChannels = java.util.WeakHashMap<FlutterEngine, ReaderWindowChannel>()
+        private val driveChannels = java.util.WeakHashMap<FlutterEngine, GoogleDriveChannel>()
         private const val LEGACY_SYNC_JOB_ID = 42591
     }
     private var folders: AudioFolderChannel? = null
@@ -23,6 +24,7 @@ class MainActivity : AudioServiceActivity() {
     private var updates: UpdateChannel? = null
     private var reminders: ReminderChannel? = null
     private var readerWindow: ReaderWindowChannel? = null
+    private var drive: GoogleDriveChannel? = null
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
         if (savedInstanceState?.getBoolean("bookIntentConsumed") != true) books?.receive(intent)
@@ -103,6 +105,14 @@ class MainActivity : AudioServiceActivity() {
             })
         }
         readerWindow?.attach(this)
+        drive = driveChannels[flutterEngine] ?: GoogleDriveChannel(flutterEngine.dartExecutor.binaryMessenger).also { channel ->
+            driveChannels[flutterEngine] = channel
+            flutterEngine.addEngineLifecycleListener(object : FlutterEngine.EngineLifecycleListener {
+                override fun onPreEngineRestart() {}
+                override fun onEngineWillDestroy() { channel.dispose(); driveChannels.remove(flutterEngine) }
+            })
+        }
+        drive?.attach(this)
     }
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         if (readerWindow?.handleKey(event) == true) return true
@@ -128,7 +138,8 @@ class MainActivity : AudioServiceActivity() {
         super.onPause()
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
-        if (updates?.onActivityResult(requestCode) != true &&
+        if (drive?.onActivityResult(requestCode, resultCode, data) != true &&
+            updates?.onActivityResult(requestCode) != true &&
             folderFiles?.onActivityResult(requestCode, resultCode, data) != true &&
             books?.onActivityResult(requestCode, resultCode, data) != true &&
             videos?.onActivityResult(requestCode, resultCode, data) != true &&

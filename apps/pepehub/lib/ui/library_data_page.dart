@@ -11,6 +11,7 @@ import '../audio/audio_folder.dart';
 import '../diagnostics/user_message.dart';
 import '../library/library_backup.dart';
 import '../library/library_folder_storage.dart';
+import 'drive_backup_section.dart';
 import '../library/library_service.dart';
 import '../storage/folder_files.dart';
 import 'pepe_widgets.dart';
@@ -877,6 +878,7 @@ class _LibraryDataPageState extends State<LibraryDataPage> {
         ),
         const SizedBox(height: 16),
       ],
+      const DriveBackupSection(),
       if (folder.enabled) _folderCard(palette) else _emptyFolder(palette),
       const SizedBox(height: 12),
       _syncHelp(palette),

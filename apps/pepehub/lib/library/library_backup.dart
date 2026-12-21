@@ -7,8 +7,10 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../media/asset_store.dart';
 import 'activity_store.dart';
 import 'cover_sync.dart';
+import 'library_folder_storage.dart';
 import 'library_service.dart';
 import 'models.dart';
 import 'note_store.dart';
@@ -30,31 +32,62 @@ class LibraryBackupPreview {
   );
 }
 
-/// A portable library archive, without tokens, cloud settings or book file paths.
-/// Trash retention travels with the library, as in the library folder.
-const _trashRetention = 'library-trash-retention-days';
-
+/// A portable archive of one catalog (the books' library or the media
+/// library), without tokens, cloud settings or book file paths. Trash
+/// retention travels with it, as in the library folder.
 class LibraryBackup {
-  final LibraryService library;
-  LibraryBackup(this.library);
+  final LibraryFolderHost host;
+  final LibraryFolderProfile profile;
+  final AssetStore? assets;
+
+  /// Rereads the catalog after a restore.
+  final Future<void> Function() reload;
+  final LibraryService? _service;
+
+  /// `format` of the archive's manifest and stem of its file names.
+  final String format, fileStem, folder;
+
+  LibraryBackup(LibraryService library)
+    : host = library,
+      profile = LibraryFolderProfile.books,
+      assets = library.assets,
+      reload = library.reload,
+      _service = library,
+      format = 'pepehub-library',
+      fileStem = 'PepeHub-library',
+      folder = 'library-backups';
+
+  /// Another catalog kept like the books' one ([profile] says how).
+  LibraryBackup.catalog(
+    this.host, {
+    required this.profile,
+    required this.format,
+    required this.fileStem,
+    required this.folder,
+    required this.reload,
+    this.assets,
+  }) : _service = null;
+
+  /// The books' library: plain-text exports read its visible cards.
+  LibraryService get library => _service!;
+  String get _trashRetention => profile.trashRetentionKey;
+
   Future<Directory> directory() async {
-    final root =
-        library.assets?.directory ?? await getApplicationSupportDirectory();
-    return Directory(p.join(root.path, 'library-backups'))
-        .create(recursive: true);
+    final root = assets?.directory ?? await getApplicationSupportDirectory();
+    return Directory(p.join(root.path, folder)).create(recursive: true);
   }
 
   Future<Uint8List> create() async {
-    await library.history!.capture(includeDeleted: true);
-    await library.notes!.capture(includeDeleted: true);
-    final cards = await library.repository.entries();
+    await host.history!.capture(includeDeleted: true);
+    await host.notes!.capture(includeDeleted: true);
+    final cards = await host.repository.entries();
     final archive = Archive();
     final savedCovers = <String>{}, missingCovers = <String>[];
     var size = 0;
     for (final card in cards.values) {
-      final hash = library.coverHash(card.item);
+      final hash = host.coverHash(card.item);
       if (hash == null || !savedCovers.add(hash)) continue;
-      final path = library.coverPath(card.item);
+      final path = host.coverPath(card.item);
       if (path == null) {
         missingCovers.add(hash);
         continue;
@@ -89,24 +122,18 @@ class LibraryBackup {
     };
     final json = utf8.encode(
       jsonEncode({
-        'format': 'pepehub-library',
+        'format': format,
         'version': 1,
         'createdAt': DateTime.now().toUtc().toIso8601String(),
         'cards': {for (final e in cards.entries) e.key: e.value.toJson()},
-        'history': portable(await library.history!.state()),
-        'notes': portable(await library.notes!.state()),
+        'history': portable(await host.history!.state()),
+        'notes': portable(await host.notes!.state()),
         'missingCovers': missingCovers,
-        'settings':
-            await library.local.metadataPrefixes([
-                'library-series-length:',
-                'library-year-goal:personal:',
-                'obsidian-policy:personal:',
-                _trashRetention,
-              ])
-              ..removeWhere(
-                (key, _) =>
-                    key.startsWith(_trashRetention) && key != _trashRetention,
-              ),
+        'settings': await host.local.metadataPrefixes(profile.settingQueries)
+          ..removeWhere(
+            (key, _) =>
+                key.startsWith(_trashRetention) && key != _trashRetention,
+          ),
       }),
     );
     if (json.length > 16777216) {
@@ -126,7 +153,7 @@ class LibraryBackup {
       RegExp(r'[:.]'),
       '-',
     );
-    final file = File(p.join(folder.path, 'PepeHub-library-$stamp.zip'));
+    final file = File(p.join(folder.path, '$fileStem-$stamp.zip'));
     final partial = File('${file.path}.partial');
     await partial.writeAsBytes(await create(), flush: true);
     return partial.rename(file.path);
@@ -177,7 +204,7 @@ class LibraryBackup {
     }
     final data = manifest;
     if (data == null ||
-        data['format'] != 'pepehub-library' ||
+        data['format'] != format ||
         data['version'] != 1 ||
         data['cards'] is! Map ||
         (data['cards'] as Map).length > 50000 ||
@@ -198,8 +225,8 @@ class LibraryBackup {
       );
       if (e.key != entry.item.id ||
           !uuid.hasMatch(entry.item.id) ||
-          !['book', 'audiobook'].contains(entry.item.mediaType)) {
-        throw const FormatException('Повреждена карточка книги');
+          !profile.mediaTypes.contains(entry.item.mediaType)) {
+        throw const FormatException('Повреждена карточка');
       }
       cards[e.key as String] = LibraryEntry(
         personalLibraryItem(
@@ -252,12 +279,7 @@ class LibraryBackup {
     for (final e in (data['settings'] as Map? ?? {}).entries) {
       if (e.key is! String ||
           e.value is! String ||
-          e.key != _trashRetention &&
-              ![
-                'library-series-length:',
-                'library-year-goal:personal:',
-                'obsidian-policy:personal:',
-              ].any((prefix) => (e.key as String).startsWith(prefix)) ||
+          !profile.portableSetting(e.key as String) ||
           (e.value as String).length > 10000) {
         throw const FormatException('Недопустимые настройки в копии');
       }
@@ -278,7 +300,7 @@ class LibraryBackup {
             value < 0 ||
             e.key == _trashRetention && ![0, 7, 30, 90].contains(value) ||
             value >
-                ((e.key as String).startsWith('library-series-length:')
+                ((e.key as String).startsWith(profile.seriesLengthPrefix)
                     ? 500
                     : 10000)) {
           throw const FormatException('Недопустимое числовое значение в копии');
@@ -301,7 +323,7 @@ class LibraryBackup {
   }) async {
     // Recovery always keeps a local copy of the state it is about to change.
     await saveLocal();
-    final coverStore = library.covers;
+    final coverStore = host.covers;
     if (preview.covers.isNotEmpty && coverStore == null) {
       throw StateError('Хранилище обложек недоступно');
     }
@@ -313,39 +335,41 @@ class LibraryBackup {
       if (await file.exists()) await file.delete();
       await partial.rename(file.path);
     }
-    await library.local.db.transaction(() async {
-      await library.local.setMeta('library-legacy-migration-v1', '1');
-      if (replace) {
+    await host.local.db.transaction(() async {
+      if (profile.bookMigrations) {
+        await host.local.setMeta('library-legacy-migration-v1', '1');
+      }
+      if (replace && profile.bookMigrations) {
         final retained = preview.cards.values
             .map((e) => e.sourceBookId)
             .toSet();
-        await library.local.setMeta(
+        await host.local.setMeta(
           'library-auto-excluded',
           jsonEncode([
-            for (final book in await library.local.records('book'))
+            for (final book in await host.local.records('book'))
               if (!retained.contains(book.id)) book.id,
           ]),
         );
-        final settings = await library.local.metadataPrefixes([
-          'library-series-length:',
-          'library-year-goal:personal:',
-          'obsidian-policy:personal:',
-        ]);
+      }
+      if (replace) {
+        final settings = await host.local.metadataPrefixes(
+          profile.settingPrefixes,
+        );
         for (final key in settings.keys) {
-          await library.local.db.customStatement(
+          await host.local.db.customStatement(
             'DELETE FROM metadata WHERE key=?',
             [key],
           );
         }
       }
       for (final e in preview.settings.entries) {
-        await library.local.setMeta(e.key, e.value);
+        await host.local.setMeta(e.key, e.value);
       }
-      await library.repository.mutate((cards) async {
+      await host.repository.mutate((cards) async {
         if (replace) cards.clear();
         for (final e in preview.cards.entries) {
           var source = e.value.sourceBookId;
-          if (source != null && await library.local.record(source) == null) {
+          if (source != null && await host.local.record(source) == null) {
             source = null;
           }
           final values = Map<String, dynamic>.from(e.value.item.values)
@@ -357,8 +381,8 @@ class LibraryBackup {
         }
       });
       for (final pair in [
-        (library.history!, preview.history),
-        (library.notes!, preview.notes),
+        (host.history!, preview.history),
+        (host.notes!, preview.notes),
       ]) {
         await pair.$1.mutate((state) async {
           final slots = state['slots'] as Map;
@@ -372,14 +396,12 @@ class LibraryBackup {
                     source['bookId']) {
               if (source['kind'] == 'reader') {
                 nativeExists =
-                    await library.local.meta(
+                    await host.local.meta(
                       '${pair.$1 is NoteStore ? 'reading-note' : 'reading-session'}:${source['id']}',
                     ) !=
                     null;
               } else {
-                final record = await library.local.record(
-                  source['id'] as String,
-                );
+                final record = await host.local.record(source['id'] as String);
                 nativeExists =
                     record != null &&
                     !record.deleted &&
@@ -396,7 +418,7 @@ class LibraryBackup {
         });
       }
     });
-    await library.reload();
+    await reload();
   }
 
   String exportText(String format) {

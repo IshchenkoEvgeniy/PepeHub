@@ -14,6 +14,7 @@ import 'recommendations_page.dart';
 import 'statistics_hub_page.dart';
 import '../pets/ui/pets_section.dart';
 import '../video/media_library.dart';
+import '../library/library_backup.dart';
 import '../video/video_library_page.dart';
 import '../video/video_repository.dart';
 import '../recommendations/recommendation_store.dart';
@@ -25,6 +26,10 @@ import '../audio/audio_library_sort.dart';
 import 'audio_statistics_page.dart';
 import 'audio_cover.dart';
 import 'audio_finished_sheet.dart';
+import 'drive_backup_section.dart';
+import '../backup/drive_backup_service.dart';
+import '../backup/google_drive.dart';
+import '../backup/pepehub_backup.dart';
 
 import 'dart:async';
 
@@ -158,6 +163,20 @@ class _LibraryPageState extends State<LibraryPage> {
   MediaLibrary get mediaLibrary =>
       _mediaLibrary ??= MediaLibrary(widget.repository, assets: widget.assets);
   late final recommendations = RecommendationStore(widget.repository);
+
+  /// Copies of everything on the user's Google Drive.
+  late final driveBackups = DriveBackupService(
+    widget.repository,
+    account: GoogleAccount.forPlatform(widget.repository),
+    backup: () => PepeHubBackup(
+      widget.repository,
+      library: LibraryBackup(personalLibrary),
+      media: mediaLibraryBackup(mediaLibrary),
+      assets: widget.assets,
+    ),
+  );
+  AppLifecycleListener? _backupLifecycle;
+  Timer? _backupTimer;
   late final bookCatalog = BookCatalog(httpClient);
   late final personalLibrary = LibraryService(
     widget.repository,
@@ -224,6 +243,15 @@ class _LibraryPageState extends State<LibraryPage> {
     folderScanOutcome.addListener(_folderScanFinished);
     personalLibrary.addListener(_libraryChanged);
     widget.audio?.bookFinished.addListener(_audioBookFinished);
+    driveBackupService.value = driveBackups;
+    // A copy when one is due: on opening and on coming back to the app.
+    _backupLifecycle = AppLifecycleListener(
+      onResume: () => unawaited(driveBackups.maybeRun()),
+    );
+    _backupTimer = Timer(
+      const Duration(seconds: 20),
+      () => unawaited(driveBackups.maybeRun()),
+    );
     // A book finished while this page was closed is offered now.
     WidgetsBinding.instance.addPostFrameCallback((_) => _audioBookFinished());
     _initialize();
@@ -351,6 +379,12 @@ class _LibraryPageState extends State<LibraryPage> {
   @override
   void dispose() {
     widget.audio?.bookFinished.removeListener(_audioBookFinished);
+    _backupLifecycle?.dispose();
+    _backupTimer?.cancel();
+    if (driveBackupService.value == driveBackups) {
+      driveBackupService.value = null;
+    }
+    driveBackups.dispose();
     _mediaLibrary?.dispose();
     widget.repository.externalChanges.removeListener(_remoteChanged);
     activeFolderScan.removeListener(_folderScanChanged);

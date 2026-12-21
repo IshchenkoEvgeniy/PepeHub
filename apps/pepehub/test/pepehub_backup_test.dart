@@ -1,0 +1,142 @@
+import 'dart:io';
+
+import 'package:drift/drift.dart' show driftRuntimeOptions;
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/testing.dart';
+import 'package:pepehub/backup/pepehub_backup.dart';
+import 'package:pepehub/data/database.dart';
+import 'package:pepehub/data/repository.dart';
+import 'package:pepehub/library/library_backup.dart';
+import 'package:pepehub/library/library_service.dart';
+import 'package:pepehub/library/personal_library.dart';
+import 'package:pepehub/media/asset_store.dart';
+import 'package:pepehub/video/media_library.dart';
+import 'package:pepehub/vocabulary/vocabulary_repository.dart';
+
+/// One device's PepeHub: its database, both catalogs and the full backup.
+class _Device {
+  final AppDatabase db = AppDatabase(NativeDatabase.memory());
+  late final Repository local = Repository(db);
+  final client = MockClient((_) => throw StateError('No network'));
+  late final AssetStore assets;
+  late final LibraryService library;
+  late final MediaLibrary media;
+  late final PepeHubBackup backup;
+  _Device(Directory root) {
+    assets = AssetStore(local, root);
+    library = LibraryService(local, client, assets: assets);
+    media = MediaLibrary(local, assets: assets);
+    backup = PepeHubBackup(
+      local,
+      library: LibraryBackup(library),
+      media: mediaLibraryBackup(media),
+      assets: assets,
+    );
+  }
+
+  Future<void> close() async {
+    library.dispose();
+    media.dispose();
+    client.close();
+    await db.close();
+  }
+}
+
+void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // Two devices in one test: two separate in-memory databases.
+  driftRuntimeOptions.dontWarnAboutMultipleDatabases = true;
+
+  test('a full backup brings back both catalogs, the vocabulary, notes and '
+      'settings on a clean device', () async {
+    final root = await Directory.systemTemp.createTemp('pepehub-backup-');
+    addTearDown(() => root.delete(recursive: true));
+    final phone = _Device(Directory('${root.path}/phone'));
+    addTearDown(phone.close);
+
+    await phone.library.add(
+      personalLibraryItem(uuid.v4(), 'book', {
+        'title': 'Дюна',
+        'status': 'finished',
+      }),
+      '',
+    );
+    // A few hundred works: the copy must not depend on a small catalog.
+    await phone.media.saveAll([
+      for (var i = 0; i < 300; i++)
+        mediaLibraryItem('movie', {
+          ...mediaDraftValues('movie'),
+          'title': 'Фильм $i',
+        }),
+    ]);
+    await VocabularyRepository(phone.local)
+        .save(front: 'serendipity', back: 'счастливая случайность');
+    await phone.local.put('audio_note', uuid.v4(), {
+      'bookId': uuid.v4(),
+      'kind': 'quote',
+      'title': '',
+      'text': 'Страх убивает разум',
+      'positionMs': 1000,
+    });
+    await phone.local.setMeta('reading-note:n1', '{"text":"заметка"}');
+    await phone.local.setMeta('navigation-layout-v1', '{"order":["books"]}');
+    // Device-only values stay out of the copy.
+    await phone.local.setMeta('library-storage-folder-v1', 'C:/secret');
+
+    final bytes = await phone.backup.create(device: 'Телефон');
+    final preview = phone.backup.inspect(bytes);
+    expect(preview.device, 'Телефон');
+    expect(preview.sections, PepeHubBackupSection.values.toSet());
+    expect(preview.counts[PepeHubBackupSection.library], 1);
+    expect(preview.counts[PepeHubBackupSection.media], 300);
+
+    final pc = _Device(Directory('${root.path}/pc'));
+    addTearDown(pc.close);
+    final incoming = pc.backup.inspect(bytes);
+    await pc.backup.restore(
+      incoming,
+      sections: PepeHubBackupSection.values.toSet(),
+    );
+    await pc.library.loadCached();
+    await pc.media.loadCached();
+    expect(pc.library.entries.map((e) => e.item.title), ['Дюна']);
+    expect(pc.media.entries, hasLength(300));
+    final words = await VocabularyRepository(pc.local).list();
+    expect(words.single.front, 'serendipity');
+    expect(
+      (await pc.local.records('audio_note')).single.payload!['text'],
+      'Страх убивает разум',
+    );
+    expect(await pc.local.meta('reading-note:n1'), '{"text":"заметка"}');
+    expect(await pc.local.meta('navigation-layout-v1'), '{"order":["books"]}');
+    expect(await pc.local.meta('library-storage-folder-v1'), isNull);
+
+    // Restoring twice adds nothing twice.
+    await pc.backup.restore(
+      incoming,
+      sections: PepeHubBackupSection.values.toSet(),
+    );
+    await pc.media.loadCached();
+    expect(pc.media.entries, hasLength(300));
+    expect(await VocabularyRepository(pc.local).list(), hasLength(1));
+    // The state before each restore was kept on the device.
+    final saved = (await pc.backup.directory()).listSync();
+    expect(
+      saved.whereType<File>().where((f) => f.path.endsWith('.zip')),
+      hasLength(2),
+    );
+  });
+
+  test('a file that is not a PepeHub backup is refused', () async {
+    final root = await Directory.systemTemp.createTemp('pepehub-backup-');
+    addTearDown(() => root.delete(recursive: true));
+    final device = _Device(root);
+    addTearDown(device.close);
+    final library = await device.backup.library!.create();
+    expect(
+      () => device.backup.inspect(library),
+      throwsA(isA<FormatException>()),
+    );
+  });
+}
