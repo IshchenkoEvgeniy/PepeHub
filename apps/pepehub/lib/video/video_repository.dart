@@ -605,6 +605,39 @@ class VideoRepository {
       });
 
   /// Drops the «Новое» marks of an item.
+  static const _unplayablePrefix = 'video-unplayable:';
+
+  /// Files that would not open, by lesson ID, with the version that failed.
+  /// Lists hide them; a changed file (a new version) shows again.
+  Future<Set<String>> unplayable(Iterable<VideoLesson> lessons) async {
+    final marks = await repository.metadataPrefixes([_unplayablePrefix]);
+    if (marks.isEmpty) return const {};
+    return {
+      for (final lesson in lessons)
+        if (marks['$_unplayablePrefix${lesson.id}'] == lesson.mediaVersion)
+          lesson.id,
+    };
+  }
+
+  /// Hides [lesson] from the lists: the player or the preview could not
+  /// read it at all. Local files only: a link may come back.
+  Future<void> markUnplayable(VideoLesson lesson) async {
+    if (lesson.isRemote || lesson.isAudio) return;
+    await repository.setMeta(
+      '$_unplayablePrefix${lesson.id}',
+      lesson.mediaVersion,
+    );
+  }
+
+  /// Shows files hidden by [markUnplayable] again.
+  Future<void> clearUnplayable(Iterable<String> lessonIds) async {
+    for (final id in lessonIds) {
+      await repository.db.customStatement('DELETE FROM metadata WHERE key=?', [
+        '$_unplayablePrefix$id',
+      ]);
+    }
+  }
+
   Future<void> clearNew(String itemId) => repository.db.customStatement(
     "UPDATE records SET revision=revision+1,"
     "payload=json_remove(payload,'\$.newLessons') "

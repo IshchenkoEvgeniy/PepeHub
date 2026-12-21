@@ -414,12 +414,28 @@ Future<void> extendMediaCycle(
         if (!known.contains('${p.hit.source}:${p.hit.id}')) p,
     ];
     if (fresh.isEmpty || !context.mounted) return;
-    // Old and new parts in release order; numbers follow it.
+    // Old and new parts in release order; numbers follow it. Main parts
+    // left out keep their places, so the parts after them keep their
+    // numbers.
     String dateOf(LibraryItem item) =>
         '${item.values['releaseDate'] ?? mediaYear(item) ?? '9999'}';
+    String partDate(MediaOnlinePart p) => p.date ?? '${p.hit.year ?? '9999'}';
+    final own = {
+      for (final e in parts)
+        if (e.item.values['pepehub_online'] case final Map r)
+          '${r['source']}:${r['id']}',
+    };
+    final skipped = [
+      for (final p in found.parts)
+        if (p.main &&
+            !fresh.contains(p) &&
+            !own.contains('${p.hit.source}:${p.hit.id}'))
+          p,
+    ];
     final order = <(String, Object)>[
       for (final e in parts) (dateOf(e.item), e),
-      for (final p in fresh) (p.date ?? '${p.hit.year ?? '9999'}', p),
+      for (final p in fresh) (partDate(p), p),
+      for (final p in skipped) (partDate(p), p),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
     final renumber = <String, Map<String, dynamic>>{};
     final added = <(MediaOnlinePart, int)>[];
@@ -428,7 +444,7 @@ Future<void> extendMediaCycle(
         if (num.tryParse('${value.item.value('seriesIndex')}') != i + 1) {
           renumber[value.item.id] = {'seriesIndex': i + 1};
         }
-      } else {
+      } else if (fresh.contains(value)) {
         added.add((value as MediaOnlinePart, i + 1));
       }
     }

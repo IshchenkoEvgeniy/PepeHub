@@ -70,6 +70,17 @@ class _MediaRow {
   LibraryItem get first =>
       item ?? cycle?.entries.first.item ?? members.first.first;
 
+  /// The row's cards in this list.
+  Iterable<LibraryItem> get cards => franchise != null
+      ? members.expand((m) => m.cards)
+      : cycle != null
+      ? cycle!.entries.map((e) => e.item)
+      : [item!];
+
+  /// Pinned rows stand at the top: a series or a franchise with any card
+  /// pinned.
+  bool get pinned => cards.any(isMediaPinned);
+
   /// Selection key: a series, a franchise is chosen as a whole.
   String get key => franchise != null
       ? 'franchise:$franchise'
@@ -251,7 +262,7 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
       if (id != null) (members[id] ??= []).add(row);
     }
     final placed = <String>{};
-    return [
+    final grouped = [
       for (final row in rows)
         if (mediaFranchiseId(row.first) case final id?)
           if (members[id]!.length < 2)
@@ -262,6 +273,13 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
             ...[]
         else
           row,
+    ];
+    // Pinned rows first, each part in the chosen order.
+    return [
+      for (final row in grouped)
+        if (row.pinned) row,
+      for (final row in grouped)
+        if (!row.pinned) row,
     ];
   }
 
@@ -339,9 +357,7 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     final set = chosen!;
     final cards = _chosenCards();
     final none = cards.isEmpty || working;
-    final favorite =
-        cards.isNotEmpty &&
-        cards.every((item) => item.values['pepehub_favorite'] == true);
+    final pinned = cards.isNotEmpty && cards.every(isMediaPinned);
     final allInCycles =
         cards.isNotEmpty &&
         cards.every(
@@ -394,20 +410,20 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                 ),
             ],
           ),
-          IconButton(
-            key: const ValueKey('media-batch-favorite'),
-            tooltip: favorite ? 'Убрать из избранного' : 'В избранное',
-            onPressed: none
-                ? null
-                : () => _batch(
-                    favorite
-                        ? 'Убрано из избранного: ${_cards(cards.length)}'
-                        : 'В избранном: ${_cards(cards.length)}',
-                    (ids) => widget.library.setFavorite(ids, !favorite),
-                  ),
-            icon: Icon(favorite ? Icons.star : Icons.star_outline),
-          ),
         ],
+        IconButton(
+          key: const ValueKey('media-batch-pin'),
+          tooltip: pinned ? 'Открепить' : 'Закрепить вверху',
+          onPressed: none
+              ? null
+              : () => _batch(
+                  pinned
+                      ? 'Откреплено: ${_cards(cards.length)}'
+                      : 'Закреплено: ${_cards(cards.length)}',
+                  (ids) => widget.library.setPinned(ids, !pinned),
+                ),
+          icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
+        ),
         IconButton(
           key: const ValueKey('media-batch-delete'),
           tooltip: 'Удалить в корзину',
@@ -435,6 +451,7 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
       return MediaLibraryRow(
         library: widget.library,
         item: item,
+        pinned: row.pinned,
         tile: grid,
         fresh: fresh(item),
         selected: selected,
@@ -468,6 +485,7 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
       return MediaLibraryRow(
         key: ValueKey('media-franchise-row:$franchise'),
         library: widget.library,
+        pinned: row.pinned,
         item: row.first,
         title: name.isEmpty ? mediaDisplayTitle(row.first) : name,
         subtitle: [
@@ -518,6 +536,7 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     return MediaLibraryRow(
       key: ValueKey('media-cycle:${cycle.key}'),
       library: widget.library,
+      pinned: row.pinned,
       item: first,
       title: cycle.name,
       subtitle: [

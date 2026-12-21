@@ -2,6 +2,40 @@ part of 'library_page.dart';
 
 /// Adding shelf books and recommendations to the personal library.
 extension _LibraryPageLibraryActions on _LibraryPageState {
+  /// «Книга прослушана»: how the listening went, and the offer to rate the
+  /// book and add it to the library. Only the listener's choice adds it.
+  Future<void> _offerFinishedAudioBook(String id, AudioController audio) async {
+    try {
+      final book = await widget.repository.record(id);
+      if (book == null || book.deleted || !mounted) return;
+      final stats = await loadAudioBookFinishStats(
+        widget.repository,
+        id,
+        lengthMs: audio.timeline.totalMs,
+      );
+      await personalLibrary.loadCached();
+      if (!mounted) return;
+      final linked = personalLibrary.forBook(id);
+      final inLibrary =
+          linked != null &&
+          !isLibraryDeleted(linked.item) &&
+          isFinishedLibraryItem(linked.item);
+      final author = book.payload?['author'];
+      final choice = await showAudioFinishedSheet(
+        context,
+        title: '${book.payload?['title'] ?? audio.title}',
+        author: author is List ? author.join(', ') : '${author ?? ''}',
+        stats: stats,
+        inLibrary: inLibrary,
+      );
+      if (choice == AudioFinishedChoice.library && mounted) {
+        await _addToLibrary(book);
+      }
+    } catch (_) {
+      // The offer is a convenience: listening never fails because of it.
+    }
+  }
+
   Future<void> _addToLibrary(LibraryRecord book) async {
     await personalLibrary.loadCached();
     if (!mounted) return;

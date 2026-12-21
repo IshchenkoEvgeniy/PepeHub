@@ -16,6 +16,7 @@ import 'media_library_filters.dart';
 import 'media_library_page.dart';
 import 'media_online.dart';
 import 'media_online_page.dart';
+import 'media_score_picker.dart';
 import 'media_series_editor_page.dart';
 
 /// Opens the files of a linked video item, if this device has them.
@@ -187,14 +188,19 @@ class MediaWorkPage extends StatelessWidget {
           actions: [
             if (!deleted)
               IconButton(
-                tooltip: item.values['pepehub_favorite'] == true
-                    ? 'Убрать из избранного'
-                    : 'В избранное',
-                onPressed: () => _run(context, () => library.favorite(id)),
+                key: const ValueKey('media-work-pin'),
+                tooltip: isMediaPinned(item) ? 'Открепить' : 'Закрепить вверху',
+                onPressed: () => _run(
+                  context,
+                  () => library.setPinned(
+                    library.pinGroup(item),
+                    !isMediaPinned(item),
+                  ),
+                ),
                 icon: Icon(
-                  item.values['pepehub_favorite'] == true
-                      ? Icons.star
-                      : Icons.star_border,
+                  isMediaPinned(item)
+                      ? Icons.push_pin
+                      : Icons.push_pin_outlined,
                 ),
               ),
             if (!deleted)
@@ -761,7 +767,8 @@ bool _episodeOutcome(
   LibraryItem after,
 ) {
   final now = mediaStatus(after);
-  if (now == before) return false;
+  // Starting to watch is no news: the episode ticked says enough.
+  if (now == before || now == mediaWatchingStatus) return false;
   final title = mediaDisplayTitle(after);
   messenger
     ..hideCurrentSnackBar()
@@ -808,19 +815,10 @@ Future<void> rateMediaCards(
           children: [
             Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
             const SizedBox(height: 12),
-            Wrap(
-              spacing: 6,
-              runSpacing: 6,
-              children: [
-                for (var score = 1; score <= 10; score++)
-                  ChoiceChip(
-                    key: ValueKey('media-rate:$score'),
-                    label: Text('$score'),
-                    selected: current == score,
-                    onSelected: (_) =>
-                        Navigator.pop(context, (score: score as num?)),
-                  ),
-              ],
+            MediaScorePicker(
+              value: current,
+              onPicked: (score) =>
+                  Navigator.pop(context, (score: score as num?)),
             ),
             if (cycleKey != null) ...[
               const SizedBox(height: 12),
@@ -1105,9 +1103,7 @@ class MediaCyclePage extends StatelessWidget {
 String? mediaRatingText(LibraryItem item) {
   final rating = libraryRating(item);
   if (rating == null) return null;
-  return rating == rating.roundToDouble()
-      ? '${rating.toInt()}'
-      : rating.toStringAsFixed(1);
+  return mediaScoreText(rating);
 }
 
 /// «Сезон 2» or «Сезон 2 · Тёмная сторона» inside its cycle.
@@ -1153,6 +1149,9 @@ class MediaLibraryRow extends StatelessWidget {
 
   /// A rating shown instead of the card's: a series rated as a whole.
   final String? ratingText;
+
+  /// Pinned to the top of the library list: marked with a pin.
+  final bool pinned;
   const MediaLibraryRow({
     super.key,
     required this.library,
@@ -1171,6 +1170,7 @@ class MediaLibraryRow extends StatelessWidget {
     this.addEpisodeLabel,
     this.onRate,
     this.ratingText,
+    this.pinned = false,
   });
 
   Widget _tile(BuildContext context) {
@@ -1232,14 +1232,23 @@ class MediaLibraryRow extends StatelessWidget {
                           onChanged: onTap == null ? null : (_) => onTap!(),
                         ),
                       )
-                    else if (item.values['pepehub_favorite'] == true)
-                      Positioned(
+                    else if (pinned)
+                      const Positioned(
                         right: 6,
                         top: 6,
-                        child: Icon(
-                          Icons.star,
-                          size: 18,
-                          color: palette.accent,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            color: Color(0xB8000000),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Padding(
+                            padding: EdgeInsets.all(4),
+                            child: Icon(
+                              Icons.push_pin,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                          ),
                         ),
                       ),
                   ],
@@ -1416,10 +1425,15 @@ class MediaLibraryRow extends StatelessWidget {
                       color: palette.muted,
                     ),
                   ),
-                if (item.values['pepehub_favorite'] == true)
+                if (pinned)
                   Padding(
                     padding: const EdgeInsets.only(left: 6),
-                    child: Icon(Icons.star, size: 16, color: palette.accent),
+                    child: Icon(
+                      Icons.push_pin,
+                      key: ValueKey('media-row-pinned:${item.id}'),
+                      size: 16,
+                      color: palette.muted,
+                    ),
                   ),
                 ?trailing,
               ],

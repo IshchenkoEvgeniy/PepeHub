@@ -142,14 +142,24 @@ class ShelfShell extends StatelessWidget {
   static const wideBreakpoint = 900.0;
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) => ValueListenableBuilder(
+    valueListenable: PepeNavLayout.current,
+    builder: (context, layout, _) => _build(context, layout.menu),
+  );
+
+  Widget _build(BuildContext context, bool menuMode) => LayoutBuilder(
     builder: (context, constraints) {
       final wide = constraints.maxWidth >= wideBreakpoint;
       final palette = ShelfPalette.of(context);
       final extra = AudioPlayerFooter(child: bottomNavigationBar);
+      // «Меню справа»: no bar on a phone, a corner button opens the menu.
+      // The menu button takes the top left corner of the header: without
+      // a header there is nowhere for it, so the bar stays.
+      final menu = menuMode && !wide && bottomBar && header;
       return Scaffold(
         backgroundColor: palette.background,
-        bottomNavigationBar: wide || !bottomBar
+        endDrawer: menu ? ShelfMenuDrawer(navigation: navigation) : null,
+        bottomNavigationBar: wide || !bottomBar || menu
             ? extra
             : Column(
                 mainAxisSize: MainAxisSize.min,
@@ -172,9 +182,20 @@ class ShelfShell extends StatelessWidget {
                   children: [
                     if (header)
                       Padding(
-                        padding: const EdgeInsets.fromLTRB(20, 14, 8, 6),
+                        padding: EdgeInsets.fromLTRB(menu ? 4 : 20, 14, 8, 6),
                         child: Row(
                           children: [
+                            if (menu)
+                              Builder(
+                                builder: (context) => IconButton(
+                                  key: const ValueKey('nav-menu'),
+                                  tooltip: 'Разделы',
+                                  onPressed: navigation.enabled
+                                      ? Scaffold.of(context).openEndDrawer
+                                      : null,
+                                  icon: const Icon(Icons.menu),
+                                ),
+                              ),
                             Expanded(
                               child: FittedBox(
                                 fit: BoxFit.scaleDown,
@@ -219,6 +240,80 @@ class ShelfShell extends StatelessWidget {
       );
     },
   );
+}
+
+/// «Меню справа»: every entry in the saved order, the current one marked.
+class ShelfMenuDrawer extends StatelessWidget {
+  final ShelfNavigation navigation;
+  const ShelfMenuDrawer({super.key, required this.navigation});
+  @override
+  Widget build(BuildContext context) {
+    final palette = ShelfPalette.of(context);
+    final entries = PepeNavLayout.current.value.order;
+    return Drawer(
+      key: const ValueKey('nav-menu-drawer'),
+      backgroundColor: palette.sidebar,
+      width: 280,
+      child: SafeArea(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+              child: Text(
+                'PepeHub',
+                style: TextStyle(
+                  fontFamily: AppFonts.display,
+                  fontSize: 18,
+                  fontWeight: FontWeight.w800,
+                  color: palette.text,
+                ),
+              ),
+            ),
+            Expanded(
+              child: ListView(
+                padding: EdgeInsets.zero,
+                children: [
+                  for (final item in entries)
+                    ListTile(
+                      key: ValueKey('nav-menu:${item.name}'),
+                      leading: Icon(
+                        navigation.isSelected(item)
+                            ? item.selectedIcon
+                            : item.icon,
+                        color: navigation.isSelected(item)
+                            ? palette.accent
+                            : palette.muted,
+                      ),
+                      title: Text(item.label),
+                      selected: navigation.isSelected(item),
+                      selectedColor: palette.accent,
+                      onTap: () {
+                        Navigator.pop(context);
+                        if (!navigation.isSelected(item) ||
+                            navigation.subpage) {
+                          navigation.open(item);
+                        }
+                      },
+                    ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            ListTile(
+              key: const ValueKey('nav-menu:customize'),
+              leading: const Icon(Icons.dashboard_customize_outlined),
+              title: const Text('Настроить навигацию'),
+              onTap: () {
+                Navigator.pop(context);
+                openNavigationLayout(context);
+              },
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 /// The phone bar: the entries chosen in «Нижняя панель», as many as fit,

@@ -30,6 +30,10 @@ void main() {
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
+    // Folder rows carry the folder actions these tests use.
+    await tester.runAsync(
+      () => videos.repository.setMeta('media-grouping', 'folders'),
+    );
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.data(Brightness.dark),
@@ -78,6 +82,8 @@ void main() {
       find.widgetWithText(TextField, 'Год выхода'),
       '2010',
     );
+    await tester.ensureVisible(find.byKey(const ValueKey('media-rating:9')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('media-rating:9')));
     await tester.tap(find.byKey(const ValueKey('media-editor-save')));
     await settle(tester);
@@ -186,6 +192,8 @@ void main() {
     await settle(tester);
     await tester.tap(find.byKey(const ValueKey('media-work-watched')));
     await settle(tester);
+    await tester.ensureVisible(find.byKey(const ValueKey('media-rating:8')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('media-rating:8')));
     await tester.tap(find.byKey(const ValueKey('media-editor-save')));
     await settle(tester);

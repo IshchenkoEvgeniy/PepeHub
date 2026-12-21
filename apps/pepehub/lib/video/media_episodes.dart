@@ -118,10 +118,14 @@ Map<String, dynamic> mediaEpisodeChanges(
     next = 'finished';
   } else if (numbers.isEmpty) {
     next = status == 'finished' ? 'paused' : status;
-  } else if (status == 'abandoned' || status == 'paused') {
+  } else if (status == 'abandoned') {
     next = status;
+  } else if (status == 'paused') {
+    // A new episode ticked: watching again. Unticking keeps it paused.
+    final before = mediaWatchedEpisodeSet(item, now: now);
+    next = numbers.difference(before).isNotEmpty ? mediaWatchingStatus : status;
   } else {
-    next = 'paused';
+    next = mediaWatchingStatus;
   }
   final started = '${item.value('startDate') ?? ''}'.trim().isNotEmpty;
   final ended = '${item.value('endDate') ?? ''}'.trim().isNotEmpty;
@@ -138,14 +142,18 @@ Map<String, dynamic> mediaEpisodeChanges(
 /// being watched, else the first not started. Null for films and when
 /// every season is watched or abandoned.
 LibraryEntry? mediaCurrentPart(List<LibraryEntry> parts, {DateTime? now}) {
-  LibraryEntry? unwatched;
+  LibraryEntry? paused, unwatched;
   for (final entry in parts) {
     if (mediaNextEpisode(entry.item, now: now) == null) continue;
     final status = mediaStatus(entry.item);
-    if (status == 'paused') return entry;
-    unwatched ??= entry;
+    if (status == mediaWatchingStatus) return entry;
+    if (status == 'paused') {
+      paused ??= entry;
+    } else {
+      unwatched ??= entry;
+    }
   }
-  return unwatched;
+  return paused ?? unwatched;
 }
 
 /// The rating of the whole series given on its row, if any: the newest card
@@ -160,7 +168,30 @@ num? mediaSeriesRating(List<LibraryEntry> parts) {
   return null;
 }
 
-/// «9» or «8.5».
-String mediaScoreText(num score) => score == score.roundToDouble()
-    ? '${score.toInt()}'
-    : score.toStringAsFixed(1);
+/// A score a little above or below a whole one: «7+» is kept as 7.25,
+/// «9−» as 8.75, so averages and sorting still work on numbers.
+const mediaScoreShade = .25;
+
+/// [score] as a whole score and its shade: 7.25 is (7, +1), 8.75 is
+/// (9, −1), anything else (its rounding, 0).
+(int, int) mediaScoreParts(num score) {
+  final whole = score.floor();
+  final rest = score - whole;
+  if ((rest - mediaScoreShade).abs() < .001) return (whole, 1);
+  if ((rest - (1 - mediaScoreShade)).abs() < .001) return (whole + 1, -1);
+  return (score.round(), 0);
+}
+
+/// The score [whole] with [shade]: −1, 0 or +1. Ten has no plus.
+num mediaScoreOf(int whole, int shade) {
+  if (shade == 0 || (whole >= 10 && shade > 0)) return whole;
+  return whole + shade.sign * mediaScoreShade;
+}
+
+/// «9», «7+», «9−», or «8.5» for an average.
+String mediaScoreText(num score) {
+  if (score == score.roundToDouble()) return '${score.toInt()}';
+  final (whole, shade) = mediaScoreParts(score);
+  if (shade != 0) return '$whole${shade > 0 ? '+' : '−'}';
+  return score.toStringAsFixed(1);
+}

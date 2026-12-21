@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 
 import '../library/models.dart';
 import '../ui/shelf_components.dart';
+import '../diagnostics/user_message.dart';
 import 'media_editor_page.dart' show MediaPoster;
+import 'media_episode_alerts.dart';
 import 'media_episodes.dart';
 import 'media_library.dart';
 import 'media_online.dart';
@@ -161,24 +163,34 @@ Future<int> refreshMediaUpcoming(
 
 bool _refreshing = false;
 
-/// The daily refresh, if the user turned it on and a day has passed. One
-/// at a time: the library opened twice does not refresh twice.
+/// The daily refresh, if the user turned it on (or the alerts of new
+/// episodes, which need fresh dates) and a day has passed. One at a time:
+/// the library opened twice does not refresh twice. The alerts follow the
+/// dates either way.
 Future<void> maybeRefreshMediaUpcoming(MediaLibrary library) async {
   if (_refreshing) return;
   _refreshing = true;
   try {
-    if (await library.local.meta(mediaUpcomingAutoKey) != '1') return;
-    final last = DateTime.tryParse(
-      await library.local.meta(mediaUpcomingLastKey) ?? '',
-    );
-    if (last != null &&
-        DateTime.now().toUtc().difference(last) < const Duration(hours: 23)) {
-      return;
-    }
-    await refreshMediaUpcoming(library);
+    await _maybeRefresh(library);
   } finally {
     _refreshing = false;
+    await syncMediaEpisodeAlerts(library).catchError((_) {});
   }
+}
+
+Future<void> _maybeRefresh(MediaLibrary library) async {
+  if (await library.local.meta(mediaUpcomingAutoKey) != '1' &&
+      await library.local.meta(mediaEpisodeAlertsKey) != '1') {
+    return;
+  }
+  final last = DateTime.tryParse(
+    await library.local.meta(mediaUpcomingLastKey) ?? '',
+  );
+  if (last != null &&
+      DateTime.now().toUtc().difference(last) < const Duration(hours: 23)) {
+    return;
+  }
+  await refreshMediaUpcoming(library);
 }
 
 String _dayLabel(DateTime date, DateTime today) {
@@ -221,7 +233,7 @@ class MediaUpcomingPage extends StatefulWidget {
 }
 
 class _MediaUpcomingPageState extends State<MediaUpcomingPage> {
-  bool auto = false;
+  bool auto = false, alerts = false;
   String? progress;
 
   @override
@@ -232,6 +244,30 @@ class _MediaUpcomingPageState extends State<MediaUpcomingPage> {
         if (mounted) setState(() => auto = value == '1');
       }),
     );
+    unawaited(
+      widget.library.local.meta(mediaEpisodeAlertsKey).then((value) {
+        if (mounted) setState(() => alerts = value == '1');
+      }),
+    );
+  }
+
+  /// Alerts need fresh dates: turning them on turns the daily refresh on.
+  Future<void> _setAlerts(bool on) async {
+    final messenger = ScaffoldMessenger.of(context);
+    final local = widget.library.local;
+    setState(() {
+      alerts = on;
+      if (on) auto = true;
+    });
+    await local.setMeta(mediaEpisodeAlertsKey, on ? '1' : '0');
+    if (on) await local.setMeta(mediaUpcomingAutoKey, '1');
+    try {
+      await syncMediaEpisodeAlerts(widget.library, requestPermission: on);
+    } catch (e) {
+      await local.setMeta(mediaEpisodeAlertsKey, '0');
+      if (mounted) setState(() => alerts = false);
+      messenger.showSnackBar(SnackBar(content: Text(describeError(e))));
+    }
   }
 
   Future<void> _refresh() async {
@@ -243,6 +279,7 @@ class _MediaUpcomingPageState extends State<MediaUpcomingPage> {
         if (mounted) setState(() => progress = 'Обновляю: $done из $total');
       },
     );
+    await syncMediaEpisodeAlerts(widget.library).catchError((_) {});
     if (!mounted) return;
     setState(() => progress = null);
     messenger.showSnackBar(
@@ -345,14 +382,29 @@ class _MediaUpcomingPageState extends State<MediaUpcomingPage> {
                   'При открытии «Медиа» данные выходящих сериалов и фильмов '
                   'обновляются из интернета не чаще раза в сутки',
                 ),
-                onChanged: (on) {
-                  setState(() => auto = on);
-                  widget.library.local.setMeta(
-                    mediaUpcomingAutoKey,
-                    on ? '1' : '0',
-                  );
-                },
+                onChanged: alerts
+                    ? null
+                    : (on) {
+                        setState(() => auto = on);
+                        widget.library.local.setMeta(
+                          mediaUpcomingAutoKey,
+                          on ? '1' : '0',
+                        );
+                      },
               ),
+              if (mediaEpisodeAlertsSupported)
+                SwitchListTile(
+                  key: const ValueKey('media-upcoming-alerts'),
+                  contentPadding: EdgeInsets.zero,
+                  value: alerts,
+                  title: const Text('Уведомлять о новых сериях'),
+                  subtitle: const Text(
+                    'В день выхода серии сериала из библиотеки, кроме '
+                    'брошенных. Даты обновляются раз в день при открытии '
+                    '«Медиа»',
+                  ),
+                  onChanged: _setAlerts,
+                ),
               if (upcoming.isEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 32),

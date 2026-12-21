@@ -1,3 +1,6 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
 
@@ -30,6 +33,21 @@ Future<MediaOnlineDetails?> searchMediaOnline(
   ),
 );
 
+/// What was searched online lately, newest first.
+const mediaOnlineHistoryKey = 'media-online-history';
+const mediaOnlineHistoryLimit = 20;
+
+/// [history] with [text] put first: once, whatever its case.
+List<String> mediaOnlineHistoryWith(List<String> history, String text) {
+  final value = text.trim();
+  if (value.isEmpty) return history;
+  return [
+    value,
+    for (final old in history)
+      if (old.toLowerCase() != value.toLowerCase()) old,
+  ].take(mediaOnlineHistoryLimit).toList();
+}
+
 class MediaOnlineSearchPage extends StatefulWidget {
   final MediaLibrary library;
   final String type, query;
@@ -49,7 +67,11 @@ class MediaOnlineSearchPage extends StatefulWidget {
 
 class _MediaOnlineSearchPageState extends State<MediaOnlineSearchPage> {
   late final query = TextEditingController(text: widget.query.trim());
+  final queryFocus = FocusNode();
   late final http.Client client = widget.client ?? mediaOnlineHttpClient();
+
+  /// Searches of earlier visits, offered under the field.
+  List<String> history = const [];
   late String type = widget.type == 'course' ? 'movie' : widget.type;
   String? token;
   Set<String> sources = {};
@@ -75,8 +97,19 @@ class _MediaOnlineSearchPageState extends State<MediaOnlineSearchPage> {
     final saved = await widget.library.local.metadataPrefixes([
       mediaOnlineSourcesKey,
     ]);
+    List<String> searches = const [];
+    try {
+      final raw = await widget.library.local.meta(mediaOnlineHistoryKey);
+      searches = [
+        for (final e in (jsonDecode(raw ?? '[]') as List))
+          if (e is String && e.trim().isNotEmpty) e,
+      ];
+    } catch (_) {
+      // A damaged history starts over.
+    }
     if (!mounted) return;
     setState(() {
+      history = searches;
       token = value;
       remembered = {
         for (final e in saved.entries)
@@ -106,9 +139,15 @@ class _MediaOnlineSearchPageState extends State<MediaOnlineSearchPage> {
     );
   }
 
+  Future<void> _saveHistory(List<String> next) async {
+    setState(() => history = next);
+    await widget.library.local.setMeta(mediaOnlineHistoryKey, jsonEncode(next));
+  }
+
   @override
   void dispose() {
     generation++;
+    queryFocus.dispose();
     query.dispose();
     if (widget.client == null) client.close();
     super.dispose();
@@ -116,6 +155,8 @@ class _MediaOnlineSearchPageState extends State<MediaOnlineSearchPage> {
 
   Future<void> _search() async {
     if (query.text.trim().isEmpty || sources.isEmpty) return;
+    queryFocus.unfocus();
+    unawaited(_saveHistory(mediaOnlineHistoryWith(history, query.text)));
     final current = ++generation;
     setState(() {
       busy = true;
@@ -195,21 +236,95 @@ class _MediaOnlineSearchPageState extends State<MediaOnlineSearchPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                TextField(
-                  key: const ValueKey('media-online-query'),
-                  controller: query,
-                  enabled: !busy,
-                  maxLength: 200,
-                  textInputAction: TextInputAction.search,
-                  onSubmitted: (_) => _search(),
-                  decoration: InputDecoration(
-                    labelText: 'Название',
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: IconButton(
-                      key: const ValueKey('media-online-go'),
-                      tooltip: 'Найти',
-                      onPressed: busy || sources.isEmpty ? null : _search,
-                      icon: const Icon(Icons.arrow_forward),
+                RawAutocomplete<String>(
+                  textEditingController: query,
+                  focusNode: queryFocus,
+                  optionsBuilder: (value) {
+                    final text = value.text.trim().toLowerCase();
+                    return [
+                      for (final old in history)
+                        if (old.toLowerCase() != text &&
+                            old.toLowerCase().contains(text))
+                          old,
+                    ];
+                  },
+                  onSelected: (value) {
+                    query.text = value;
+                    _search();
+                  },
+                  // Enter searches what was typed, not the first suggestion.
+                  fieldViewBuilder: (context, controller, focus, _) =>
+                      TextField(
+                        key: const ValueKey('media-online-query'),
+                        controller: controller,
+                        focusNode: focus,
+                        enabled: !busy,
+                        maxLength: 200,
+                        textInputAction: TextInputAction.search,
+                        onSubmitted: (_) => _search(),
+                        decoration: InputDecoration(
+                          labelText: 'Название',
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: IconButton(
+                            key: const ValueKey('media-online-go'),
+                            tooltip: 'Найти',
+                            onPressed: busy || sources.isEmpty ? null : _search,
+                            icon: const Icon(Icons.arrow_forward),
+                          ),
+                        ),
+                      ),
+                  optionsViewBuilder: (context, onSelected, options) => Align(
+                    alignment: Alignment.topLeft,
+                    child: Material(
+                      key: const ValueKey('media-online-history'),
+                      elevation: 4,
+                      borderRadius: BorderRadius.circular(12),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxHeight: 280,
+                          maxWidth: 560,
+                        ),
+                        child: ListView(
+                          padding: EdgeInsets.zero,
+                          shrinkWrap: true,
+                          children: [
+                            for (final option in options)
+                              ListTile(
+                                key: ValueKey('media-online-history:$option'),
+                                dense: true,
+                                leading: const Icon(Icons.history, size: 20),
+                                title: Text(option),
+                                onTap: () => onSelected(option),
+                                trailing: IconButton(
+                                  tooltip: 'Убрать из истории',
+                                  icon: const Icon(Icons.close, size: 18),
+                                  onPressed: () {
+                                    _saveHistory([
+                                      for (final old in history)
+                                        if (old != option) old,
+                                    ]);
+                                    // The list is built anew when the field is
+                                    // focused again.
+                                    queryFocus.unfocus();
+                                  },
+                                ),
+                              ),
+                            ListTile(
+                              key: const ValueKey('media-online-history-clear'),
+                              dense: true,
+                              leading: const Icon(
+                                Icons.delete_sweep_outlined,
+                                size: 20,
+                              ),
+                              title: const Text('Очистить историю'),
+                              onTap: () {
+                                _saveHistory(const []);
+                                queryFocus.unfocus();
+                              },
+                            ),
+                          ],
+                        ),
+                      ),
                     ),
                   ),
                 ),

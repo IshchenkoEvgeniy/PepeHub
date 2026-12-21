@@ -668,9 +668,27 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
     );
   }
 
+  /// The book whose last track was just heard to the end: the library
+  /// offers to rate it and add it. Whoever shows the offer sets it back to
+  /// null. Once a listen: playing again allows the next one.
+  final bookFinished = ValueNotifier<String?>(null);
+  String? _finishedAnnounced;
+
   void _stateChanged(PlayerState state) {
     if (_backendUnresponsive) return;
     _observePosition();
+    if (state.processingState == ProcessingState.completed &&
+        _ready &&
+        !_seeking &&
+        !_loadingSource &&
+        _tracks.isNotEmpty &&
+        _activeIndex == _tracks.length - 1) {
+      final book = current?.bookId;
+      if (book != null && _finishedAnnounced != book) {
+        _finishedAnnounced = book;
+        bookFinished.value = book;
+      }
+    }
     final paused =
         _wasPlaying &&
         !state.playing &&
@@ -851,6 +869,7 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
 
   @override
   Future<void> play() async {
+    _finishedAnnounced = null;
     if (_closed) return;
     // An explicit Play can request focus again after a permanent interruption.
     if (_interrupted) {

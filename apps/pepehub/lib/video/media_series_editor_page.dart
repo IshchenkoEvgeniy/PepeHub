@@ -58,6 +58,14 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
   final watched = TextEditingController(text: '1');
   final year = TextEditingController();
   late String? cover = CoverSync.referenceHash('${shared['cover'] ?? ''}');
+
+  /// The cover the series had when the editor opened: a cover left as it
+  /// was does not replace the seasons' own posters.
+  late final String? _initialCover = cover;
+
+  /// The cover came from the source, not from the user: each season then
+  /// takes its own poster from the source when it has one.
+  bool _sourceCover = false;
   bool saving = false;
   String? error;
 
@@ -109,7 +117,12 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
         links: links,
         title: name.text,
       );
-      if (hash != null && mounted) setState(() => cover = hash);
+      if (hash != null && mounted) {
+        setState(() {
+          cover = hash;
+          _sourceCover = false;
+        });
+      }
     } catch (e) {
       if (mounted) setState(() => error = describeError(e));
     }
@@ -193,7 +206,12 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
     if (filling) {
       try {
         final hash = await downloadMediaOnlinePoster(widget.library, details);
-        if (hash != null && mounted) setState(() => cover = hash);
+        if (hash != null && mounted) {
+          setState(() {
+            cover = hash;
+            _sourceCover = true;
+          });
+        }
       } catch (e) {
         if (mounted) {
           setState(() => error = 'Постер не скачался: ${describeError(e)}');
@@ -300,6 +318,52 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
     };
   }
 
+  /// Posters of the seasons [numbers] that have their own in the work
+  /// found online, by season number. Only when the series' cover came from
+  /// the source too: a cover the user chose stays on every season. A
+  /// poster that fails leaves its season the series' cover.
+  Future<Map<int, String>> _seasonPosters(Iterable<int> numbers) async {
+    final details = found;
+    if (details == null || !(_sourceCover || cover == null)) return const {};
+    final wanted = [
+      for (final n in {...numbers})
+        if (details.season(n)?.posterUrl case final url?
+            when url != details.posterUrl)
+          n,
+    ];
+    if (wanted.isEmpty) return const {};
+    final result = <int, String>{};
+    final client = mediaOnlineHttpClient();
+    try {
+      // A few at a time: a long series has a few dozen seasons.
+      for (var start = 0; start < wanted.length; start += 4) {
+        if (mounted) {
+          setState(
+            () => progressText =
+                'Постеры сезонов: ${start + 1} из ${wanted.length}',
+          );
+        }
+        await Future.wait([
+          for (final n in wanted.skip(start).take(4))
+            downloadMediaOnlinePoster(
+                  widget.library,
+                  details,
+                  season: n,
+                  client: client,
+                )
+                .then((hash) {
+                  if (hash != null) result[n] = hash;
+                })
+                .catchError((Object _) {}),
+        ]);
+      }
+    } finally {
+      client.close();
+      if (mounted) setState(() => progressText = null);
+    }
+    return result;
+  }
+
   Future<void> _save() async {
     final title = name.text.trim();
     if (title.isEmpty) {
@@ -322,7 +386,8 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
       'originalTitle': original.text.trim(),
       'author': _list(creator),
       'genre': _list(genre),
-      'cover': cover == null ? null : 'pepehub-cover:$cover',
+      if (creating || cover != _initialCover)
+        'cover': cover == null ? null : 'pepehub-cover:$cover',
       if (found != null) ...{
         'cast': ?found!.sharedValues()['cast'],
         'country': ?found!.sharedValues()['country'],
@@ -341,6 +406,7 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
         final numbers = known.length == count
             ? [for (final s in known) s.number]
             : [for (var n = 1; n <= count; n++) n];
+        final posters = await _seasonPosters(numbers);
         await widget.library.saveAll([
           for (final (i, season) in numbers.indexed)
             mediaLibraryItem(type, {
@@ -357,6 +423,8 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
               },
               'seriesIndex': season,
               'pepehub_series_id': id,
+              if (posters[season] case final poster?)
+                'cover': 'pepehub-cover:$poster',
               // A watched season has all its episodes watched.
               if (i < done) 'progress': ?_seasonValues(season)['total'],
             }),
@@ -373,13 +441,24 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
           values: {...values, 'pepehub_series_id': seriesId},
         );
         if (found != null) {
+          final posters = await _seasonPosters([
+            for (final e in parts)
+              if (num.tryParse('${e.item.value('seriesIndex') ?? ''}')
+                  case final index?)
+                index.toInt(),
+            for (final season in missing) season.number,
+          ]);
           await widget.library.updateParts(
             {
               for (final e in parts)
                 if (num.tryParse('${e.item.value('seriesIndex') ?? ''}')
                     case final index?)
-                  if (_seasonValues(index.toInt(), e.item.values) case final own
-                      when own.isNotEmpty)
+                  if ({
+                        ..._seasonValues(index.toInt(), e.item.values),
+                        if (posters[index.toInt()] case final poster?)
+                          'cover': 'pepehub-cover:$poster',
+                      }
+                      case final own when own.isNotEmpty)
                     e.item.id: own,
             },
             added: [
@@ -391,6 +470,8 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
                   'title': mediaOnlineSeasonTitle(type, season),
                   'seriesIndex': season.number,
                   'pepehub_series_id': seriesId,
+                  if (posters[season.number] case final poster?)
+                    'cover': 'pepehub-cover:$poster',
                 }),
             ],
           );
@@ -411,7 +492,10 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
     try {
       final chosen = await widget.library.covers?.choose();
       if (chosen != null && mounted) {
-        setState(() => cover = CoverSync.referenceHash(chosen));
+        setState(() {
+          cover = CoverSync.referenceHash(chosen);
+          _sourceCover = false;
+        });
       }
     } catch (e) {
       if (mounted) setState(() => error = describeError(e));
@@ -527,7 +611,10 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
                             : _frameCover,
                         onClear: saving
                             ? null
-                            : () => setState(() => cover = null),
+                            : () => setState(() {
+                                cover = null;
+                                _sourceCover = false;
+                              }),
                       ),
                       const SizedBox(width: 16),
                       Expanded(

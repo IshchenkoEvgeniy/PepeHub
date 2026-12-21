@@ -24,6 +24,7 @@ import '../audio/audio_library_repository.dart';
 import '../audio/audio_library_sort.dart';
 import 'audio_statistics_page.dart';
 import 'audio_cover.dart';
+import 'audio_finished_sheet.dart';
 
 import 'dart:async';
 
@@ -222,7 +223,20 @@ class _LibraryPageState extends State<LibraryPage> {
     activeFolderScan.addListener(_folderScanChanged);
     folderScanOutcome.addListener(_folderScanFinished);
     personalLibrary.addListener(_libraryChanged);
+    widget.audio?.bookFinished.addListener(_audioBookFinished);
+    // A book finished while this page was closed is offered now.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _audioBookFinished());
     _initialize();
+  }
+
+  /// The player heard an audiobook to its end: offer to rate it and add it
+  /// to the library, once.
+  void _audioBookFinished() {
+    final audio = widget.audio;
+    final id = audio?.bookFinished.value;
+    if (audio == null || id == null || !mounted) return;
+    audio.bookFinished.value = null;
+    unawaited(_offerFinishedAudioBook(id, audio));
   }
 
   void _libraryChanged() {
@@ -336,6 +350,7 @@ class _LibraryPageState extends State<LibraryPage> {
 
   @override
   void dispose() {
+    widget.audio?.bookFinished.removeListener(_audioBookFinished);
     _mediaLibrary?.dispose();
     widget.repository.externalChanges.removeListener(_remoteChanged);
     activeFolderScan.removeListener(_folderScanChanged);

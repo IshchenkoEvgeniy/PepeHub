@@ -7,7 +7,9 @@ import '../library/personal_library.dart' show isLibraryDeleted;
 import 'media_library.dart';
 import 'models.dart';
 import 'video_activity.dart';
+import 'media_episodes.dart';
 import 'video_covers.dart';
+import 'video_episode_numbers.dart';
 import 'video_repository.dart';
 
 /// One card proposed from the files of a media item: a film, a course, or
@@ -38,6 +40,11 @@ int? mediaSeasonOf(String module) {
   final match = _season.firstMatch(module.trim());
   return match == null ? null : int.tryParse(match.group(1)!);
 }
+
+/// Season of a file: its module's, else the one its name gives
+/// («Gold Rush S09E14» in a folder of no seasons).
+int? _lessonSeason(VideoLesson lesson) =>
+    mediaSeasonOf(lesson.module) ?? videoEpisodeNumber(lesson.title)?.season;
 
 /// Cards for the files of [item], one per season when its files are split
 /// into seasons. Dates, episodes and the outcome come from the watch history;
@@ -70,10 +77,10 @@ Future<List<MediaLibraryProposal>> mediaLibraryProposals(
   final seasons = <int, List<VideoLesson>>{};
   final bySeason =
       type == 'series' &&
-      lessons.every((lesson) => mediaSeasonOf(lesson.module) != null);
+      lessons.every((lesson) => _lessonSeason(lesson) != null);
   if (bySeason) {
     for (final lesson in lessons) {
-      (seasons[mediaSeasonOf(lesson.module)!] ??= []).add(lesson);
+      (seasons[_lessonSeason(lesson)!] ??= []).add(lesson);
     }
   }
   final groups = bySeason
@@ -136,13 +143,21 @@ Future<List<MediaLibraryProposal>> mediaLibraryProposals(
       (sum, l) => sum + stats.lessonCoverage(l),
     );
     final season = bySeason ? group.key : null;
+    // Episodes the files name: S09E14 watched is the 14th episode, not
+    // the first.
+    final numbers = type == 'series'
+        ? videoEpisodeNumbers(files.map((l) => l.title))
+        : null;
+    final episodeOf = numbers == null
+        ? null
+        : {for (final (i, l) in files.indexed) l.id: numbers[i]};
     final chosen =
         status ??
         (watched || !anyHistory
             ? 'finished'
             : first == null
             ? (season == null ? 'finished' : mediaUnwatchedStatus)
-            : 'paused');
+            : mediaWatchingStatus);
     final values = <String, dynamic>{
       ...mediaDraftValues(type, status: chosen),
       'title': season == null ? item.title : mediaPartLabel(type, season),
@@ -155,6 +170,14 @@ Future<List<MediaLibraryProposal>> mediaLibraryProposals(
         if (duration > 0) 'total': (duration / 60000).round(),
         if (duration > 0 && !watched) 'progress': (watchedMs / 60000).round(),
         if (watched && duration > 0) 'progress': (duration / 60000).round(),
+      } else if (episodeOf != null) ...{
+        'total': [
+          files.length,
+          ...episodeOf.values,
+        ].reduce((a, b) => a > b ? a : b),
+        'progress': done.length,
+        mediaWatchedEpisodesKey: [for (final l in done) episodeOf[l.id]!]
+          ..sort(),
       } else ...{
         'total': files.length,
         'progress': done.length,
@@ -240,7 +263,7 @@ class MediaSeasonPlan {
 int _rank(String status) => switch (status) {
   'finished' => 3,
   'abandoned' => 2,
-  'paused' => 1,
+  'paused' || mediaWatchingStatus => 1,
   _ => 0,
 };
 
@@ -286,6 +309,13 @@ List<MediaSeasonPlan> mediaPlanSeasons(
         return (a.compareTo(b) < 0) == earliest ? a : b;
       }
 
+      // Episodes the files name join the ones the card had ticked.
+      final ticked = from.values[mediaWatchedEpisodesKey] is List
+          ? ({
+              ...mediaWatchedEpisodeSet(existing),
+              ...mediaWatchedEpisodeSet(from),
+            }.toList()..sort())
+          : null;
       result.add(
         MediaSeasonPlan(
           proposal,
@@ -293,7 +323,11 @@ List<MediaSeasonPlan> mediaPlanSeasons(
             ...existing.values,
             'status': next,
             'total': most('total'),
-            'progress': most('progress'),
+            if (ticked != null) ...{
+              'progress': ticked.length,
+              mediaWatchedEpisodesKey: ticked,
+            } else
+              'progress': most('progress'),
             'startDate': date('startDate', earliest: true),
             'endDate': next == 'finished'
                 ? date('endDate', earliest: false)
@@ -318,6 +352,7 @@ List<MediaSeasonPlan> mediaPlanSeasons(
           'status': status,
           'total': from.value('total'),
           'progress': from.value('progress'),
+          mediaWatchedEpisodesKey: ?from.values[mediaWatchedEpisodesKey],
           'startDate': from.value('startDate'),
           'endDate': from.value('endDate'),
           'cover': defaults['cover'] ?? from.value('cover'),

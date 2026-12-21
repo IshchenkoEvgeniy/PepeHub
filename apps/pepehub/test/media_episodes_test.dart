@@ -141,7 +141,7 @@ void main() {
         'watched season reopens it', () {
       final season = _season(1, status: mediaUnwatchedStatus, total: 3);
       final started = mediaEpisodeChanges(season, {2}, now: now);
-      expect(started['status'], 'paused');
+      expect(started['status'], mediaWatchingStatus);
       expect(started['progress'], 1);
       expect(started[mediaWatchedEpisodesKey], [2]);
       expect(started['startDate'], '2026-12-07');
@@ -156,14 +156,14 @@ void main() {
 
       final watched = _season(1, status: 'finished', total: 3);
       final reopened = mediaEpisodeChanges(watched, {1, 3}, now: now);
-      expect(reopened['status'], 'paused');
+      expect(reopened['status'], mediaWatchingStatus);
       expect(reopened['progress'], 2);
 
       // A season still airing is not finished by its aired episodes.
       final airing = _season(1, episodes: 6, upcoming: 2, now: now);
       expect(
         mediaEpisodeChanges(airing, {1, 2, 3, 4}, now: now)['status'],
-        'paused',
+        mediaWatchingStatus,
       );
       // Abandoned stays abandoned while episodes are ticked.
       expect(
@@ -266,7 +266,8 @@ void main() {
       expect(find.byKey(const ValueKey('media-episode-outcome')), findsOne);
       await tester.tap(find.text('Вернуть'));
       await _settle(tester);
-      expect(mediaStatus(media.byId(season.id)!.item), 'paused');
+      // Ticking a paused season resumed it: back to watching.
+      expect(mediaStatus(media.byId(season.id)!.item), mediaWatchingStatus);
     });
 
     testWidgets('«+1» and the rating right on the rows of the library', (
@@ -344,5 +345,17 @@ void main() {
       );
       expect(tester.takeException(), isNull);
     });
+  });
+
+  test('scores with a plus or a minus are numbers in between', () {
+    expect(mediaScoreOf(7, 1), 7.25);
+    expect(mediaScoreOf(9, -1), 8.75);
+    expect(mediaScoreOf(10, 1), 10);
+    expect(mediaScoreText(7.25), '7+');
+    expect(mediaScoreText(8.75), '9−');
+    expect(mediaScoreText(8), '8');
+    expect(mediaScoreText(8.5), '8.5');
+    expect(mediaScoreParts(8.75), (9, -1));
+    expect(mediaScoreParts(7.25), (7, 1));
   });
 }

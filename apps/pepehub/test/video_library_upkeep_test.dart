@@ -380,8 +380,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Удалённое'), findsNothing);
     expect(find.textContaining('Автопоиск добавил видео: 2'), findsOneWidget);
-    expect(find.text('Friends'), findsOneWidget);
-    expect(find.byType(VideoThumbnail), findsNWidgets(3));
+    // The plain list shows the found folder file by file.
+    expect(find.textContaining('S01E01'), findsOneWidget);
+    expect(find.textContaining('S01E02'), findsOneWidget);
+    expect(find.byType(VideoThumbnail), findsNWidgets(4));
     expect(tester.takeException(), isNull);
 
     double top(String title) => tester.getTopLeft(find.text(title)).dy;
@@ -398,7 +400,10 @@ void main() {
     }
 
     await sortBy('Недавно добавленные');
-    expect(top('Friends'), lessThan(top('Альфа')));
+    expect(
+      tester.getTopLeft(find.textContaining('S01E01')).dy,
+      lessThan(top('Альфа')),
+    );
     expect(top('Альфа'), lessThan(top('Бета')));
     await sortBy('По названию Я–А');
     expect(top('Бета'), lessThan(top('Альфа')));

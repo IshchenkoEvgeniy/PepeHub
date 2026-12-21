@@ -219,14 +219,10 @@ void main() {
       await tester.pump();
       expect(find.text('Выбрано: 3'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('media-batch-favorite')));
+      await tester.tap(find.byKey(const ValueKey('media-batch-pin')));
       await settle(tester);
       bool favorite(String id) =>
-          media.entries
-              .firstWhere((e) => e.item.id == id)
-              .item
-              .values['pepehub_favorite'] ==
-          true;
+          isMediaPinned(media.entries.firstWhere((e) => e.item.id == id).item);
       expect(favorite(idOf('Начало')), isTrue);
       expect(favorite(idOf('Дюна')), isTrue);
       expect(favorite(idOf('Престиж')), isFalse);
@@ -234,6 +230,15 @@ void main() {
       expect(
         media.cycle('series-id:dark').every((e) => favorite(e.item.id)),
         isTrue,
+      );
+      // Pinned rows are marked and stand above the others.
+      expect(
+        find.byKey(ValueKey('media-row-pinned:${idOf('Начало')}')),
+        findsOneWidget,
+      );
+      expect(
+        tester.getTopLeft(find.text('Престиж')).dy,
+        greaterThan(tester.getTopLeft(find.text('Начало')).dy),
       );
       expect(
         find.byKey(const ValueKey('media-library-selection')),

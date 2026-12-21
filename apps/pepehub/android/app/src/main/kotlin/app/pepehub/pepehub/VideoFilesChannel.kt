@@ -95,8 +95,14 @@ class VideoFilesChannel(activity: Activity, messenger: BinaryMessenger) {
                 val atMs = call.argument<Number>("positionMs")?.toLong()
                 if (source == null) { result.success(null); return@setMethodCallHandler }
                 thumbnailWorker.execute {
-                    val bytes = runCatching { thumbnail(Uri.parse(source), size, atMs) }.getOrNull()
-                    main.post { if (!disposed) result.success(bytes) }
+                    val outcome = runCatching { thumbnail(Uri.parse(source), size, atMs) }
+                    // A file no decoder can open is told apart from one without a frame.
+                    val unreadable = outcome.exceptionOrNull() is UnreadableVideo
+                    val bytes = outcome.getOrNull()
+                    main.post {
+                        if (disposed) return@post
+                        if (unreadable) result.error("unreadable", "Файл не открывается", null) else result.success(bytes)
+                    }
                 }
                 return@setMethodCallHandler
             }
@@ -513,21 +519,40 @@ class VideoFilesChannel(activity: Activity, messenger: BinaryMessenger) {
         } ?: error("Медиатека Android недоступна")
     }
 
-    /** A small JPEG frame: the system thumbnail when there is one, else a decoded frame. */
+    /** The container or its decoder cannot read the file at all. */
+    private class UnreadableVideo : Exception()
+
+    /**
+     * A small JPEG frame: the system thumbnail when there is one, else a decoded frame.
+     * Broadcast recordings (MPEG-TS, MPEG-PS) often mark no key frames, and their
+     * "sync" frame decodes into blocks: theirs is decoded up to the moment instead.
+     */
     private fun thumbnail(uri: Uri, size: Int, atMs: Long? = null): ByteArray? {
         check(!disposed) { "Приложение закрыто" }
+        val name = (uri.lastPathSegment ?: uri.toString()).lowercase()
+        val broadcast = Regex("""\.(ts|m2ts|mts|mpg|mpeg|vob)$""").containsMatchIn(name)
         var bitmap: android.graphics.Bitmap? = null
-        if (atMs == null && Build.VERSION.SDK_INT >= 29 && uri.authority == MediaStore.AUTHORITY) {
+        if (atMs == null && !broadcast && Build.VERSION.SDK_INT >= 29 && uri.authority == MediaStore.AUTHORITY) {
             bitmap = runCatching { context.contentResolver.loadThumbnail(uri, android.util.Size(size, size), null) }.getOrNull()
         }
         if (bitmap == null) {
             val retriever = android.media.MediaMetadataRetriever()
             try {
-                retriever.setDataSource(context, uri)
+                try {
+                    retriever.setDataSource(context, uri)
+                } catch (e: SecurityException) {
+                    // Access lost, not a broken file: the folder can be reconnected.
+                    throw e
+                } catch (e: RuntimeException) {
+                    throw UnreadableVideo()
+                }
                 val duration = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val hasVideo = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) == "yes"
+                if (duration <= 0L && !hasVideo) throw UnreadableVideo()
                 // A tenth in, at most 30 s: past black intros, never past the end.
                 val atUs = (atMs ?: minOf(duration / 10, 30_000L)).coerceAtLeast(0L) * 1000
-                val option = android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
+                val option = if (broadcast) android.media.MediaMetadataRetriever.OPTION_CLOSEST
+                    else android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC
                 bitmap = if (Build.VERSION.SDK_INT >= 27) retriever.getScaledFrameAtTime(atUs, option, size, size)
                     else retriever.getFrameAtTime(atUs, option)
                 if (bitmap == null) bitmap = retriever.frameAtTime

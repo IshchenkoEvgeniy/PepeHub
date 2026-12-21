@@ -290,6 +290,21 @@ class MediaOnlineFranchise {
     for (final p in parts)
       if (p.main) p,
   ];
+
+  /// Numbers of the [chosen] parts in the cycle: their place among the main
+  /// parts and the chosen ones, in release order. A main part left out
+  /// keeps its number, so the next one is not taken for the first.
+  Map<MediaOnlinePart, int> numbers(Iterable<MediaOnlinePart> chosen) {
+    final picked = chosen.toSet();
+    final result = <MediaOnlinePart, int>{};
+    var number = 0;
+    for (final part in parts) {
+      if (!part.main && !picked.contains(part)) continue;
+      number++;
+      if (picked.contains(part)) result[part] = number;
+    }
+    return result;
+  }
 }
 
 class MediaOnlineException implements Exception {
@@ -610,6 +625,38 @@ class MediaOnlineCatalog {
         );
       }
     }
+    if (!movie && _airingLately(seasons)) {
+      final ids = (data['external_ids'] as Map?) ?? const {};
+      final premieres = await _tvmazeDates(
+        imdb: ids['imdb_id'],
+        tvdb: ids['tvdb_id'],
+      );
+      if (premieres.isNotEmpty) {
+        for (final (i, s) in seasons.indexed) {
+          seasons[i] = MediaOnlineSeason(
+            s.number,
+            title: s.title,
+            date: s.date,
+            posterUrl: s.posterUrl,
+            description: s.description,
+            episodeCount: s.episodeCount,
+            reference: s.reference,
+            own: s.own,
+            episodes: [
+              for (final e in s.episodes)
+                MediaOnlineEpisode(
+                  e.number,
+                  title: e.title,
+                  date: mediaEarlierPremiere(
+                    e.date,
+                    premieres[(s.number, e.number)],
+                  ),
+                ),
+            ],
+          );
+        }
+      }
+    }
     final listed = [
       for (final m in (data['episode_run_time'] as List?) ?? const [])
         if (m is num && m > 0) m.toInt(),
@@ -660,6 +707,54 @@ class MediaOnlineCatalog {
           ? ((data['belongs_to_collection'] as Map?)?['id'] as num?)?.toInt()
           : null,
     );
+  }
+
+  /// A series with episodes aired in the last weeks or still to come: its
+  /// dates are worth checking against a second source.
+  static bool _airingLately(List<MediaOnlineSeason> seasons) {
+    final since = DateTime.now().subtract(const Duration(days: 45));
+    final from = _isoDate(since);
+    return seasons.any(
+      (s) =>
+          s.episodes.any((e) => e.date != null && e.date!.compareTo(from) >= 0),
+    );
+  }
+
+  /// Release dates TVmaze knows for a show, by season and episode. TMDB
+  /// dates an episode by its TV broadcast, and a streaming premiere is
+  /// often days earlier: «Декстер: Воскрешение» comes out on Paramount+ on
+  /// Friday and on Showtime on Sunday. Empty when TVmaze does not know the
+  /// show or does not answer.
+  Future<Map<(int, int), String>> _tvmazeDates({
+    Object? imdb,
+    Object? tvdb,
+  }) async {
+    final query = imdb is String && imdb.startsWith('tt')
+        ? {'imdb': imdb}
+        : tvdb is num
+        ? {'thetvdb': '${tvdb.toInt()}'}
+        : null;
+    if (query == null) return const {};
+    try {
+      final show = await _json(
+        Uri.https('api.tvmaze.com', '/lookup/shows', query),
+      );
+      final id = show is Map ? show['id'] : null;
+      if (id is! num) return const {};
+      final rows = await _json(
+        Uri.https('api.tvmaze.com', '/shows/${id.toInt()}/episodes'),
+      );
+      return {
+        if (rows is List)
+          for (final e in rows)
+            if (e is Map && e['season'] is num && e['number'] is num)
+              ((e['season'] as num).toInt(), (e['number'] as num).toInt()):
+                  ?_date(e['airdate']),
+      };
+    } catch (_) {
+      // The dates of the main source stay.
+      return const {};
+    }
   }
 
   /// Russia's rating, else the US one: «16+», «PG-13».
@@ -1409,6 +1504,19 @@ String _stripMarkup(String value) => value
 
 String? _https(Object? value) =>
     value is String && value.startsWith('https://') ? value : null;
+
+/// The date an episode first comes out: [other]'s when it is up to a week
+/// before [date] (a streaming premiere before the TV broadcast), else
+/// [date]. Further apart, the sources likely number the episode
+/// differently, and [date] stays.
+String? mediaEarlierPremiere(String? date, String? other) {
+  if (other == null) return date;
+  if (date == null) return other;
+  final a = DateTime.tryParse(date), b = DateTime.tryParse(other);
+  if (a == null || b == null) return date;
+  final days = a.difference(b).inDays;
+  return days > 0 && days <= 7 ? other : date;
+}
 
 String? _date(Object? value) {
   final text = '${value ?? ''}'.trim();

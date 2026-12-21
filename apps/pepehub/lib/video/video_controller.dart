@@ -335,9 +335,22 @@ class VideoPlaybackController extends ChangeNotifier {
     _lastActive = false;
   }
 
+  /// Files already reported as not opening, so each is reported once.
+  final _unplayable = <String>{};
+
   void _engineChanged() {
     if (_closed || _disposed) return;
     if (!_transition) _sample();
+    // Not even its length could be read: the lists stop offering the file.
+    if (state.error != null &&
+        state.durationMs <= 0 &&
+        index >= 0 &&
+        index < lessons.length) {
+      final failed = lessons[index];
+      if (_unplayable.add('${failed.id}:${failed.mediaVersion}')) {
+        unawaited(repository.markUnplayable(failed).catchError((Object _) {}));
+      }
+    }
     final repeat = loop;
     if (!_transition &&
         loopRunning &&

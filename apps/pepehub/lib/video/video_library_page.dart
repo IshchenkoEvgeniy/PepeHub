@@ -157,11 +157,35 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
     widget.repository.repository.externalChanges.addListener(_load);
     widget.mediaLibrary?.videoFiles ??= MediaVideoFiles(widget.repository);
     _lifecycle = AppLifecycleListener(onResume: _upkeep);
+    if (!widget.music) widget.thumbnails?.onUnreadable = _unreadable;
     _load().then((_) => _upkeep());
+  }
+
+  /// Files that did not open, hidden from the list; see [_BrokenRow].
+  List<VideoLesson> _broken = const [];
+  Timer? _brokenReload;
+
+  /// A preview found a file no decoder opens: it leaves the list.
+  void _unreadable(VideoLesson lesson) {
+    unawaited(
+      widget.repository
+          .markUnplayable(lesson)
+          .then((_) {
+            _brokenReload?.cancel();
+            _brokenReload = Timer(const Duration(seconds: 2), () {
+              if (mounted) _load();
+            });
+          })
+          .catchError((Object _) {}),
+    );
   }
 
   @override
   void dispose() {
+    _brokenReload?.cancel();
+    if (widget.thumbnails?.onUnreadable == _unreadable) {
+      widget.thumbnails?.onUnreadable = null;
+    }
     _lifecycle.dispose();
     _scanner?.dispose();
     widget.repository.repository.externalChanges.removeListener(_load);
@@ -347,15 +371,22 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
       final nextProgress = await widget.repository.allProgress();
       final nextPlaylists = await widget.repository.playlists();
       final nextLearning = await widget.repository.allLearningStates();
+      final unplayable = await widget.repository.unplayable(nextLessons);
       if (!mounted || request != _request) return;
       final byItem = <String, List<VideoLesson>>{};
+      final broken = <VideoLesson>[];
       for (final lesson in nextLessons) {
-        (byItem[lesson.itemId] ??= []).add(lesson);
+        if (unplayable.contains(lesson.id)) {
+          broken.add(lesson);
+        } else {
+          (byItem[lesson.itemId] ??= []).add(lesson);
+        }
       }
       setState(() {
         items = nextItems;
         lessons = nextLessons;
         _byItem = byItem;
+        _broken = broken;
         playlists = nextPlaylists;
         progress = nextProgress;
         learning = nextLearning;
@@ -839,7 +870,90 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         ...rest,
       ];
     }
-    return visible;
+    if (mediaFilter == 'music') return visible;
+    // The plain list shows files, not folders: each video of a folder is a
+    // row of its own. Courses stay whole.
+    return [
+      for (final item in visible)
+        if (item.kind == VideoItemKind.course && !item.isCourse)
+          for (final (i, lesson) in _sectionLessons(item).indexed)
+            _FileRow(item, lesson, i)
+        else
+          item,
+    ];
+  }
+
+  Future<void> _openBroken() async {
+    final titles = {for (final item in items) item.id: item.title};
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => _BrokenFilesPage(
+          files: _broken,
+          folders: titles,
+          restore: (ids) => widget.repository.clearUnplayable(ids),
+        ),
+      ),
+    );
+    if (mounted) await _load();
+  }
+
+  Widget _fileTile(BuildContext context, _FileRow row) {
+    final lesson = row.lesson;
+    final saved = progress[lesson.id];
+    final watched =
+        learning['${lesson.id}:${lesson.mediaVersion}']?.manualCompletedAt !=
+        null;
+    return VideoMediaTile(
+      key: ValueKey('media-file:${lesson.id}'),
+      view: view,
+      title: lesson.title,
+      subtitle: [
+        row.item.title,
+        if (watched) 'Просмотрено',
+        if (!watched &&
+            saved?.mediaVersion == lesson.mediaVersion &&
+            saved!.positionMs > 0)
+          'позиция ${pepeTime(saved.positionMs)}',
+        if (!lesson.available) 'Файл недоступен',
+      ].join(' · '),
+      cover: lesson,
+      thumbnails: widget.thumbnails,
+      icon: Icons.ondemand_video,
+      tag: row.item.newLessons.contains(lesson.id) ? 'Новое' : null,
+      badge: lesson.durationMs == null ? null : pepeTime(lesson.durationMs!),
+      dimmed: !lesson.available,
+      selected: selecting ? selected.contains(row.item.id) : null,
+      onTap: busy
+          ? null
+          : selecting
+          ? () => _toggle(row.item)
+          : () => _open(row.item, lesson: lesson),
+      onLongPress: busy ? null : () => _toggle(row.item),
+      trailing: selecting
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  key: ValueKey('media-file-folder:${lesson.id}'),
+                  tooltip: 'Открыть папку «${row.item.title}»',
+                  onPressed: busy ? null : () => _open(row.item),
+                  icon: const Icon(Icons.folder_open_outlined),
+                ),
+                // The folder's own actions: to the library, rename, merge…
+                PopupMenuButton<String>(
+                  key: ValueKey('media-file-menu:${lesson.id}'),
+                  tooltip: 'Действия с папкой',
+                  enabled: !busy,
+                  padding: EdgeInsets.zero,
+                  iconColor: ShelfPalette.of(context).muted,
+                  onSelected: (action) => _itemAction(action, [row.item]),
+                  itemBuilder: (_) => _itemMenu([row.item]),
+                ),
+              ],
+            ),
+    );
   }
 
   String _folderOf(VideoItem item) => videoFolderSection(
@@ -1195,10 +1309,13 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
     );
   }
 
-  Future<void> _open(VideoItem item) => _run(() async {
+  /// Opens [item]: a course or a folder its page, a video the player.
+  /// [lesson]: plays that file of a folder.
+  Future<void> _open(VideoItem item, {VideoLesson? lesson}) => _run(() async {
     final own = _sectionLessons(item).toList();
     if (own.isEmpty) return;
-    if (item.kind == VideoItemKind.course &&
+    if (lesson == null &&
+        item.kind == VideoItemKind.course &&
         !own.every((lesson) => lesson.isAudio)) {
       await Navigator.push<void>(
         context,
@@ -1224,6 +1341,12 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         (lesson) => lesson.available && lesson.id == _recent(item)?.lessonId,
       );
       final first = own.indexWhere((lesson) => lesson.available);
+      final chosen = lesson == null
+          ? -1
+          : own.indexWhere((l) => l.id == lesson.id && l.available);
+      if (lesson != null && chosen < 0) {
+        throw StateError('Файл недоступен. Обновите или переподключите папку.');
+      }
       if (first < 0) {
         throw StateError(
           'Нет доступных источников. Обновите или переподключите папку.',
@@ -1237,7 +1360,9 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
             repository: widget.repository,
             item: item,
             lessons: own,
-            initialIndex: remembered >= 0
+            initialIndex: chosen >= 0
+                ? chosen
+                : remembered >= 0
                 ? remembered
                 : recent >= 0
                 ? recent
@@ -1304,7 +1429,14 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
             (query.isEmpty || playlist.title.toLowerCase().contains(needle)))
           playlist,
     ];
-    final rows = _rows(visible, sectionPlaylists);
+    final rows = [
+      ..._rows(visible, sectionPlaylists),
+      if (mediaFilter == 'video' &&
+          _broken.isNotEmpty &&
+          query.isEmpty &&
+          !selecting)
+        _BrokenRow(_broken.length),
+    ];
     // Nothing of this section at all, not merely nothing matching.
     final sectionEmpty = !items.any((item) => _sectionLessons(item).isNotEmpty);
     final chosen = _chosen(visible);
@@ -1726,11 +1858,23 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                       ...videoMediaSlivers(
                         rows: rows,
                         view: view,
-                        isTile: (row) => row is VideoItem,
+                        isTile: (row) => row is VideoItem || row is _FileRow,
                         build: (context, row) {
                           return switch (row) {
                             _SectionHeader() => _header(context, row),
                             VideoPlaylist() => _playlistTile(context, row),
+                            _FileRow() => _fileTile(context, row),
+                            _BrokenRow() => ListTile(
+                              key: const ValueKey('media-broken'),
+                              leading: const Icon(Icons.broken_image_outlined),
+                              title: Text('Не открываются: ${row.count}'),
+                              subtitle: const Text(
+                                'Файлы, которые не удалось прочитать, '
+                                'скрыты из списка',
+                              ),
+                              trailing: const Icon(Icons.chevron_right),
+                              onTap: _openBroken,
+                            ),
                             _ => _itemTile(context, row as VideoItem),
                           };
                         },
@@ -2325,4 +2469,88 @@ class _SectionHeader {
   final IconData icon;
   final VoidCallback? action;
   const _SectionHeader(this.title, this.count, this.icon, {this.action});
+}
+
+/// One video of a folder in the plain list.
+class _FileRow {
+  final VideoItem item;
+  final VideoLesson lesson;
+  final int index;
+  const _FileRow(this.item, this.lesson, this.index);
+}
+
+/// «Не открываются: N» at the end of the list.
+class _BrokenRow {
+  final int count;
+  const _BrokenRow(this.count);
+}
+
+/// Files hidden because they would not open: a broken or unfinished
+/// download. Returning one shows it in the list again; a changed file
+/// returns by itself.
+class _BrokenFilesPage extends StatefulWidget {
+  final List<VideoLesson> files;
+  final Map<String, String> folders;
+  final Future<void> Function(Iterable<String> ids) restore;
+  const _BrokenFilesPage({
+    required this.files,
+    required this.folders,
+    required this.restore,
+  });
+  @override
+  State<_BrokenFilesPage> createState() => _BrokenFilesPageState();
+}
+
+class _BrokenFilesPageState extends State<_BrokenFilesPage> {
+  late final files = [...widget.files];
+
+  Future<void> _restore(List<VideoLesson> chosen) async {
+    await widget.restore(chosen.map((f) => f.id));
+    if (!mounted) return;
+    setState(() => files.removeWhere(chosen.contains));
+    if (files.isEmpty) Navigator.pop(context);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = ShelfPalette.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Не открываются'),
+        actions: [
+          if (files.length > 1)
+            TextButton(
+              key: const ValueKey('media-broken-restore-all'),
+              onPressed: () => _restore([...files]),
+              child: const Text('Вернуть все'),
+            ),
+        ],
+      ),
+      body: ListView(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Text(
+              'Плеер или превью не смогли прочитать эти файлы: обычно это '
+              'недокачанные или повреждённые видео. Они скрыты из списка, '
+              'файлы на устройстве не тронуты. Изменившийся файл вернётся '
+              'в список сам.',
+              style: TextStyle(color: palette.muted),
+            ),
+          ),
+          for (final file in files)
+            ListTile(
+              key: ValueKey('media-broken:${file.id}'),
+              leading: const Icon(Icons.broken_image_outlined),
+              title: Text(file.title),
+              subtitle: Text(widget.folders[file.itemId] ?? ''),
+              trailing: TextButton(
+                onPressed: () => _restore([file]),
+                child: const Text('Вернуть'),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

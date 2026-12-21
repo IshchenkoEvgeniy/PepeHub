@@ -10,6 +10,7 @@ import '../ui/shelf_components.dart';
 import 'models.dart';
 import 'video_activity.dart';
 import 'video_course_editor.dart';
+import 'video_episode_numbers.dart';
 import 'video_covers.dart';
 import 'video_folder_dialog.dart';
 import 'video_folder_sync.dart';
@@ -115,9 +116,14 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
       final all = (await widget.repository.lessons(itemId: widget.item.id))
           .where((lesson) => !lesson.isAudio)
           .toList();
+      // A course keeps every lesson; a folder hides files that would not
+      // open, as the media list does.
+      final broken = found.isCourse
+          ? const <String>{}
+          : await widget.repository.unplayable(all);
       final next = [
         for (final lesson in all)
-          if (!lesson.missing) lesson,
+          if (!lesson.missing && !broken.contains(lesson.id)) lesson,
       ];
       final positions = await widget.repository.allProgress();
       final settings = await widget.repository.preferences();
@@ -135,7 +141,7 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
         setState(() {
           lessons = next;
           allLessons = all;
-          _numbers = {for (var i = 0; i < next.length; i++) next[i].id: i + 1};
+          _numbers = _lessonNumbers(next);
           progress = positions;
           stats = coverage;
           preferences = settings;
@@ -179,6 +185,29 @@ class _VideoCoursePageState extends State<VideoCoursePage> {
   }
 
   bool get _course => currentItem.isCourse;
+
+  /// Numbers of [lessons] in the list: a course counts its lessons in
+  /// order; the episodes of a series keep the numbers their files name
+  /// («S09E14» is the 14th), each season by itself, so a folder that
+  /// starts in the middle of a season is not counted from one.
+  Map<String, int> _lessonNumbers(List<VideoLesson> lessons) {
+    final result = {
+      for (var i = 0; i < lessons.length; i++) lessons[i].id: i + 1,
+    };
+    if (_course) return result;
+    final modules = <String, List<VideoLesson>>{};
+    for (final lesson in lessons) {
+      (modules[lesson.module] ??= []).add(lesson);
+    }
+    for (final files in modules.values) {
+      final numbers = videoEpisodeNumbers(files.map((l) => l.title));
+      if (numbers == null) continue;
+      for (final (i, lesson) in files.indexed) {
+        result[lesson.id] = numbers[i];
+      }
+    }
+    return result;
+  }
 
   /// «Просмотрено» for a file watched through (see [videoLessonDone]),
   /// otherwise the share actually played, when there is one.

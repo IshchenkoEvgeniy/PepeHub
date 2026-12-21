@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -55,9 +56,24 @@ enum PepeNavItem {
 class PepeNavLayout {
   final List<PepeNavItem> order;
   final Set<PepeNavItem> inBar;
-  const PepeNavLayout._(this.order, this.inBar);
 
-  factory PepeNavLayout(List<PepeNavItem> order, Set<PepeNavItem> inBar) {
+  /// Buttons a phone bar holds, «Ещё» included: 3–8, or 0 for as many as
+  /// the width fits.
+  final int slots;
+
+  /// Phones only: no bottom bar at all; a button in the top left corner
+  /// opens every entry in a menu on the right.
+  final bool menu;
+  const PepeNavLayout._(this.order, this.inBar, this.slots, this.menu);
+
+  static const minSlots = 3, maxSlots = 8;
+
+  factory PepeNavLayout(
+    List<PepeNavItem> order,
+    Set<PepeNavItem> inBar, {
+    int slots = 0,
+    bool menu = false,
+  }) {
     final seen = <PepeNavItem>{};
     final full = [
       for (final item in order)
@@ -68,6 +84,8 @@ class PepeNavLayout {
     return PepeNavLayout._(
       List.unmodifiable(full),
       Set.unmodifiable(inBar.isEmpty ? {PepeNavItem.books} : inBar),
+      slots == 0 ? 0 : slots.clamp(minSlots, maxSlots),
+      menu,
     );
   }
 
@@ -85,6 +103,9 @@ class PepeNavLayout {
   /// Width one bar entry needs for its icon and label.
   static const slotWidth = 72.0;
 
+  /// The narrowest a chosen number of buttons may make one: still a finger.
+  static const minSlotWidth = 44.0;
+
   static final current = ValueNotifier<PepeNavLayout>(PepeNavLayout.defaults());
 
   static Repository? _repository;
@@ -101,7 +122,12 @@ class PepeNavLayout {
 
   /// What a bottom bar of [width] shows and what goes behind «Ещё».
   ({List<PepeNavItem> bar, List<PepeNavItem> more}) split(double width) {
-    final slots = (width / slotWidth).floor().clamp(3, 8);
+    final slots = this.slots == 0
+        ? (width / slotWidth).floor().clamp(minSlots, maxSlots)
+        : math.min(
+            this.slots,
+            (width / minSlotWidth).floor().clamp(minSlots, maxSlots),
+          );
     var shown = bar, rest = more;
     final needed = shown.length + (rest.isEmpty ? 0 : 1);
     if (needed > slots) {
@@ -125,12 +151,23 @@ class PepeNavLayout {
     ],
   );
 
-  PepeNavLayout copyWith({List<PepeNavItem>? order, Set<PepeNavItem>? inBar}) =>
-      PepeNavLayout(order ?? this.order, inBar ?? this.inBar);
+  PepeNavLayout copyWith({
+    List<PepeNavItem>? order,
+    Set<PepeNavItem>? inBar,
+    int? slots,
+    bool? menu,
+  }) => PepeNavLayout(
+    order ?? this.order,
+    inBar ?? this.inBar,
+    slots: slots ?? this.slots,
+    menu: menu ?? this.menu,
+  );
 
   Map<String, Object> toJson() => {
     'order': [for (final item in order) item.name],
     'bar': [for (final item in bar) item.name],
+    if (slots != 0) 'slots': slots,
+    if (menu) 'menu': true,
   };
 
   /// Unknown names (from a newer version) are skipped; entries this file
@@ -152,7 +189,13 @@ class PepeNavLayout {
       order.insert(video + 1, PepeNavItem.music);
       if (bar.contains(PepeNavItem.video)) bar.add(PepeNavItem.music);
     }
-    return PepeNavLayout(order, bar);
+    final slots = json['slots'];
+    return PepeNavLayout(
+      order,
+      bar,
+      slots: slots is int ? slots : 0,
+      menu: json['menu'] == true,
+    );
   }
 
   static Future<void> load(Repository repository) async {
@@ -186,12 +229,18 @@ class PepeNavLayout {
   bool operator ==(Object other) =>
       other is PepeNavLayout &&
       _listEquals(order, other.order) &&
+      slots == other.slots &&
+      menu == other.menu &&
       inBar.length == other.inBar.length &&
       inBar.containsAll(other.inBar);
 
   @override
-  int get hashCode =>
-      Object.hash(Object.hashAll(order), Object.hashAllUnordered(inBar));
+  int get hashCode => Object.hash(
+    Object.hashAll(order),
+    Object.hashAllUnordered(inBar),
+    slots,
+    menu,
+  );
 
   static bool _listEquals(List<Object> a, List<Object> b) {
     if (a.length != b.length) return false;
@@ -202,7 +251,7 @@ class PepeNavLayout {
   }
 }
 
-/// Settings → «Нижняя панель»: drag to reorder, the switch puts an entry in
+/// Settings → «Навигация»: bar or menu, buttons in the bar; drag to reorder, the switch puts an entry in
 /// the bar or behind «Ещё». The preview shows a phone-wide bar.
 class NavigationLayoutPage extends StatefulWidget {
   const NavigationLayoutPage({super.key});
@@ -239,7 +288,7 @@ class _NavigationLayoutPageState extends State<NavigationLayoutPage> {
     return Scaffold(
       backgroundColor: palette.background,
       appBar: AppBar(
-        title: const Text('Нижняя панель'),
+        title: const Text('Навигация'),
         actions: [
           TextButton(
             onPressed: draft == PepeNavLayout.defaults()
@@ -252,40 +301,99 @@ class _NavigationLayoutPageState extends State<NavigationLayoutPage> {
       body: Column(
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
-            child: Text(
-              'Перетащите, чтобы поменять порядок. Выключенные пункты '
-              'открываются кнопкой «Ещё». На телефоне шириной 360 точек '
-              'помещается ${phone.bar.length + (phone.more.isEmpty ? 0 : 1)} '
-              'кнопок — лишние тоже уйдут в «Ещё».',
-              style: TextStyle(color: palette.muted, fontSize: 13),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                SegmentedButton<bool>(
+                  key: const ValueKey('nav-layout-mode'),
+                  segments: const [
+                    ButtonSegment(
+                      value: false,
+                      icon: Icon(Icons.call_to_action_outlined),
+                      label: Text('Панель снизу'),
+                    ),
+                    ButtonSegment(
+                      value: true,
+                      icon: Icon(Icons.menu_open),
+                      label: Text('Меню справа'),
+                    ),
+                  ],
+                  selected: {draft.menu},
+                  onSelectionChanged: (value) =>
+                      _change(draft.copyWith(menu: value.first)),
+                ),
+                if (!draft.menu)
+                  DropdownButton<int>(
+                    key: const ValueKey('nav-layout-slots'),
+                    value: draft.slots,
+                    onChanged: (value) =>
+                        _change(draft.copyWith(slots: value ?? 0)),
+                    items: [
+                      const DropdownMenuItem(
+                        value: 0,
+                        child: Text('Кнопок: по ширине'),
+                      ),
+                      for (
+                        var n = PepeNavLayout.minSlots;
+                        n <= PepeNavLayout.maxSlots;
+                        n++
+                      )
+                        DropdownMenuItem(value: n, child: Text('Кнопок: $n')),
+                    ],
+                  ),
+              ],
             ),
           ),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Center(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(12),
-                child: SizedBox(
-                  width: 360,
-                  child: MediaQuery.removePadding(
-                    context: context,
-                    removeBottom: true,
-                    child: ShelfBottomBar(
-                      key: const ValueKey('navigation-preview'),
-                      layout: draft,
-                      navigation: ShelfNavigation(
-                        current: PepeSection.books,
-                        onSelect: (_) {},
-                        onSettings: () {},
-                        enabled: false,
+          if (draft.menu)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Text(
+                'На телефоне нижней панели нет: кнопка в левом верхнем углу '
+                'открывает меню справа со всеми разделами в этом порядке. '
+                'На широком окне остаётся боковая колонка.',
+                style: TextStyle(color: palette.muted, fontSize: 13),
+              ),
+            )
+          else ...[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
+              child: Text(
+                'Перетащите, чтобы поменять порядок. Выключенные пункты '
+                'открываются кнопкой «Ещё». На телефоне шириной 360 точек '
+                'будет ${phone.bar.length + (phone.more.isEmpty ? 0 : 1)} '
+                'кнопок — лишние тоже уйдут в «Ещё».',
+                style: TextStyle(color: palette.muted, fontSize: 13),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+              child: Center(
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: SizedBox(
+                    width: 360,
+                    child: MediaQuery.removePadding(
+                      context: context,
+                      removeBottom: true,
+                      child: ShelfBottomBar(
+                        key: const ValueKey('navigation-preview'),
+                        layout: draft,
+                        navigation: ShelfNavigation(
+                          current: PepeSection.books,
+                          onSelect: (_) {},
+                          onSettings: () {},
+                          enabled: false,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-          ),
+          ],
           if (error != null)
             Padding(
               padding: const EdgeInsets.all(8),

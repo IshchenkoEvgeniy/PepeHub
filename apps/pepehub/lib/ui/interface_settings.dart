@@ -379,10 +379,13 @@ class _InterfaceSettingsState extends State<InterfaceSettings> {
               builder: (context, layout, _) => ListTile(
                 key: const ValueKey('navigation-layout'),
                 leading: const Icon(Icons.dashboard_customize_outlined),
-                title: const Text('Нижняя панель'),
+                title: const Text('Навигация'),
                 subtitle: Text(
-                  'Порядок разделов, что стоит в панели и что в «Ещё»: '
-                  '${layout.bar.map((i) => i.label).join(', ')}',
+                  layout.menu
+                      ? 'Меню справа: кнопка в левом верхнем углу'
+                      : 'Порядок разделов, что стоит в панели и что в «Ещё»'
+                            '${layout.slots == 0 ? '' : ', кнопок: ${layout.slots}'}: '
+                            '${layout.bar.map((i) => i.label).join(', ')}',
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),

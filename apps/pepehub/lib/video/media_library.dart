@@ -35,8 +35,14 @@ const mediaLibraryTypeTitles = {
   'course': 'Курсы',
 };
 
-/// Outcomes kept in the archive; the same statuses as the books' library.
+/// Being watched now: a status of the media library only. The books'
+/// library keeps outcomes alone; reading now is the files' tab.
+const mediaWatchingStatus = 'watching';
+
+/// Statuses kept in the media archive: what is being watched and the
+/// outcomes, as the books' library has them.
 const mediaArchiveStatuses = {
+  mediaWatchingStatus: 'Смотрю',
   'finished': 'Просмотрено',
   'paused': 'Отложено',
   'abandoned': 'Брошено',
@@ -85,6 +91,13 @@ String mediaPartLabel(String type, num index) {
     _ => 'Часть $number',
   };
 }
+
+/// A card pinned to the top of the media library. The key the favourites
+/// of earlier versions used: favourites became pins and keep their place
+/// in the library folder.
+const mediaPinnedKey = 'pepehub_favorite';
+
+bool isMediaPinned(LibraryItem item) => item.values[mediaPinnedKey] == true;
 
 String mediaStatus(LibraryItem item) => libraryStatus(item);
 bool isMediaArchived(LibraryItem item) =>
@@ -156,8 +169,8 @@ const mediaFolderProfile = LibraryFolderProfile(
 
 const _mediaReadme = '''# PepeHub Media Library
 
-Фильмы/, Сериалы/, Аниме/, Курсы/ — просмотренные, брошенные и отложенные
-произведения; сезоны сериала лежат в папке его цикла.
+Фильмы/, Сериалы/, Аниме/, Курсы/ — просматриваемые, просмотренные, брошенные
+и отложенные произведения; сезоны сериала лежат в папке его цикла.
 Хочу посмотреть/ — список на будущее.
 Корзина/ — удалённые карточки, пока они хранятся в корзине.
 library.json и objects/ — служебный каталог и версии данных для обмена.
@@ -450,13 +463,16 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
     await loadCached();
   }
 
-  Future<void> favorite(String id) => _update([id], (item) {
-    return {'pepehub_favorite': item.values['pepehub_favorite'] != true};
-  });
+  /// Pins cards to the top of the list or unpins them. A series or a
+  /// franchise is pinned through all its cards.
+  Future<void> setPinned(Iterable<String> ids, bool value) =>
+      _update(ids, (_) => {mediaPinnedKey: value ? true : null});
 
-  /// Several cards into or out of the favourites at once.
-  Future<void> setFavorite(Iterable<String> ids, bool value) =>
-      _update(ids, (_) => {'pepehub_favorite': value ? true : null});
+  /// The cards pinned with [item]: a season pins its whole series.
+  List<String> pinGroup(LibraryItem item) =>
+      '${item.value('series') ?? ''}'.trim().isEmpty
+      ? [item.id]
+      : [for (final e in cycle(librarySeriesKey(item))) e.item.id];
 
   Future<void> delete(Iterable<String> ids) => _update(ids, (_) {
     return {'pepehub_deleted_at': DateTime.now().toUtc().toIso8601String()};

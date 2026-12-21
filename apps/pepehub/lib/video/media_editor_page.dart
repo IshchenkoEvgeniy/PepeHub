@@ -14,6 +14,7 @@ import 'media_cover_frames.dart';
 import 'media_library.dart';
 import 'media_online.dart';
 import 'media_online_page.dart';
+import 'media_score_picker.dart';
 import 'media_series_editor_page.dart';
 
 /// Adds or edits one card of the media library: a film, a season, an anime
@@ -423,15 +424,16 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
       known: mediaOnlineReferences(widget.library),
     );
     if (chosen == null || chosen.length < 2 || !mounted) return;
-    final index = chosen.indexWhere((p) => p.current);
+    final numbers = franchise.numbers(chosen);
+    final current = chosen.where((p) => p.current).firstOrNull;
     setState(() {
       _setCycle(franchise!.name);
-      part.text = '${index + 1}';
+      if (current != null) part.text = '${numbers[current]}';
       _franchiseName = franchise.name;
       _tmdbToken = token;
       _franchiseParts = [
-        for (final (i, p) in chosen.indexed)
-          if (!p.current) (p, i + 1),
+        for (final p in chosen)
+          if (!p.current) (p, numbers[p]!),
       ];
     });
   }
@@ -765,23 +767,12 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
                   ),
                   if (!planned) ...[
                     heading('Оценка'),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        ChoiceChip(
-                          label: const Text('Нет'),
-                          selected: rating == null,
-                          onSelected: (_) => setState(() => rating = null),
-                        ),
-                        for (var score = 1; score <= 10; score++)
-                          ChoiceChip(
-                            key: ValueKey('media-rating:$score'),
-                            label: Text('$score'),
-                            selected: rating == score,
-                            onSelected: (_) => setState(() => rating = score),
-                          ),
-                      ],
+                    MediaScorePicker(
+                      value: rating,
+                      keyPrefix: 'media-rating',
+                      shadeChangesValue: true,
+                      onClear: () => setState(() => rating = null),
+                      onPicked: (score) => setState(() => rating = score),
                     ),
                     const SizedBox(height: 16),
                     row([

@@ -6,6 +6,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -111,6 +112,10 @@ class VideoThumbnails {
   static const _memoryEntries = 300, _memoryBytes = 24 * 1024 * 1024;
   static const _diskFiles = 4000;
 
+  /// Told of a file no decoder can open (Android says so), to hide it
+  /// from the lists.
+  void Function(VideoLesson lesson)? onUnreadable;
+
   final _memory = <String, Uint8List>{};
   final _failed = <String>{};
   final _requests = <String, _Request>{};
@@ -127,8 +132,20 @@ class VideoThumbnails {
   static bool supports(VideoLesson lesson) =>
       !lesson.isRemote && !lesson.isAudio && !lesson.missing;
 
+  // Broadcast recordings got blocky previews before version 2: theirs are
+  // made anew.
+  static final _broadcast = RegExp(
+    r'\.(ts|m2ts|mts|mpg|mpeg|vob)$',
+    caseSensitive: false,
+  );
+
   String _key(VideoLesson lesson) => sha1
-      .convert(utf8.encode('${lesson.source}\n${lesson.mediaVersion}'))
+      .convert(
+        utf8.encode(
+          '${lesson.source}\n${lesson.mediaVersion}'
+          '${_broadcast.hasMatch(lesson.source) ? '\nv2' : ''}',
+        ),
+      )
       .toString();
 
   /// The preview when it is already in memory.
@@ -245,6 +262,9 @@ class VideoThumbnails {
         final file = await _file(key);
         await file?.writeAsBytes(bytes, flush: false);
       }
+    } on PlatformException catch (e) {
+      bytes = null;
+      if (e.code == 'unreadable') onUnreadable?.call(request.lesson);
     } catch (_) {
       bytes = null;
     } finally {

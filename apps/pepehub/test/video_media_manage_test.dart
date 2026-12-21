@@ -217,6 +217,9 @@ void main() {
     await tester.runAsync(addThree);
     await tester.pumpWidget(library(deleter));
     await _settle(tester);
+    // Folder actions live on folder rows; the plain list shows files.
+    await tester.tap(find.text('Папки'));
+    await _settle(tester);
 
     final alpha = (await tester.runAsync(videos.items))!.first;
     await tester.tap(find.byKey(ValueKey('media-item-menu:${alpha.id}')));

@@ -20,6 +20,8 @@ import 'video_player_tools_widget_test.dart' show ready;
 
 class QueuePlayer extends ChangeNotifier implements AudioController {
   @override
+  final bookFinished = ValueNotifier<String?>(null);
+  @override
   late final playbackPosition = ValueNotifier(position);
   @override
   void dispose() {
