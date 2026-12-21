@@ -46,7 +46,14 @@ class _DriveBackupPanel extends StatefulWidget {
 }
 
 class _DriveBackupPanelState extends State<_DriveBackupPanel> {
-  ({String? email, int interval, int keep, DateTime? last, String? error})?
+  ({
+    bool signedIn,
+    String? email,
+    int interval,
+    int keep,
+    DateTime? last,
+    String? error,
+  })?
   state;
   bool working = false;
 
@@ -67,6 +74,7 @@ class _DriveBackupPanelState extends State<_DriveBackupPanel> {
 
   Future<void> _load() async {
     final next = (
+      signedIn: await service.account?.signedIn() ?? false,
       email: await service.account?.email(),
       interval: await service.interval(),
       keep: await service.keep(),
@@ -115,7 +123,7 @@ class _DriveBackupPanelState extends State<_DriveBackupPanel> {
       );
     } else if (s == null) {
       children.add(const LinearProgressIndicator());
-    } else if (s.email == null) {
+    } else if (!s.signedIn) {
       children.add(
         ListTile(
           leading: const Icon(Icons.cloud_upload_outlined),
@@ -129,8 +137,12 @@ class _DriveBackupPanelState extends State<_DriveBackupPanel> {
             onPressed: working
                 ? null
                 : () => _run(() async {
-                    if (await service.signIn() != null) {
-                      await service.backupNow(force: true);
+                    if (await service.signIn()) {
+                      // The panel turns to the account at once; the first
+                      // copy goes on in the background with its progress.
+                      unawaited(
+                        service.backupNow(force: true).catchError((_) => null),
+                      );
                     }
                   }),
             child: const Text('Войти в Google'),
@@ -142,7 +154,7 @@ class _DriveBackupPanelState extends State<_DriveBackupPanel> {
       children.addAll([
         ListTile(
           leading: const Icon(Icons.account_circle_outlined),
-          title: Text(s.email!),
+          title: Text(s.email ?? 'Аккаунт Google'),
           subtitle: const Text('Папка «${GoogleDrive.folderName}»'),
           trailing: TextButton(
             key: const ValueKey('drive-sign-out'),

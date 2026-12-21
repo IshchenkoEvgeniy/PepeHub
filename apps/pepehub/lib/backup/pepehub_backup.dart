@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:drift/drift.dart' show Variable;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -131,7 +132,7 @@ class PepeHubBackup {
       add(
         PepeHubBackupSection.library,
         bytes,
-        backup.inspect(bytes).cards.length,
+        (await backup.host.repository.entries()).length,
       );
     }
     if (media case final backup?) {
@@ -139,7 +140,7 @@ class PepeHubBackup {
       add(
         PepeHubBackupSection.media,
         bytes,
-        backup.inspect(bytes).cards.length,
+        (await backup.host.repository.entries()).length,
       );
     }
     final notes = await _notes();
@@ -152,7 +153,7 @@ class PepeHubBackup {
     add(
       PepeHubBackupSection.statistics,
       utf8.encode(statistics),
-      ((jsonDecode(statistics) as Map)['records'] as List).length,
+      await compute(_countRecords, statistics),
     );
     final settings = <String, String>{};
     for (final key in backupSettingKeys) {
@@ -176,7 +177,8 @@ class PepeHubBackup {
       }),
     );
     archive.addFile(ArchiveFile('manifest.json', manifest.length, manifest));
-    final encoded = Uint8List.fromList(ZipEncoder().encode(archive));
+    // Packing takes seconds on a large library: off the screen's thread.
+    final encoded = await compute(zipArchive, archive);
     if (encoded.length > _maxArchive) {
       throw StateError('Резервная копия больше 512 МиБ');
     }
@@ -421,3 +423,6 @@ String backupContentDigest(Uint8List bytes) {
   parts.sort();
   return sha256.convert(utf8.encode(parts.join('\n'))).toString();
 }
+
+int _countRecords(String statistics) =>
+    ((jsonDecode(statistics) as Map)['records'] as List).length;

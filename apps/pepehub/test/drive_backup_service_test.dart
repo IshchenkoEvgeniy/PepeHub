@@ -14,12 +14,15 @@ import 'package:pepehub/media/asset_store.dart';
 
 class _Account extends GoogleAccount {
   _Account(super.repository);
-  bool signedIn = true;
+  bool granted = true;
   @override
-  Future<String?> token({bool interactive = false}) async =>
-      signedIn || interactive ? 'token' : null;
+  Future<String?> token({bool interactive = false}) async {
+    if (interactive) granted = true;
+    return granted ? 'token' : null;
+  }
+
   @override
-  Future<void> signOut() async => signedIn = false;
+  Future<void> signOut() async => granted = false;
 }
 
 /// The part of the Drive API backups use, in memory.
@@ -38,6 +41,11 @@ class _FakeDrive {
   Future<http.Response> handle(http.Request request) async {
     expect(request.headers['Authorization'] ?? 'session', isNotEmpty);
     final path = request.url.path;
+    if (request.method == 'GET' && path == '/drive/v3/about') {
+      return _json({
+        'user': {'emailAddress': 'reader@example.test'},
+      });
+    }
     if (request.method == 'GET' && path == '/drive/v3/files') {
       final q = request.url.queryParameters['q']!;
       final found = files.values.where((f) {
@@ -144,5 +152,26 @@ void main() {
     expect(listed, hasLength(3));
     final preview = await service.open(listed.first);
     expect(preview.sections, contains(PepeHubBackupSection.notes));
+  });
+
+  test('signing in counts even when Google does not say the address; the '
+      'Drive tells it', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final local = Repository(db);
+    final drive = _FakeDrive();
+    final client = MockClient(drive.handle);
+    final account = _Account(local)..granted = false;
+    final service = DriveBackupService(
+      local,
+      account: account,
+      backup: () => PepeHubBackup(local),
+      driveFor: (token) => GoogleDrive(token, client: client),
+    );
+    addTearDown(service.dispose);
+    expect(await account.signedIn(), isFalse);
+    expect(await service.signIn(), isTrue);
+    expect(await account.signedIn(), isTrue);
+    expect(await account.email(), 'reader@example.test');
   });
 }

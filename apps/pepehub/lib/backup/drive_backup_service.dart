@@ -85,13 +85,22 @@ class DriveBackupService extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Google's sign-in; the first copy follows right away.
-  Future<String?> signIn() async {
+  /// Google's sign-in. True when access was granted; the address of the
+  /// account is asked from the Drive when Google did not tell it.
+  Future<bool> signIn() async {
     final token = await account?.token(interactive: true);
-    if (token == null) return null;
+    if (token == null) return false;
     _drive = null;
+    if (await account!.email() == null) {
+      try {
+        await account!.rememberEmail(await _driveNow().accountEmail());
+      } catch (_) {
+        // Shown as «Аккаунт Google» until it is known.
+      }
+    }
+    await account!.rememberEmail(null);
     notifyListeners();
-    return account?.email();
+    return true;
   }
 
   Future<void> signOut() async {
@@ -131,7 +140,7 @@ class DriveBackupService extends ChangeNotifier {
     try {
       final device = backupDeviceLabel();
       final bytes = await backup().create(device: device);
-      final digest = backupContentDigest(bytes);
+      final digest = await compute(backupContentDigest, bytes);
       if (!force && digest == await repository.meta(_lastDigestKey)) {
         await repository.setMeta(
           _lastAtKey,

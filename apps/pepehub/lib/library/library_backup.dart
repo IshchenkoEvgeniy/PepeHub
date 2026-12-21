@@ -4,6 +4,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show compute;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -140,7 +141,8 @@ class LibraryBackup {
       throw StateError('Данные библиотеки превышают 16 МиБ');
     }
     archive.addFile(ArchiveFile('library.json', json.length, json));
-    final encoded = Uint8List.fromList(ZipEncoder().encode(archive));
+    // Covers make the archive large: packed off the screen's thread.
+    final encoded = await compute(zipArchive, archive);
     if (encoded.length > 134217728 || archive.files.length > 10001) {
       throw StateError('Библиотека превышает поддерживаемый размер копии');
     }
@@ -464,3 +466,8 @@ class LibraryBackup {
     return '# Моя библиотека\n\n${cards.map((e) => '## ${literal(e.item.title)}\n\n${fields.skip(1).where((f) => text(e.item.values[f]).isNotEmpty).map((f) => '- $f: ${literal(e.item.values[f])}').join('\n')}\n').join('\n')}';
   }
 }
+
+/// Packs [archive]; run through `compute` so a large one does not stall
+/// the screen.
+Uint8List zipArchive(Archive archive) =>
+    Uint8List.fromList(ZipEncoder().encode(archive));

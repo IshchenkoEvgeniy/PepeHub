@@ -29,6 +29,10 @@ const googleDriveScope = 'https://www.googleapis.com/auth/drive.file';
 const _refreshKey = 'google-drive-refresh-token';
 const _emailKey = 'google-drive-account';
 
+/// Set once Google granted access. Android does not always say which
+/// account it was, so the email alone cannot tell who is signed in.
+const _signedInKey = 'google-drive-signed-in';
+
 /// The signed-in Google account and fresh access tokens for it.
 abstract class GoogleAccount {
   /// Null on platforms where signing in is not available.
@@ -49,6 +53,14 @@ abstract class GoogleAccount {
 
   Future<String?> email() => repository.meta(_emailKey);
 
+  /// Whether access was granted on this device and not withdrawn here.
+  Future<bool> signedIn() async =>
+      await repository.meta(_signedInKey) == '1' ||
+      await repository.meta(_emailKey) != null;
+
+  /// The account's address learnt some other way (from the Drive).
+  Future<void> rememberEmail(String? email) => _remember(email);
+
   /// A token for the Drive. [interactive] may show Google's sign-in;
   /// otherwise null when the user is not signed in.
   Future<String?> token({bool interactive = false});
@@ -56,13 +68,14 @@ abstract class GoogleAccount {
   Future<void> signOut();
 
   Future<void> _remember(String? email) async {
+    await repository.setMeta(_signedInKey, '1');
     if (email != null && email.isNotEmpty) {
       await repository.setMeta(_emailKey, email);
     }
   }
 
   Future<void> _forget() async {
-    for (final key in [_emailKey, _refreshKey]) {
+    for (final key in [_emailKey, _refreshKey, _signedInKey]) {
       await repository.db.customStatement('DELETE FROM metadata WHERE key=?', [
         key,
       ]);
@@ -311,6 +324,19 @@ class GoogleDrive {
       );
     }
     throw GoogleDriveException('$what: ошибка ${response.statusCode}');
+  }
+
+  /// The signed-in account's address, as the Drive knows it.
+  Future<String?> accountEmail() async {
+    final response = await client.get(
+      Uri.https('www.googleapis.com', '/drive/v3/about', {
+        'fields': 'user(emailAddress)',
+      }),
+      headers: await _headers(),
+    );
+    if (response.statusCode != 200) return null;
+    final user = (jsonDecode(utf8.decode(response.bodyBytes)) as Map)['user'];
+    return user is Map ? user['emailAddress'] as String? : null;
   }
 
   /// The backups folder, created on first use.
