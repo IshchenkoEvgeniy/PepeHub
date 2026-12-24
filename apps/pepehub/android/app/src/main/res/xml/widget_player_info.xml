@@ -1,0 +1,13 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="app.pepehub.pepehub.HomeWidgetConfigActivity"
+    android:description="@string/widget_player_about"
+    android:initialLayout="@layout/widget_player_large"
+    android:minWidth="250dp" android:minHeight="110dp"
+    android:minResizeWidth="250dp" android:minResizeHeight="40dp"
+    android:previewImage="@mipmap/ic_launcher"
+    android:previewLayout="@layout/widget_player_large"
+    android:resizeMode="horizontal|vertical"
+    android:targetCellWidth="4" android:targetCellHeight="2"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

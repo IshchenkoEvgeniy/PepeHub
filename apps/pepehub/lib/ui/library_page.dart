@@ -29,6 +29,13 @@ import 'audio_statistics_page.dart';
 import 'audio_cover.dart';
 import 'audio_finished_sheet.dart';
 import 'drive_backup_section.dart';
+import '../home_widgets/home_widget_data.dart';
+import '../home_widgets/home_widget_service.dart';
+import '../diagnostics/error_log.dart';
+import '../video/media_work_page.dart';
+import '../video/media_upcoming.dart';
+import '../video/video_player_page.dart';
+import '../video/video_session.dart';
 import '../backup/drive_backup_service.dart';
 import '../backup/google_drive.dart';
 import '../backup/pepehub_backup.dart';
@@ -101,6 +108,7 @@ part 'library_page_book_menu.dart';
 part 'library_page_filters.dart';
 part 'library_page_library_actions.dart';
 part 'library_page_series.dart';
+part 'library_page_widgets.dart';
 
 class LibraryPage extends StatefulWidget {
   final Repository repository;
@@ -376,6 +384,7 @@ class _LibraryPageState extends State<LibraryPage> {
         },
       )..start();
     }
+    if (mounted && Platform.isAndroid) _startHomeWidgets();
   }
 
   Future<void> _switchSection(bool next, {bool closeDrawer = true}) async {
@@ -436,6 +445,7 @@ class _LibraryPageState extends State<LibraryPage> {
     audioSearch.dispose();
     searchFocus.dispose();
     incomingBooks?.dispose();
+    homeWidgets?.dispose();
     personalLibrary.removeListener(_libraryChanged);
     personalLibrary.dispose();
     httpClient.close();
@@ -496,6 +506,10 @@ class _LibraryPageState extends State<LibraryPage> {
   }
 
   AndroidBookFiles? incomingBooks;
+
+  /// Android home screen widgets.
+  HomeWidgetService? homeWidgets;
+  bool _audioPageOpen = false;
   final openReaderHashes = <String>{};
 
   Future<void> _receiveBook(AndroidBookSource source) async {
@@ -1208,15 +1222,24 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
-  Future<void> _openAudio(LocalAsset asset) async {
+  Future<void> _openAudio(LocalAsset asset, {bool play = false}) async {
     final book = await widget.repository.record(asset.bookId);
     if (book == null || !mounted || widget.audio == null) return;
     await _action(() => widget.audio!.open(asset, book.title));
     if (!mounted) return;
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(builder: (_) => AudioPage(controller: widget.audio!)),
-    );
+    if (play && widget.audio!.current?.bookId == asset.bookId) {
+      unawaited(widget.audio!.play());
+    }
+    if (_audioPageOpen) return;
+    _audioPageOpen = true;
+    try {
+      await Navigator.push<void>(
+        context,
+        MaterialPageRoute(builder: (_) => AudioPage(controller: widget.audio!)),
+      );
+    } finally {
+      _audioPageOpen = false;
+    }
     await _reload();
   }
 

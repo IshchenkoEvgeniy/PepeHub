@@ -1,0 +1,10 @@
+<resources>
+    <string name="widget_continue_name">Продолжить</string>
+    <string name="widget_continue_about">Последняя книга, аудиокнига или видео с прогрессом</string>
+    <string name="widget_player_name">Плеер аудиокниги</string>
+    <string name="widget_player_about">Пуск, перемотка и таймер сна</string>
+    <string name="widget_goal_name">Цель дня</string>
+    <string name="widget_goal_about">Минуты чтения и аудиокниг за сегодня, серия дней</string>
+    <string name="widget_upcoming_name">Скоро выйдет</string>
+    <string name="widget_upcoming_about">Ближайшие серии и фильмы из «Медиа»</string>
+</resources>

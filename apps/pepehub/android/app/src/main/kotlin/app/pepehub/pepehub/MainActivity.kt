@@ -15,6 +15,7 @@ class MainActivity : AudioServiceActivity() {
         private val readerWindowChannels = java.util.WeakHashMap<FlutterEngine, ReaderWindowChannel>()
         private val driveChannels = java.util.WeakHashMap<FlutterEngine, GoogleDriveChannel>()
         private val ocrChannels = java.util.WeakHashMap<FlutterEngine, OcrChannel>()
+        private val widgetChannels = java.util.WeakHashMap<FlutterEngine, HomeWidgetChannel>()
         private const val LEGACY_SYNC_JOB_ID = 42591
     }
     private var folders: AudioFolderChannel? = null
@@ -26,15 +27,17 @@ class MainActivity : AudioServiceActivity() {
     private var reminders: ReminderChannel? = null
     private var readerWindow: ReaderWindowChannel? = null
     private var drive: GoogleDriveChannel? = null
+    private var widgets: HomeWidgetChannel? = null
     override fun onCreate(savedInstanceState: android.os.Bundle?) {
         super.onCreate(savedInstanceState)
-        if (savedInstanceState?.getBoolean("bookIntentConsumed") != true) books?.receive(intent)
+        if (savedInstanceState?.getBoolean("bookIntentConsumed") != true) { books?.receive(intent); widgets?.receive(intent) }
         // Background device synchronization was removed; drop its scheduled job.
         getSystemService(android.app.job.JobScheduler::class.java)?.cancel(LEGACY_SYNC_JOB_ID)
     }
     override fun onNewIntent(intent: android.content.Intent) {
         super.onNewIntent(intent)
         books?.receive(intent)
+        widgets?.receive(intent)
     }
     override fun onSaveInstanceState(outState: android.os.Bundle) {
         outState.putBoolean("bookIntentConsumed", true)
@@ -114,6 +117,13 @@ class MainActivity : AudioServiceActivity() {
             })
         }
         drive?.attach(this)
+        widgets = widgetChannels[flutterEngine] ?: HomeWidgetChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger).also { channel ->
+            widgetChannels[flutterEngine] = channel
+            flutterEngine.addEngineLifecycleListener(object : FlutterEngine.EngineLifecycleListener {
+                override fun onPreEngineRestart() { channel.restarted() }
+                override fun onEngineWillDestroy() { channel.dispose(); widgetChannels.remove(flutterEngine) }
+            })
+        }
         ocrChannels[flutterEngine] ?: OcrChannel(applicationContext, flutterEngine.dartExecutor.binaryMessenger).also { channel ->
             ocrChannels[flutterEngine] = channel
             flutterEngine.addEngineLifecycleListener(object : FlutterEngine.EngineLifecycleListener {

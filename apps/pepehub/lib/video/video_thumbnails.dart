@@ -188,6 +188,13 @@ class VideoThumbnails {
     if (!request.completer.isCompleted) request.completer.complete();
   }
 
+  /// The preview as a file in the cache, made when there is none yet.
+  Future<File?> file(VideoLesson lesson) async {
+    if (await load(lesson) == null) return null;
+    final file = await _file(_key(lesson));
+    return file != null && await file.exists() ? file : null;
+  }
+
   Future<File?> _file(String key) async {
     final dir = await (_dir ??= _openDirectory());
     return dir == null ? null : File(p.join(dir.path, '$key.jpg'));
