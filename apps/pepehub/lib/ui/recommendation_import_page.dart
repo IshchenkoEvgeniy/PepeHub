@@ -11,6 +11,7 @@ import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_store.dart';
 import '../recommendations/text_recognition.dart';
 import 'pepe_widgets.dart';
+import 'recommendation_labels.dart';
 import 'shelf_components.dart';
 
 /// Adds many recommendations at once from a pasted list, a text file or a
@@ -18,11 +19,11 @@ import 'shelf_components.dart';
 /// checking before anything is saved.
 class RecommendationImportPage extends StatefulWidget {
   final RecommendationStore store;
-  final String? initialCategory;
+  final String initialText;
   const RecommendationImportPage({
     super.key,
     required this.store,
-    this.initialCategory,
+    this.initialText = '',
   });
 
   @override
@@ -31,21 +32,19 @@ class RecommendationImportPage extends StatefulWidget {
 }
 
 class _RecommendationImportPageState extends State<RecommendationImportPage> {
-  final text = TextEditingController();
+  late final text = TextEditingController(text: widget.initialText);
   RecommendationShelf? shelf;
   List<ImportedRecommendation>? entries;
   List<String?> duplicates = [];
   List<bool> chosen = [];
-  Set<String> categories = {};
+  String? folder;
+  List<String> genres = [], tags = [];
   bool busy = false, recognizing = false;
   String? error;
 
   @override
   void initState() {
     super.initState();
-    if (widget.initialCategory?.isNotEmpty == true) {
-      categories = {widget.initialCategory!};
-    }
     widget.store.load().then((value) {
       if (mounted) setState(() => shelf = value);
     });
@@ -237,9 +236,9 @@ class _RecommendationImportPageState extends State<RecommendationImportPage> {
           importedToRecommendation(
             list[i],
             id: uuid.v4(),
-            categories: {for (final c in categories) c: null},
+            categories: {?folder: null},
             createdAt: now,
-          ),
+          ).copyWith(genres: genres.isEmpty ? null : () => genres, tags: tags),
     ];
     if (picked.isEmpty) return;
     setState(() => busy = true);
@@ -369,30 +368,24 @@ class _RecommendationImportPageState extends State<RecommendationImportPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  if ((shelf?.categories ?? []).isNotEmpty)
-                    SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: Row(
-                        children: [
-                          Text(
-                            'В подборки: ',
-                            style: TextStyle(color: palette.muted),
-                          ),
-                          for (final c in shelf!.categories)
-                            Padding(
-                              padding: const EdgeInsets.only(right: 6),
-                              child: FilterChip(
-                                label: Text(c.name),
-                                selected: categories.contains(c.id),
-                                onSelected: (on) => setState(
-                                  () => on
-                                      ? categories.add(c.id)
-                                      : categories.remove(c.id),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
+                  if (shelf != null)
+                    RecommendationLabelFields(
+                      store: widget.store,
+                      shelf: shelf!,
+                      genres: genres,
+                      folder: folder,
+                      tags: tags,
+                      onGenres: (v) => setState(() => genres = v),
+                      onTags: (v) => setState(() => tags = v),
+                      onFolder: (v) async {
+                        final next = await widget.store.load();
+                        if (mounted) {
+                          setState(() {
+                            shelf = next;
+                            folder = v;
+                          });
+                        }
+                      },
                     ),
                   const SizedBox(height: 8),
                   Row(
@@ -451,9 +444,8 @@ class _RecommendationImportPageState extends State<RecommendationImportPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'Строк: ${list.length}. Авторов и серии потом можно раскрыть в '
-          'список книг: «Подобрать книги» в подборках. Нажмите на строку, '
-          'чтобы исправить имя или название.',
+          'Строк: ${list.length}. Нажмите на строку, чтобы исправить имя или '
+          'название. Жанр, папка и теги внизу ставятся всем сразу.',
           style: TextStyle(fontSize: 13, height: 1.45, color: palette.muted),
         ),
         Wrap(

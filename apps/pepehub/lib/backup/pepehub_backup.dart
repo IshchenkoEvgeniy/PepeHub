@@ -69,6 +69,7 @@ const backupSettingKeys = {
   'audio-shelf-group-series',
   'library-group-series-v1',
   'recommendations-sources',
+  'recommendations-view-v1',
   'update-auto',
 };
 

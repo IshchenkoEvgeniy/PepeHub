@@ -17,7 +17,7 @@ import '../video/media_library.dart';
 import '../library/library_backup.dart';
 import '../video/video_library_page.dart';
 import '../video/video_repository.dart';
-import '../recommendations/recommendation_board.dart';
+import '../recommendations/recommendation_progress.dart';
 import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_store.dart';
 import '../recommendations/book_catalog.dart';
@@ -193,8 +193,8 @@ class _LibraryPageState extends State<LibraryPage> {
     return _lookup!;
   }
 
-  /// «Читаю» and «Прочитано» of the recommendations board: every card,
-  /// the file shelves' started books included, not only the library.
+  /// What is being read and what is read, for the recommendations: every
+  /// card, the file shelves' started books included, not only the library.
   Object? _progressEntries;
   ProgressLookup? _progress;
   ProgressLookup _recommendationProgress() {
@@ -212,6 +212,45 @@ class _LibraryPageState extends State<LibraryPage> {
       ]);
     }
     return _progress!;
+  }
+
+  /// Files of the books written down, for the «Есть файл» mark.
+  Future<FileLookup> _recommendationFiles() async {
+    final assets = widget.assets;
+    if (assets == null) return fileLookup(const []);
+    return fileLookup([
+      for (final audio in [false, true])
+        ...await () async {
+          final present = {
+            for (final a in await assets.shelfAssets(audio: audio)) a.bookId,
+          };
+          return [
+            for (final b in await widget.repository.shelfBooks(audio: audio))
+              if (present.contains(b.id))
+                (
+                  title: '${b.payload?['title'] ?? ''}',
+                  authors: strings(b.payload?['authors']).join(' '),
+                  file: (bookId: b.id, audio: audio),
+                ),
+          ];
+        }(),
+    ]);
+  }
+
+  Future<void> _openRecommendationFile(ShelfFile file) async {
+    final assets = widget.assets;
+    if (assets == null) return;
+    final found = file.audio
+        ? await assets.audioTracks(file.bookId, firstOnly: true)
+        : await assets.localBookAssets(file.bookId, firstOnly: true);
+    if (!mounted) return;
+    if (found.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Файл этой книги не найден')),
+      );
+      return;
+    }
+    await (file.audio ? _openAudio(found.first) : _openReader(found.first));
   }
 
   /// Copies of everything on the user's Google Drive.
@@ -1841,6 +1880,8 @@ class _LibraryPageState extends State<LibraryPage> {
         onCompleted: _archiveRecommendation,
         library: _recommendationLibrary(),
         progress: _recommendationProgress(),
+        files: _recommendationFiles,
+        onOpenFile: _openRecommendationFile,
       );
     }
     if (metadataSection) {

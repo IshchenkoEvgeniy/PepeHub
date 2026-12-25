@@ -98,7 +98,7 @@ void main() {
               MockClient((_) async => jsonResponse({})),
               interval: Duration.zero,
             ),
-            categories: shelf.categories,
+            shelf: shelf,
           ),
         ),
       );
@@ -107,8 +107,8 @@ void main() {
         find.byKey(const ValueKey('recommendation-title')),
         'Book',
       );
-      await tester.tap(find.text('Сохранить рекомендацию'));
-      await tester.tap(find.text('Сохранить рекомендацию'));
+      await tester.tap(find.text('Сохранить'));
+      await tester.tap(find.text('Сохранить'));
       await tester.pumpAndSettle();
       expect((await store.load()).books, hasLength(1));
       expect(tester.takeException(), isNull);
@@ -333,7 +333,7 @@ void main() {
           home: RecommendationEditor(
             store: store,
             catalog: catalog,
-            categories: (await store.load()).categories,
+            shelf: await store.load(),
             book: book,
           ),
         ),
@@ -345,7 +345,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, 'Book'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Сохранить рекомендацию'));
+      await tester.tap(find.text('Сохранить'));
       await tester.pumpAndSettle();
       final saved = (await store.load()).books.single;
       expect(saved.catalog.authors, ['Doe, Jane']);

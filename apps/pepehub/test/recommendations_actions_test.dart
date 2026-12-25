@@ -2,16 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/native.dart';
-import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
-import 'package:flutter/gestures.dart';
 import 'package:pepehub/recommendations/book_catalog.dart';
-import 'package:pepehub/recommendations/recommendation_board.dart';
 import 'package:pepehub/recommendations/recommendation_store.dart';
 import 'package:pepehub/ui/recommendations_page.dart';
 
@@ -78,76 +75,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  test('quick categories preserve the live note, metadata and retained ranks', () async {
-    final categories = (await store.load()).categories;
-    await store.saveBook(
-      card('A', categories: {categories[0].id: 7, categories[1].id: 42}),
-    );
-    // A quick action opened before this edit must not write a stale card back.
-    await store.saveBook(
-      card(
-        'A',
-        title: 'Corrected title',
-        notes: 'Latest note',
-        categories: {categories[0].id: 7, categories[1].id: 42},
-      ),
-    );
-    await store.setBookCategories('A', {categories[0].id, categories[2].id});
-    final saved = (await store.load()).books.single;
-    expect(saved.notes, 'Latest note');
-    expect(saved.catalog.title, 'Corrected title');
-    expect(saved.categories, {categories[0].id: 7, categories[2].id: null});
-    final before = jsonEncode((await store.load()).toJson());
-    await expectLater(
-      store.setBookCategories('A', {'missing'}),
-      throwsStateError,
-    );
-    expect(jsonEncode((await store.load()).toJson()), before);
-  });
-
-  test(
-    'moving and dragging normalize only the selected top atomically',
-    () async {
-      final categories = (await store.load()).categories;
-      final top = categories[0].id, other = categories[1].id;
-      for (var i = 0; i < 3; i++) {
-        await store.saveBook(
-          card('ABC'[i], categories: {top: i + 10, other: 50 - i}),
-        );
-      }
-      await store.saveBook(card('outside', categories: {other: 99}));
-      await store.moveInTop(top, 'C', -1);
-      var books = {for (final b in (await store.load()).books) b.id: b};
-      expect(['A', 'C', 'B'].map((id) => books[id]!.categories[top]), [
-        1,
-        2,
-        3,
-      ]);
-      await store.reorderTop(top, ['B', 'A', 'C']);
-      books = {for (final b in (await store.load()).books) b.id: b};
-      expect(['B', 'A', 'C'].map((id) => books[id]!.categories[top]), [
-        1,
-        2,
-        3,
-      ]);
-      expect(['A', 'B', 'C'].map((id) => books[id]!.categories[other]), [
-        50,
-        49,
-        48,
-      ]);
-      expect(books['outside']!.categories, {other: 99});
-      expect(books['A']!.notes, 'Personal note');
-      expect(books['A']!.createdAt, '2026-01-01T00:00:00Z');
-      final before = jsonEncode((await store.load()).toJson());
-      await expectLater(store.reorderTop(top, ['A', 'B']), throwsStateError);
-      await expectLater(
-        store.reorderTop(top, ['A', 'A', 'C']),
-        throwsStateError,
-      );
-      expect(jsonEncode((await store.load()).toJson()), before);
-    },
-  );
-
   test(
     'catalog emits immutable partial results before a slow provider completes',
     () async {
@@ -195,253 +122,36 @@ void main() {
     },
   );
 
-  testWidgets('category tabs and search narrow the board', (tester) async {
-    size(tester, const Size(390, 844));
-    final categories = (await store.load()).categories;
-    await store.saveBook(
-      card('Book', author: 'Мария Семёнова', categories: {categories[0].id: 1}),
-    );
-    await store.saveBook(card('Free', author: 'Ник Перумов'));
-    await page(tester);
-    expect(find.text('Book'), findsOneWidget);
-    expect(find.text('Free'), findsOneWidget);
-    await tester.tap(
-      find.byKey(ValueKey('recommendation-tab-${categories[0].id}')),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Free'), findsNothing);
-    expect(find.text('ПОДОБРАНЫ · 1'), findsOneWidget);
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('recommendation-tab-')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('recommendation-tab-')));
-    await tester.pumpAndSettle();
-    expect(find.text('Book'), findsNothing);
-    expect(find.text('Free'), findsOneWidget);
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('recommendation-tab-all')),
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('recommendation-tab-all')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byTooltip('Поиск в рекомендациях'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('recommendation-search')),
-      'семёнова',
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('Book'), findsOneWidget);
-    expect(find.text('Free'), findsNothing);
-    // The tab is remembered between visits.
-    expect(await store.repository.meta('recommendations-category'), '*');
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets(
-    'quick category menu changes membership without opening the editor',
-    (tester) async {
-      size(tester, const Size(1440, 1000));
-      final categories = (await store.load()).categories;
-      await store.saveBook(card('A', categories: {categories[0].id: 9}));
-      await page(tester);
-      await tester.tap(find.byKey(const ValueKey('recommendation-menu-A')));
-      await tester.pump(const Duration(milliseconds: 350));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('В подборки'));
-      await tester.pumpAndSettle();
-      expect(find.byType(RecommendationEditor), findsNothing);
-      await tester.tap(
-        find.byKey(ValueKey('quick-category-${categories[1].id}')),
-      );
-      await tester.tap(find.text('Сохранить'));
-      await tester.pumpAndSettle();
-      final saved = (await store.load()).books.single;
-      expect(saved.categories, {categories[0].id: 9, categories[1].id: null});
-      expect(saved.notes, 'Personal note');
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  Future<void> dragTo(WidgetTester tester, Finder from, Offset to) async {
-    final start = tester.getCenter(from);
-    final gesture = await tester.startGesture(start);
-    await tester.pump(kLongPressTimeout + const Duration(milliseconds: 100));
-    for (var step = 1; step <= 12; step++) {
-      await gesture.moveTo(start + (to - start) * (step / 12));
-      await tester.pump(const Duration(milliseconds: 30));
-    }
-    await gesture.up();
-    await tester.pumpAndSettle();
-  }
-
-  testWidgets(
-    'cards move to the queue by menu and by dragging; a top keeps the drop place',
-    (tester) async {
-      size(tester, const Size(1800, 1000));
-      final categories = (await store.load()).categories;
-      final top = categories[0].id, other = categories[1].id;
-      for (var i = 0; i < 3; i++) {
-        await store.saveBook(
-          card('ABC'[i], categories: {top: i + 1, other: 30 + i}),
-        );
-      }
-      await page(tester);
-      await tester.tap(find.byKey(ValueKey('recommendation-tab-$top')));
-      await tester.pumpAndSettle();
-      expect(find.text('ПОДОБРАНЫ · 3'), findsOneWidget);
-
-      await tester.tap(find.byKey(const ValueKey('recommendation-menu-C')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Переместить в «В очереди»'));
-      await tester.pumpAndSettle();
-      var books = {for (final b in (await store.load()).books) b.id: b};
-      expect(books['C']!.stage, recommendationQueue);
-      expect(find.text('В ОЧЕРЕДИ · 1'), findsOneWidget);
-
-      // Onto the queue column: after its last card, in the top too.
-      final queue = find.byKey(const ValueKey('board-column-queue'));
-      await dragTo(
-        tester,
-        find.byKey(const ValueKey('recommendation-card-A')),
-        tester.getBottomLeft(queue) + const Offset(60, -40),
-      );
-      books = {for (final b in (await store.load()).books) b.id: b};
-      expect(books['A']!.stage, recommendationQueue);
-      expect(['B', 'C', 'A'].map((id) => books[id]!.categories[top]), [
-        1,
-        2,
-        3,
-      ]);
-
-      // Onto a card of the same column: before it.
-      await dragTo(
-        tester,
-        find.byKey(const ValueKey('recommendation-card-A')),
-        tester.getTopLeft(find.byKey(const ValueKey('recommendation-card-C'))) +
-            const Offset(80, 10),
-      );
-      books = {for (final b in (await store.load()).books) b.id: b};
-      expect(['B', 'A', 'C'].map((id) => books[id]!.categories[top]), [
-        1,
-        2,
-        3,
-      ]);
-      expect(['A', 'B', 'C'].map((id) => books[id]!.categories[other]), [
-        30,
-        31,
-        32,
-      ]);
-
-      // Back to «Подобраны» from the menu.
-      await tester.tap(find.byKey(const ValueKey('recommendation-menu-A')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Переместить в «Подобраны»'));
-      await tester.pumpAndSettle();
-      expect(
-        (await store.load()).books.firstWhere((b) => b.id == 'A').stage,
-        isNull,
-      );
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets('on a computer a card follows the mouse at once', (tester) async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    try {
-      size(tester, const Size(1800, 1000));
-      await store.saveBook(card('A'));
-      await page(tester);
-      final from = tester.getCenter(
-        find.byKey(const ValueKey('recommendation-card-A')),
-      );
-      final to = tester.getCenter(
-        find.byKey(const ValueKey('board-column-queue')),
-      );
-      // No hold first: the mouse is pressed and moved.
-      final gesture = await tester.startGesture(
-        from,
-        kind: PointerDeviceKind.mouse,
-      );
-      for (var step = 1; step <= 12; step++) {
-        await gesture.moveTo(from + (to - from) * (step / 12));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      await gesture.up();
-      await tester.pumpAndSettle();
-      expect((await store.load()).books.single.stage, recommendationQueue);
-      expect(find.text('В ОЧЕРЕДИ · 1'), findsOneWidget);
-      expect(tester.takeException(), isNull);
-    } finally {
-      debugDefaultTargetPlatformOverride = null;
-    }
-  });
-
-  testWidgets('reading and finished books come from the library, not by hand', (
+  testWidgets('mobile tap opens the full card before explicit editing', (
     tester,
   ) async {
-    size(tester, const Size(1800, 1000));
-    await store.saveBook(card('Started', author: 'Ann'));
-    await store.saveBook(card('Done', author: 'Ann'));
-    await store.saveBook(card('Next', author: 'Ann'));
-    await tester.pumpWidget(
-      MaterialApp(
-        home: RecommendationsPage(
-          store: store,
-          catalog: emptyCatalog(),
-          progress: progressLookup([
-            (title: 'Started', authors: 'Ann', status: 'active'),
-            (title: 'Done', authors: 'Ann', status: 'finished'),
-          ]),
-        ),
-      ),
-    );
+    size(tester, const Size(390, 844));
+    final description = List.generate(30, (i) => 'Paragraph $i.').join('\n');
+    await store.saveBook(card('Book', description: description));
+    await page(tester);
+    await tester.tap(find.byKey(const ValueKey('recommendation-grouping:all')));
     await tester.pumpAndSettle();
-    expect(find.text('ЧИТАЮ · 1'), findsOneWidget);
-    expect(find.text('ПРОЧИТАНО · 1'), findsOneWidget);
-    expect(find.text('ПОДОБРАНЫ · 1'), findsOneWidget);
-    // A started book cannot be dragged back into the queue.
-    await dragTo(
-      tester,
-      find.byKey(const ValueKey('recommendation-card-Started')),
-      tester.getCenter(find.byKey(const ValueKey('board-column-queue'))),
+    await tester.tap(find.text('Book'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RecommendationDetailPage), findsOneWidget);
+    expect(find.byType(TextFormField), findsNothing);
+    expect(tester.widget<Text>(find.text(description)).maxLines, isNull);
+    await tester.ensureVisible(find.text('Изменить'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Изменить'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RecommendationEditor), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('recommendation-title')),
+      'Corrected',
     );
-    expect((await store.load()).books.every((b) => b.stage == null), isTrue);
+    await tester.tap(find.text('Сохранить'));
+    await tester.pumpAndSettle();
+    expect(find.byType(RecommendationDetailPage), findsOneWidget);
+    expect(find.text('Corrected'), findsWidgets);
+    expect((await store.load()).books.single.notes, 'Personal note');
     expect(tester.takeException(), isNull);
   });
-
-  testWidgets(
-    'mobile tap opens full read-only details before explicit editing',
-    (tester) async {
-      size(tester, const Size(390, 844));
-      final description = List.generate(30, (i) => 'Paragraph $i.').join('\n');
-      await store.saveBook(card('Book', description: description));
-      await page(tester);
-      await tester.ensureVisible(find.text('Book'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Book'));
-      await tester.pumpAndSettle();
-      expect(find.byType(RecommendationDetailPage), findsOneWidget);
-      expect(find.byType(TextFormField), findsNothing);
-      expect(tester.widget<Text>(find.text(description)).maxLines, isNull);
-      await tester.ensureVisible(find.text('Редактировать'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Редактировать'));
-      await tester.pumpAndSettle();
-      expect(find.byType(RecommendationEditor), findsOneWidget);
-      await tester.enterText(
-        find.byKey(const ValueKey('recommendation-title')),
-        'Corrected',
-      );
-      await tester.tap(find.text('Сохранить рекомендацию'));
-      await tester.pumpAndSettle();
-      expect(find.byType(RecommendationDetailPage), findsOneWidget);
-      expect(find.text('Corrected'), findsOneWidget);
-      expect((await store.load()).books.single.notes, 'Personal note');
-      expect(tester.takeException(), isNull);
-    },
-  );
 
   testWidgets(
     'partial results are selectable while another source is pending and mark saved cards',
@@ -484,7 +194,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('recommendation-add')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Найти книгу в интернете'));
+      await tester.tap(find.text('Подробный поиск'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Fast');
       await tester.tap(find.text('Искать'));
@@ -492,7 +202,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.text('Inventaire · Ищет…'), findsOneWidget);
-      expect(find.textContaining('Уже в подборках'), findsOneWidget);
+      expect(find.textContaining('Уже записана'), findsOneWidget);
       await tester.tap(find.widgetWithText(ListTile, 'Fast'));
       await tester.pumpAndSettle();
       expect(find.byType(RecommendationEditor), findsOneWidget);
@@ -636,8 +346,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('A long book title'), findsOneWidget);
-      expect(find.text('ПОДОБРАНЫ · 1'), findsOneWidget);
+      expect(find.text('Без жанра'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('recommendation-group:Без жанра')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('An Author'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('recommendation-view')));
+      await tester.pumpAndSettle();
+      expect(find.text('An Author'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   }

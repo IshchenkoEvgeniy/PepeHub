@@ -526,8 +526,8 @@ void main() {
             );
           }
           final store = RecommendationStore(repo),
-              category = await store.saveCategory('Следующие книги'),
-              top = await store.saveCategory('Любимые истории');
+              category = await store.saveCategory('Следующие книги');
+          await store.saveCategory('Любимые истории');
           for (var i = 0; i < 4; i++) {
             await store.saveBook(
               RecommendedBook(
@@ -549,7 +549,14 @@ void main() {
                   'Обсудить в книжном клубе',
                   'Совет друга',
                 ][i],
-                categories: {category: i + 1, if (i < 2) top: i + 1},
+                categories: {if (i < 3) category: null},
+                genres: [
+                  ['Проза'],
+                  ['Приключения', 'Проза'],
+                  ['Проза'],
+                  ['Фантастика'],
+                ][i],
+                tags: [if (i.isEven) 'на-отпуск'],
                 createdAt: '2026-10-13T12:00:00.000Z',
               ),
             );
@@ -1002,6 +1009,11 @@ void main() {
             catalog: BookCatalog(client, interval: Duration.zero),
             navigation: nav(PepeSection.recommendations),
           ),
+          prepare: () async {
+            await tester.tap(
+              find.byKey(const ValueKey('recommendation-group:Проза')),
+            );
+          },
         );
         final tracks = [
           for (var i = 0; i < 8; i++)

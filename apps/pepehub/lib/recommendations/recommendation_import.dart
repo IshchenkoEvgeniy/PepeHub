@@ -340,7 +340,7 @@ List<String?> importDuplicates(
       if (!seen.add(e.key))
         'повтор в списке'
       else if (shelf.any((b) => _onShelf(e, b)))
-        'уже в подборках'
+        'уже записано'
       else
         null,
   ];

@@ -8,7 +8,7 @@ import 'package:http/testing.dart';
 import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
 import 'package:pepehub/recommendations/book_catalog.dart';
-import 'package:pepehub/recommendations/recommendation_board.dart';
+import 'package:pepehub/recommendations/recommendation_progress.dart';
 import 'package:pepehub/recommendations/recommendation_import.dart';
 import 'package:pepehub/recommendations/recommendation_store.dart';
 import 'package:pepehub/ui/recommendation_expand_page.dart';
@@ -250,8 +250,8 @@ void main() {
     test(
       'an imported list is added once and keeps what each line is',
       () async {
+        final category = await store.saveCategory('Папка');
         final shelf = await store.load();
-        final category = shelf.categories.first.id;
         final entries = parseRecommendationList(fantasyList);
         final duplicates = importDuplicates(entries, shelf.books);
         final picked = [
@@ -351,11 +351,11 @@ void main() {
       addTearDown(tester.view.reset);
     }
 
-    testWidgets('a pasted list is checked, then added to a category', (
+    testWidgets('a pasted list is checked, then added to a folder', (
       tester,
     ) async {
       phone(tester);
-      final shelf = await store.load();
+      final folder = await store.saveCategory('Советы');
       await tester.pumpWidget(
         MaterialApp(
           home: RecommendationsPage(
@@ -386,8 +386,17 @@ void main() {
       await tester.tap(find.text('Книга').last);
       await tester.pumpAndSettle();
 
-      await tester.tap(find.text(shelf.categories.first.name));
-      await tester.pump();
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('recommendation-field:folder')),
+          matching: find.text('Выбрать'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('recommendation-folder:Советы')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('import-add')));
       await tester.pumpAndSettle();
 
@@ -397,15 +406,9 @@ void main() {
         'book:Гейман Нил',
         'author:Трой Деннинг',
       ]);
-      expect(
-        saved.books.every(
-          (b) => b.categories.containsKey(shelf.categories.first.id),
-        ),
-        isTrue,
-      );
-      // The board shows the author waiting for books to be chosen.
-      expect(find.text('Трой Деннинг'), findsOneWidget);
-      expect(find.text('ЖДУТ ВЫБОРА · 2'), findsOneWidget);
+      expect(saved.books.every((b) => b.folder == folder), isTrue);
+      // They stand in the list as they are, nothing waits to be chosen.
+      expect(find.text('3 записи'), findsWidgets);
     });
 
     testWidgets('a series entry turns into its books in reading order', (
@@ -420,7 +423,7 @@ void main() {
         createdAt: '2026-12-21T00:00:00Z',
       );
       // «Мифическая серия» is close enough to «МИФические приключения»:
-      // that series comes first and is ticked already.
+      // that series comes first; nothing is ticked without asking.
       await store.addMany([entry]);
       await tester.pumpWidget(
         MaterialApp(
@@ -442,14 +445,11 @@ void main() {
       expect(find.text('Роберт Линн Асприн'), findsNothing);
       expect(find.textContaining('МИФические приключения'), findsOneWidget);
       expect(find.textContaining('в библиотеке: Завершённая'), findsOneWidget);
-      expect(find.text('Добавить 2'), findsOneWidget);
+      expect(find.text('Добавить 0'), findsOneWidget);
       final seriesBox = find.descendant(
         of: find.byKey(const ValueKey('expand-section-wd:Q6949110')),
         matching: find.byType(Checkbox),
       );
-      await tester.tap(seriesBox);
-      await tester.pump();
-      expect(find.text('Добавить 0'), findsOneWidget);
       await tester.tap(seriesBox);
       await tester.pump();
       expect(find.text('Добавить 2'), findsOneWidget);
@@ -520,11 +520,10 @@ void main() {
       },
     );
 
-    testWidgets('a waiting author opens his window on tap, no pick buttons', (
+    testWidgets('an author is a record; the books are one tap further', (
       tester,
     ) async {
       phone(tester);
-      await store.load();
       await store.addMany([
         importedToRecommendation(
           parseRecommendationList('Асприн').single,
@@ -542,32 +541,26 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Подобрать'), findsNothing);
       await tester.tap(
-        find.byKey(const ValueKey('recommendation-entry-asprin')),
+        find.byKey(const ValueKey('recommendation-grouping:all')),
       );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Асприн'));
+      await tester.pumpAndSettle();
+      expect(find.byType(RecommendationDetailPage), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('recommendation-works')));
       await tester.pumpAndSettle();
       expect(find.byType(RecommendationExpandPage), findsOneWidget);
       expect(
         find.byKey(const ValueKey('expand-section-wd:Q17065971')),
         findsOneWidget,
       );
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      // The rest is in the row's menu.
-      await tester.tap(
-        find.byKey(const ValueKey('recommendation-entry-menu-asprin')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text('Книги автора'), findsOneWidget);
-      expect(find.text('Убрать автора'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
     testWidgets('a book page opens its series and its author', (tester) async {
       phone(tester);
-      final shelf = await store.load();
-      final cat = shelf.categories.first.id;
+      final cat = await store.saveCategory('Папка');
       final book = RecommendedBook(
         id: 'b1',
         catalog: CatalogBook(
@@ -582,7 +575,7 @@ void main() {
           },
         ),
         notes: '',
-        categories: {cat: 1},
+        categories: {cat: null},
         createdAt: '2026-12-21T00:00:00Z',
       );
       await store.addMany([book]);
@@ -592,7 +585,6 @@ void main() {
             store: store,
             catalog: BookCatalog(inventaire(), interval: Duration.zero),
             book: book,
-            categories: shelf.categories,
           ),
         ),
       );
@@ -605,17 +597,19 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(RecommendationExpandPage), findsOneWidget);
-      // The book itself is on the shelf already: shown as picked.
-      expect(find.text('1978 · подобрана'), findsOneWidget);
+      // The book itself is on the shelf already: shown as written down.
+      expect(find.text('1978 · записана'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('expand-section-wd:Q17065971')),
         findsNothing,
       );
+      await tester.tap(find.byKey(const ValueKey('expand-book-wd:Q4273418')));
+      await tester.pump();
       expect(find.text('Добавить 1'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('expand-add')));
       await tester.pumpAndSettle();
       final saved = await store.load();
-      // Only the new book is added, into the book's collection; no stray
+      // Only the new book is added, into the book's folder; no stray
       // series record appears.
       expect(saved.books.map((b) => b.catalog.title), [
         'Ещё один великолепный МИФ',
@@ -633,66 +627,6 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('expand-section-wd:Q17065971')),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
-    });
-
-    testWidgets('an author with chosen books leaves «Ждут выбора»', (
-      tester,
-    ) async {
-      // Tall enough for the header and the opened author at once.
-      tester.view.physicalSize = const Size(400, 1600);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await store.load();
-      RecommendedBook book(String id, String title, int index) =>
-          RecommendedBook(
-            id: id,
-            catalog: CatalogBook(
-              source: 'inventaire',
-              sourceId: 'wd:$id',
-              sourceUrl: '',
-              data: {
-                'title': title,
-                'authors': ['Роберт Линн Асприн'],
-                'series': 'МИФические приключения',
-                'seriesIndex': index,
-              },
-            ),
-            notes: '',
-            categories: const {},
-            createdAt: '2026-12-21T00:00:00Z',
-          );
-      await store.addMany([
-        importedToRecommendation(
-          parseRecommendationList('Асприн').single,
-          id: 'asprin',
-          categories: const {},
-          createdAt: '2026-12-21T00:00:00Z',
-        ),
-        book('Q2', 'МИФОтолкования', 2),
-        book('Q1', 'Ещё один великолепный МИФ', 1),
-      ]);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: RecommendationsPage(
-            store: store,
-            catalog: BookCatalog(inventaire(), interval: Duration.zero),
-            library: libraryLookup([
-              (title: 'МИФОтолкования', authors: 'Асприн', status: 'Брошена'),
-            ]),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      // «Асприн» and «Роберт Линн Асприн» are one author: his books answer
-      // the entry, so it no longer waits.
-      expect(find.text('ЖДУТ ВЫБОРА · 0'), findsOneWidget);
-      expect(find.text('ПОДОБРАНЫ · 2'), findsOneWidget);
-      expect(find.text('Асприн'), findsNothing);
-      expect(
-        find.text('Роберт Линн Асприн · МИФические приключения, 1'),
         findsOneWidget,
       );
       expect(tester.takeException(), isNull);

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:html/parser.dart' as html;
 import 'package:http/http.dart' as http;
 
+import 'recommendation_import.dart';
 import 'recommendation_store.dart';
 
 class CatalogSearch {
@@ -54,6 +55,17 @@ class AuthorBibliography {
   });
   int get count =>
       standalone.length + series.fold(0, (n, s) => n + s.books.length);
+}
+
+/// Genres the catalog gives for a record, in the source's words, and whom
+/// or what it took them from.
+class GenreSuggestion {
+  final List<String> genres;
+  final String matched;
+
+  /// Only a surname or a similar title matched: worth a look.
+  final bool unsure;
+  const GenreSuggestion(this.genres, this.matched, {this.unsure = false});
 }
 
 int compareCatalogBooks(CatalogBook a, CatalogBook b, String query) {
@@ -616,6 +628,122 @@ class BookCatalog {
   }
 
   static const _bibliographyLimit = 400;
+
+  /// The genres of an author's works: Wikidata keeps none for the person.
+  /// Each genre is repeated as often as the works name it.
+  Future<List<String>> _authorGenres(CatalogAuthor author) async {
+    final value = await _checkedJson(
+      Uri.https('inventaire.io', '/api/entities', {
+        'action': 'author-works',
+        'uri': author.id,
+      }),
+      (value) => value['works'] is List && value['series'] is List,
+      'Изменилась структура списка книг Inventaire',
+    );
+    final ids = [
+      for (final row in [
+        ...value['series'] as List,
+        ...value['works'] as List,
+      ].whereType<Map>())
+        if (_validEntity('${row['uri']}')) row['uri'] as String,
+    ].take(50).toList();
+    if (ids.isEmpty) return [];
+    return _genresOf((await _entities(ids)).values);
+  }
+
+  Future<List<String>> _genresOf(Iterable<dynamic> entities) async {
+    final counts = <String, int>{};
+    for (final entity in entities.whereType<Map>()) {
+      final claims = entity['claims'];
+      if (claims is! Map) continue;
+      for (final id in strings(claims['wdt:P136']).where(_validEntity)) {
+        counts[id] = (counts[id] ?? 0) + 1;
+      }
+    }
+    if (counts.isEmpty) return [];
+    final top = counts.keys.toList()
+      ..sort((a, b) => counts[b]!.compareTo(counts[a]!));
+    final labels = await _entities(top.take(20).toList());
+    return [
+      for (final id in top.take(20))
+        for (var i = 0; i < counts[id]!; i++)
+          if (_label(labels[id]) case final name when name.isNotEmpty) name,
+    ];
+  }
+
+  /// Looks up the genres of a record: a book by its card or title, a series
+  /// by its name, then both, and an author, by the author's works. Null when
+  /// the catalog knows nothing.
+  Future<GenreSuggestion?> suggestGenres(RecommendedBook record) async {
+    final card = record.catalog, name = card.title.trim();
+    if (name.length < 2) return null;
+    final author = record.kind == 'author'
+        ? name
+        : card.authors.firstOrNull?.trim() ?? '';
+    if (record.kind == 'book') {
+      if (catalogSources.containsKey(card.source)) {
+        final full = await details(card);
+        final genres = strings(full.data['genres']);
+        if (genres.isNotEmpty) return GenreSuggestion(genres, full.title);
+      } else {
+        for (final found in (await _inventaireSearch(name)).take(3)) {
+          if (normalizedTitle(found.title) != normalizedTitle(name)) continue;
+          final full = await details(found);
+          final writers = full.authors.join(' ');
+          if (author.isNotEmpty &&
+              writers.isNotEmpty &&
+              !sameAuthor(author, writers)) {
+            continue;
+          }
+          final genres = strings(full.data['genres']);
+          if (genres.isNotEmpty) {
+            return GenreSuggestion(
+              genres,
+              [full.title, writers].where((s) => s.isNotEmpty).join(' · '),
+              unsure: author.isEmpty,
+            );
+          }
+        }
+      }
+    }
+    if (author.length < 2) return null;
+    final people = (await findAuthors(author))
+        .where((a) => sameAuthor(a.name, author))
+        .toList();
+    if (people.isEmpty) return null;
+    // «Кук» may be Glen or Robin.
+    final unsure = people.length > 1 && authorWords(author).length < 2;
+    final who = people.first;
+    if (record.kind == 'series') {
+      final works = await authorBibliography(who);
+      CatalogSeries? match;
+      var best = 0.0;
+      for (final s in works.series) {
+        final score = titleMatch(name, s.name);
+        if (score > best) {
+          best = score;
+          match = s;
+        }
+      }
+      if (match != null && best >= .5) {
+        final ids = [match.id, ...match.books.map((b) => b.sourceId)];
+        final genres = await _genresOf(
+          (await _entities(ids.take(50).toList())).values,
+        );
+        if (genres.isNotEmpty) {
+          return GenreSuggestion(genres, '${match.name} · ${who.name}');
+        }
+      }
+    }
+    final genres = await _authorGenres(who);
+    return genres.isEmpty
+        ? null
+        : GenreSuggestion(
+            genres,
+            who.name,
+            unsure: unsure || record.kind != 'author',
+          );
+  }
 
   Future<CatalogBook> _inventaireDetails(CatalogBook book) async {
     final entities = await _entities([book.sourceId]);

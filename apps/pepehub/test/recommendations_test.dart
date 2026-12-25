@@ -41,42 +41,42 @@ void main() {
       'defaults are created once and changes never enter the reading outbox',
       () async {
         final first = await store.load();
-        expect(first.categories.length, 3);
-        expect(
-          (await store.load()).categories.map((c) => c.id),
-          first.categories.map((c) => c.id),
-        );
+        expect(first.categories, isEmpty);
+        await store.saveCategory('Первая');
         await store.saveCategory('Мой топ');
-        expect((await store.load()).categories.length, 4);
+        expect((await store.load()).categories.length, 2);
         expect(await repo.records('book'), isEmpty);
       },
     );
-    test('multiple categories own distinct ranks; deleting a category retains notes and books', () async {
-      final shelf = await store.load();
-      final a = shelf.categories[0].id, b = shelf.categories[1].id;
-      await store.saveBook(
-        RecommendedBook(
+    test(
+      'a record stands in one folder; deleting it keeps the record',
+      () async {
+        final a = await store.saveCategory('А'),
+            b = await store.saveCategory('Б');
+        RecommendedBook book(Map<String, int?> folders) => RecommendedBook(
           id: 'one',
           catalog: seed,
           notes: 'Совет от друга',
-          categories: {a: 2, b: 1},
+          categories: folders,
           createdAt: '2026-10-03',
-        ),
-      );
-      await store.saveCategory('Новый топ', id: b);
-      await store.deleteCategory(a);
-      final saved = (await store.load()).books.single;
-      expect(saved.categories, {b: 1});
-      expect(saved.notes, 'Совет от друга');
-      expect(
-        (await store.load()).categories.firstWhere((c) => c.id == b).name,
-        'Новый топ',
-      );
-      await store.deleteCategory(b);
-      expect((await store.load()).books.single.categories, isEmpty);
-    });
-    test('enrichment preserves corrections, notes, ranks, identifiers and timestamps', () async {
-      final category = (await store.load()).categories.first.id;
+        );
+        await expectLater(
+          store.saveBook(book({a: null, b: null})),
+          throwsArgumentError,
+        );
+        await store.saveBook(book({b: null}));
+        await store.saveCategory('Новая', id: b);
+        await store.deleteCategory(a);
+        expect((await store.load()).books.single.folder, b);
+        expect((await store.load()).categories.single.name, 'Новая');
+        await store.deleteCategory(b);
+        final saved = (await store.load()).books.single;
+        expect(saved.folder, isNull);
+        expect(saved.notes, 'Совет от друга');
+      },
+    );
+    test('enrichment preserves corrections, notes, folder, identifiers and timestamps', () async {
+      final category = await store.saveCategory('Папка');
       await store.saveBook(
         RecommendedBook(
           id: 'one',
@@ -87,7 +87,7 @@ void main() {
             'coverUrl': 'https://example.com/local.jpg',
           }),
           notes: 'Личная заметка',
-          categories: {category: 4},
+          categories: {category: null},
           createdAt: 'original',
         ),
       );
@@ -107,7 +107,7 @@ void main() {
       expect(book.catalog.data['description'], 'Описание');
       expect(book.catalog.coverUrl, 'https://example.com/local.jpg');
       expect(book.notes, 'Личная заметка');
-      expect(book.categories, {category: 4});
+      expect(book.categories, {category: null});
       expect(book.createdAt, 'original');
     });
     test('duplicates use source identifiers, not ambiguous titles', () async {
@@ -148,43 +148,47 @@ void main() {
       );
       expect((await store.load()).books.length, 2);
     });
-    test('invalid rank, missing category, blank title and duplicate category fail atomically', () async {
-      final category = (await store.load()).categories.first;
-      await expectLater(
-        store.saveCategory('  ${category.name.toUpperCase()} '),
-        throwsStateError,
-      );
-      for (final categories in [
-        {category.id: 0},
-        {'unknown': 1},
-      ]) {
+    test(
+      'a missing folder, blank title and duplicate folder fail atomically',
+      () async {
+        await store.saveCategory('Папка');
+        final category = (await store.load()).categories.first;
+        await expectLater(
+          store.saveCategory('  ${category.name.toUpperCase()} '),
+          throwsStateError,
+        );
+        for (final categories in [
+          {category.id: null, 'unknown': null},
+          {'unknown': null},
+        ]) {
+          await expectLater(
+            store.saveBook(
+              RecommendedBook(
+                id: 'one',
+                catalog: seed,
+                notes: '',
+                categories: categories,
+                createdAt: '',
+              ),
+            ),
+            throwsA(isA<Error>()),
+          );
+        }
         await expectLater(
           store.saveBook(
             RecommendedBook(
               id: 'one',
-              catalog: seed,
+              catalog: seed.withData({'title': ' '}),
               notes: '',
-              categories: categories,
+              categories: {},
               createdAt: '',
             ),
           ),
-          throwsA(isA<Error>()),
+          throwsArgumentError,
         );
-      }
-      await expectLater(
-        store.saveBook(
-          RecommendedBook(
-            id: 'one',
-            catalog: seed.withData({'title': ' '}),
-            notes: '',
-            categories: {},
-            createdAt: '',
-          ),
-        ),
-        throwsArgumentError,
-      );
-      expect((await store.load()).books, isEmpty);
-    });
+        expect((await store.load()).books, isEmpty);
+      },
+    );
     test(
       'malformed saved data is reported without silently replacing the shelf',
       () async {
@@ -245,7 +249,7 @@ void main() {
           id: 'offline',
           catalog: seed,
           notes: 'Сохранено',
-          categories: {category: 1},
+          categories: {category: null},
           createdAt: '',
         ),
       );

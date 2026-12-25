@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import '../data/repository.dart';
 import '../diagnostics/user_message.dart';
 import '../recommendations/book_catalog.dart';
-import '../recommendations/recommendation_board.dart';
+import '../recommendations/recommendation_progress.dart';
 import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_store.dart';
 import 'pepe_widgets.dart';
@@ -12,7 +12,7 @@ import 'shelf_components.dart';
 
 /// The window of an author or a series: the author's bibliography from the
 /// catalog, by series in reading order, each book with where it stands
-/// (read, started, queued, picked, in the library). Books not on the shelf
+/// (read, started, written down, in the library). Books not on the shelf
 /// can be ticked and added.
 class RecommendationExpandPage extends StatefulWidget {
   final RecommendationStore store;
@@ -147,22 +147,6 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
               for (final s in result.series)
                 if (s.id != match?.id) s.id,
           ]);
-        if (match != null) {
-          selected.addAll([
-            for (final b in match.books)
-              if (!_isOnShelf(b)) b.sourceId,
-          ]);
-        } else if (focus.isNotEmpty) {
-          // Not a series after all: maybe a single book («Последний единорог»).
-          for (final b in [
-            ...result.standalone,
-            for (final s in result.series) ...s.books,
-          ]) {
-            if (titleMatch(focus, b.title) >= .6 && !_isOnShelf(b)) {
-              selected.add(b.sourceId);
-            }
-          }
-        }
       });
     } catch (e) {
       if (mounted) {
@@ -185,23 +169,10 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
     onShelf = shelved.keys.toSet();
   }
 
-  /// Where a book stands: its board column if it is on the shelf, else what
-  /// the library knows about it.
+  /// Where a book stands: read, started, in the library, or written down.
   ({String label, bool strong}) _status(CatalogBook book) {
     final mine = shelved['${book.source}:${book.sourceId}'];
-    if (mine != null) {
-      final stage = stageOf(mine, widget.progress);
-      return (
-        label: switch (stage) {
-          BoardStage.picked => 'подобрана',
-          BoardStage.queue => 'в очереди',
-          BoardStage.reading => 'читаю',
-          BoardStage.done => 'прочитано',
-          BoardStage.waiting => '',
-        },
-        strong: stage == BoardStage.done || stage == BoardStage.reading,
-      );
-    }
+    if (mine?.read ?? false) return (label: 'прочитано', strong: true);
     switch (widget.progress?.call(book.title, book.authors)) {
       case ReadingProgress.done:
         return (label: 'прочитано', strong: true);
@@ -210,7 +181,7 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
       case null:
         final library = widget.library?.call(book.title, book.authors);
         return library == null
-            ? (label: '', strong: false)
+            ? (label: mine == null ? '' : 'записана', strong: false)
             : (label: 'в библиотеке: $library', strong: true);
     }
   }
@@ -223,7 +194,8 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
           store: widget.store,
           catalog: widget.catalog,
           book: book,
-          categories: shelf?.categories ?? const [],
+          library: widget.library,
+          progress: widget.progress,
         ),
       ),
     );
@@ -251,7 +223,8 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
             id: uuid.v4(),
             catalog: b,
             notes: '',
-            categories: {for (final c in widget.entry.categories.keys) c: null},
+            categories: widget.entry.categories,
+            genres: widget.entry.genres,
             createdAt: now,
           ),
     ];
@@ -408,7 +381,7 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
         if (mine.isNotEmpty) ...[
           const SizedBox(height: 16),
           Text(
-            'Уже в подборках · ${mine.length}',
+            'Уже записаны · ${mine.length}',
             style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
           ),
           for (final b in mine)
@@ -416,9 +389,7 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
               contentPadding: EdgeInsets.zero,
               leading: CatalogCover(b.catalog, width: 34),
               title: Text(b.catalog.title),
-              subtitle: Text(
-                boardStageNames[stageOf(b, widget.progress)]!.toLowerCase(),
-              ),
+              subtitle: Text(_status(b.catalog).label),
               onTap: () => _open(b),
             ),
         ],
@@ -455,7 +426,7 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
               '${shown.length} книг',
               if (done > 0) 'прочитано $done',
               if (reading > 0) 'читаю $reading',
-              if (mine > 0) 'в подборках $mine',
+              if (mine > 0) 'записано $mine',
             ].join(' · '),
             style: TextStyle(fontSize: 13, color: palette.muted),
           ),
