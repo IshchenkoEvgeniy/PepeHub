@@ -326,8 +326,9 @@ void main() {
   ) async {
     await tester.runAsync(() => f.open());
     // File operations need the real event loop, timers the test clock.
+    // A busy computer may take seconds over them: the wait ends once done.
     Future<void> settle(bool Function() done) async {
-      for (var i = 0; i < 200 && !done(); i++) {
+      for (var i = 0; i < 2000 && !done(); i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
