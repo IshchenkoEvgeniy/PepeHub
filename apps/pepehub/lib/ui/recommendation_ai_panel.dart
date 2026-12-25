@@ -53,6 +53,9 @@ class AiAskPanel extends StatefulWidget {
   /// What was read so far; one that broke off can be continued.
   final AiAnswer? answer;
   final String hint;
+
+  /// Asks anew instead of going on with an incomplete [answer].
+  final VoidCallback? onRestart;
   const AiAskPanel({
     super.key,
     required this.store,
@@ -60,6 +63,7 @@ class AiAskPanel extends StatefulWidget {
     required this.onAnswer,
     required this.hint,
     this.answer,
+    this.onRestart,
   });
 
   @override
@@ -121,7 +125,10 @@ class _AiAskPanelState extends State<AiAskPanel>
   }
 
   Future<void> _ask({bool more = false}) async {
-    final prompt = more ? continueRequest(widget.answer!) : widget.request();
+    final request = widget.request();
+    final prompt = more && request != null
+        ? continueRequest(request, widget.answer!)
+        : request;
     if (prompt == null) {
       return _say('Сначала напишите, что искать', error: true);
     }
@@ -220,12 +227,13 @@ class _AiAskPanelState extends State<AiAskPanel>
         children: [
           Text(
             broken
-                ? 'Ответ оборвался, получено книг: ${answer.books.length}. Попросите продолжить.'
+                ? message ??
+                      'Список неполный, получено книг: ${answer.books.length}. Попросите ИИ дописать остальные.'
                 : message ?? widget.hint,
             style: TextStyle(
               fontSize: 13,
               height: 1.4,
-              color: failed && !broken
+              color: failed
                   ? Theme.of(context).colorScheme.error
                   : palette.muted,
             ),
@@ -248,6 +256,12 @@ class _AiAskPanelState extends State<AiAskPanel>
                 icon: const Icon(Icons.content_paste_go, size: 18),
                 label: const Text('Вставить ответ'),
               ),
+              if (broken && widget.onRestart != null)
+                TextButton(
+                  key: const ValueKey('ai-restart'),
+                  onPressed: busy ? null : widget.onRestart,
+                  child: const Text('Спросить заново'),
+                ),
               PopupMenuButton<Object>(
                 key: const ValueKey('ai-more'),
                 tooltip: 'Другой ИИ и текст запроса',

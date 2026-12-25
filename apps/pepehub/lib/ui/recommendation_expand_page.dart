@@ -10,6 +10,7 @@ import '../recommendations/recommendation_progress.dart';
 import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_store.dart';
 import 'recommendation_ai_panel.dart';
+import 'recommendation_pick_list.dart';
 import 'pepe_widgets.dart';
 import 'recommendations_page.dart' show CatalogCover, RecommendationDetailPage;
 import 'shelf_components.dart';
@@ -53,7 +54,7 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
   final collapsed = <String>{};
 
   /// The shelf's books by catalog card, to show where each one stands.
-  Map<String, RecommendedBook> shelved = {};
+  ShelvedBooks shelved = ShelvedBooks();
   RecommendationShelf? shelf;
   String? focusSeries;
 
@@ -244,55 +245,37 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
   Future<void> _loadShelf() async {
     final current = await widget.store.load();
     shelf = current;
-    shelved = {
-      for (final b in current.books)
-        if (b.isBook && b.catalog.sourceId.isNotEmpty)
-          '${b.catalog.source}:${b.catalog.sourceId}': b,
-    };
-    _byTitle = {};
-    for (final b in current.books) {
-      if (b.isBook) {
-        (_byTitle[normalizedTitle(b.catalog.title)] ??= []).add(b);
-      }
+    shelved = ShelvedBooks(current);
+  }
+
+  RecommendedBook? _record(CatalogBook book) => shelved.record(book);
+
+  ({String label, bool strong}) _status(CatalogBook book) =>
+      shelved.status(book, library: widget.library, progress: widget.progress);
+
+  /// A tap on a book: its record, or what is known about it.
+  Future<void> _tap(CatalogBook book) async {
+    if (_record(book) case final mine?) return _open(mine);
+    final action = await showBookPreview(context, book);
+    if (action == null || !mounted) return;
+    try {
+      await widget.store.addMany([_newRecord(book)]);
+      selected.remove(book.sourceId);
+      await _loadShelf();
+      if (mounted) setState(() {});
+    } catch (e) {
+      if (mounted) setState(() => error = describeError(e));
     }
   }
 
-  Map<String, List<RecommendedBook>> _byTitle = {};
-
-  /// The record of a book: the same card, or for an answer, which has no
-  /// card, the same title and author.
-  RecommendedBook? _record(CatalogBook book) =>
-      shelved['${book.source}:${book.sourceId}'] ??
-      (book.source != aiSource
-          ? null
-          : _byTitle[normalizedTitle(book.title)]
-                ?.where(
-                  (b) =>
-                      b.catalog.authors.isEmpty ||
-                      book.authors.isEmpty ||
-                      sameAuthor(
-                        b.catalog.authors.join(' '),
-                        book.authors.join(' '),
-                      ),
-                )
-                .firstOrNull);
-
-  /// Where a book stands: read, started, in the library, or written down.
-  ({String label, bool strong}) _status(CatalogBook book) {
-    final mine = _record(book);
-    if (mine?.read ?? false) return (label: 'прочитано', strong: true);
-    switch (widget.progress?.call(book.title, book.authors)) {
-      case ReadingProgress.done:
-        return (label: 'прочитано', strong: true);
-      case ReadingProgress.reading:
-        return (label: 'читаю', strong: true);
-      case null:
-        final library = widget.library?.call(book.title, book.authors);
-        return library == null
-            ? (label: mine == null ? '' : 'записана', strong: false)
-            : (label: 'в библиотеке: $library', strong: true);
-    }
-  }
+  RecommendedBook _newRecord(CatalogBook book) => RecommendedBook(
+    id: uuid.v4(),
+    catalog: book,
+    notes: '',
+    categories: widget.entry.categories,
+    genres: widget.entry.genres,
+    createdAt: DateTime.now().toUtc().toIso8601String(),
+  );
 
   Future<void> _open(RecommendedBook book) async {
     await Navigator.push<void>(
@@ -318,22 +301,13 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
     final result = works, who = author;
     if (result == null || who == null || selected.isEmpty || saving) return;
     setState(() => saving = true);
-    final now = DateTime.now().toUtc().toIso8601String();
     final all = [
       for (final s in result.series) ...s.books,
       ...result.standalone,
     ];
     final books = [
       for (final b in all)
-        if (selected.contains(b.sourceId))
-          RecommendedBook(
-            id: uuid.v4(),
-            catalog: b,
-            notes: '',
-            categories: widget.entry.categories,
-            genres: widget.entry.genres,
-            createdAt: now,
-          ),
+        if (selected.contains(b.sourceId)) _newRecord(b),
     ];
     final entry = widget.entry;
     final updated = chosenEntry(entry, who, {
@@ -505,6 +479,7 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
     request: _request,
     // Asked anew, the answer replaces the old one.
     answer: asking ? null : answer,
+    onRestart: () => setState(() => asking = true),
     onAnswer: _answered,
     hint:
         'ИИ перечислит ${_focus.isEmpty ? 'все книги автора' : 'книги серии'} по порядку. Обложки PepeHub найдёт сам.',
@@ -563,17 +538,22 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
 
   Widget _works(ShelfPalette palette, AuthorBibliography result) {
     final narrow = focusSeries != null && onlySeries;
-    final sections = <(String, String, List<CatalogBook>)>[
+    final sections = <PickSection>[
       for (final s in result.series)
-        if (s.id == focusSeries) (s.id, s.name, s.books),
+        if (s.id == focusSeries) ...cycleSections(s.id, s.name, s.books),
       if (!narrow) ...[
         for (final s in result.series)
-          if (s.id != focusSeries) (s.id, s.name, s.books),
+          if (s.id != focusSeries) ...cycleSections(s.id, s.name, s.books),
         if (result.standalone.isNotEmpty)
-          ('standalone', 'Вне серий', result.standalone),
+          PickSection(
+            'standalone',
+            'Вне серий',
+            PickLevel.rest,
+            result.standalone,
+          ),
       ],
     ];
-    final shown = [for (final (_, _, books) in sections) ...books];
+    final shown = [for (final s in sections) ...s.books];
     final labels = [for (final b in shown) _status(b).label];
     final done = labels.where((l) => l == 'прочитано').length;
     final reading = labels.where((l) => l == 'читаю').length;
@@ -612,159 +592,26 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
         ),
       );
     }
-    // Rows are built lazily: a prolific author has hundreds of works.
-    final rows = <(String, CatalogBook?)>[
-      ('summary', null),
-      for (final (id, _, books) in sections) ...[
-        (id, null),
-        if (!collapsed.contains(id))
-          for (final b in books) (id, b),
-      ],
-    ];
-    final byId = {for (final s in sections) s.$1: s};
-    return ListView.builder(
-      padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-      itemCount: rows.length,
-      itemBuilder: (context, index) {
-        final (id, book) = rows[index];
-        if (id == 'summary') return summary;
-        final section = byId[id]!;
-        return book == null
-            ? _sectionHeader(palette, section)
-            : _bookRow(palette, book);
-      },
-    );
-  }
-
-  Widget _sectionHeader(
-    ShelfPalette palette,
-    (String, String, List<CatalogBook>) section,
-  ) {
-    final (id, title, books) = section;
-    final free = books.where((b) => !_isOnShelf(b)).toList();
-    final picked = free.where((b) => selected.contains(b.sourceId)).length;
-    final open = !collapsed.contains(id);
-    return Padding(
-      key: ValueKey('expand-section-$id'),
-      padding: const EdgeInsets.only(top: 12, bottom: 4),
-      child: Row(
-        children: [
-          Checkbox(
-            tristate: true,
-            value: picked == 0
-                ? false
-                : picked == free.length
-                ? true
-                : null,
-            onChanged: free.isEmpty
-                ? null
-                : (_) => setState(() {
-                    if (picked == free.length) {
-                      selected.removeAll(free.map((b) => b.sourceId));
-                    } else {
-                      selected.addAll(free.map((b) => b.sourceId));
-                    }
-                  }),
-          ),
-          Expanded(
-            child: InkWell(
-              onTap: () => setState(
-                () => open ? collapsed.add(id) : collapsed.remove(id),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '$title · ${books.length}',
-                        style: TextStyle(
-                          fontSize: 16,
-                          fontWeight: FontWeight.w700,
-                          color: id == focusSeries
-                              ? palette.accent
-                              : palette.text,
-                        ),
-                      ),
-                    ),
-                    Icon(
-                      open ? Icons.expand_less : Icons.expand_more,
-                      color: palette.muted,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _bookRow(ShelfPalette palette, CatalogBook book) {
-    final mine = _record(book);
-    final shelved = mine != null;
-    final status = _status(book);
-    final index = book.data['seriesIndex'];
-    final year = book.data['publicationDate'];
-    final picked = selected.contains(book.sourceId);
-    return InkWell(
-      key: ValueKey('expand-book-${book.sourceId}'),
-      onTap: mine != null
-          ? () => _open(mine)
-          : () => setState(
-              () => picked
-                  ? selected.remove(book.sourceId)
-                  : selected.add(book.sourceId),
-            ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 4),
-        child: Row(
-          children: [
-            Checkbox(
-              value: shelved ? true : picked,
-              onChanged: shelved
-                  ? null
-                  : (on) => setState(
-                      () => on!
-                          ? selected.add(book.sourceId)
-                          : selected.remove(book.sourceId),
-                    ),
-            ),
-            CatalogCover(book, width: 34),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    [
-                      if (index is num)
-                        '${index is int ? index : index.toString()}.',
-                      book.title,
-                    ].join(' '),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 14.5, color: palette.text),
-                  ),
-                  Text(
-                    [
-                      if (year != null) '$year',
-                      if (status.label.isNotEmpty) status.label,
-                      if (book.data['confirmed'] == false)
-                        'нет в каталогах, проверьте',
-                    ].join(' · '),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: status.strong ? palette.accent : palette.muted,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ],
+    return CustomScrollView(
+      slivers: [
+        SliverPadding(
+          padding: const EdgeInsets.symmetric(horizontal: 16),
+          sliver: SliverToBoxAdapter(child: summary),
         ),
-      ),
+        SliverPadding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          sliver: SliverPickList(
+            sections: sections,
+            selected: selected,
+            collapsed: collapsed,
+            highlighted: focusSeries,
+            record: _record,
+            status: _status,
+            onChanged: () => setState(() {}),
+            onOpen: _tap,
+          ),
+        ),
+      ],
     );
   }
 }

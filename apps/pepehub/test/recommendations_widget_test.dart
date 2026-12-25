@@ -203,6 +203,10 @@ void main() {
       );
       await tester.tap(find.text('Сохранить'));
       await tester.pumpAndSettle();
+      // The search stays open with its results.
+      expect(find.byType(RecommendationSearchPage), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
       // «Fantasy» of the catalog is the shelf «Фэнтези».
       await tester.tap(
         find.byKey(const ValueKey('recommendation-group:Фэнтези')),

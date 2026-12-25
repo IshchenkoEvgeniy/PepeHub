@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pepehub/recommendations/ai_request.dart';
+import 'package:pepehub/ui/recommendation_pick_list.dart';
 
 String _book(int n, {String series = 'Хроники Амбера'}) =>
     '{"title": "Книга $n", "original": "Book $n", "author": null, '
@@ -34,7 +35,9 @@ void main() {
     expect(first.complete, isFalse);
     expect(first.books, hasLength(2));
     expect(first.author, 'Роджер Желязны');
-    expect(continueRequest(first), contains('последняя «Книга 2»'));
+    final more = continueRequest(authorRequest('Желязны'), first);
+    expect(more, contains('автор «Желязны»'));
+    expect(more, contains('уже получена: «Книга 1», «Книга 2».'));
     final next = parseAiAnswer(
       '{"author": "Роджер Желязны", "books": [${_book(2)}, ${_book(3)}], "complete": true}',
     )!;
@@ -62,6 +65,53 @@ void main() {
       '${authorRequest('Желязны')}\n{"author": "Желязны", "books": [${_book(1)}], "complete": true}',
     )!;
     expect(both.books.single.title, 'Книга 1');
+  });
+
+  test('one request serves a list of any length and a single book', () {
+    final request = findRequest('все книги Конна Иггульдена по циклам');
+    expect(request, contains('число не ограничено'));
+    expect(request, contains('от одного до пяти'));
+    // The whole chat copied, and the answer in it broke off: the mark in the
+    // request does not make it whole.
+    final cut = parseAiAnswer(
+      '$request\n{"author": "А Б", "books": [${_book(1)}, ${_book(2)}, {"title": "Кни',
+    )!;
+    expect(cut.books, hasLength(2));
+    expect(cut.complete, isFalse);
+  });
+
+  test('an answer is laid out by author, cycle and the cycle inside', () {
+    String book(String title, String author, [String? cycle, String? sub]) =>
+        '{"title": "$title", "author": "$author", "series": ${cycle == null ? null : '"$cycle"'}, "subseries": ${sub == null ? null : '"$sub"'}}';
+    List<String> lines(String books) => [
+      for (final s in answerSections(
+        parseAiAnswer('{"books": [$books], "complete": true}')!,
+      ))
+        '${'  ' * s.inside.length}${s.level.name} ${s.title} ${s.books.length}/${s.all.length}',
+    ];
+    final pratchett = [
+      book('Цвет волшебства', 'Терри Пратчетт', 'Плоский мир'),
+      book('Творцы заклинаний', 'Терри Пратчетт', 'Плоский мир', 'Ведьмы'),
+      book('Вещие сестрички', 'Терри Пратчетт', 'Плоский мир', 'Ведьмы'),
+      book('Народ', 'Терри Пратчетт'),
+    ].join(',');
+    expect(lines(pratchett), [
+      'cycle Плоский мир 1/3',
+      '  subcycle Ведьмы 2/2',
+      'rest Вне циклов 1/1',
+    ]);
+    expect(lines('$pratchett, ${book('Дюна', 'Фрэнк Герберт', 'Дюна')}'), [
+      'author Терри Пратчетт 0/4',
+      '  cycle Плоский мир 1/3',
+      '    subcycle Ведьмы 2/2',
+      '  rest Вне циклов 1/1',
+      'author Фрэнк Герберт 0/1',
+      '  cycle Дюна 1/1',
+    ]);
+    // Guesses at one book are not sorted apart.
+    expect(lines('${book('А', 'Б В', 'Г')}, ${book('Д', 'Е Ж', 'З')}'), [
+      'flat Найдено 2/2',
+    ]);
   });
 
   test('hostile text does not hang the reader', () {

@@ -514,7 +514,7 @@ void main() {
           find.byKey(const ValueKey('expand-section-wd:Q17065971')),
           findsNothing,
         );
-        expect(find.text('1982 · прочитано'), findsOneWidget);
+        expect(find.text('прочитано · 1982'), findsOneWidget);
         expect(find.textContaining('прочитано 1'), findsOneWidget);
 
         await tester.tap(find.byKey(const ValueKey('expand-all-books')));
@@ -523,7 +523,16 @@ void main() {
           find.byKey(const ValueKey('expand-section-wd:Q17065971')),
           findsOneWidget,
         );
-        expect(find.textContaining('Вне серий'), findsOneWidget);
+        await tester.scrollUntilVisible(
+          find.textContaining('Вне серий'),
+          200,
+          scrollable: find
+              .descendant(
+                of: find.byType(CustomScrollView),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
         expect(tester.takeException(), isNull);
       },
     );
@@ -608,12 +617,12 @@ void main() {
       expect(find.byType(RecommendationExpandPage), findsOneWidget);
       await fromCatalog(tester);
       // The book itself is on the shelf already: shown as written down.
-      expect(find.text('1978 · записана'), findsOneWidget);
+      expect(find.text('записана · 1978'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('expand-section-wd:Q17065971')),
         findsNothing,
       );
-      await tester.tap(find.byKey(const ValueKey('expand-book-wd:Q4273418')));
+      await tester.tap(find.byKey(const ValueKey('expand-tick-wd:Q4273418')));
       await tester.pump();
       expect(find.text('Добавить 1'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('expand-add')));

@@ -118,7 +118,7 @@ void main() {
     clipboard = answer(cut: true);
     await tester.tap(find.byKey(const ValueKey('ai-paste')));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Ответ оборвался'), findsOneWidget);
+    expect(find.textContaining('Список неполный'), findsOneWidget);
     clipboard = answer();
     await tester.tap(find.byKey(const ValueKey('ai-paste')));
     await tester.pumpAndSettle();
@@ -126,7 +126,18 @@ void main() {
     expect(find.text('Хроники Амбера · 1'), findsOneWidget);
     // Not in the catalogs: the user is asked to look twice.
     expect(find.textContaining('проверьте'), findsOneWidget);
-    await tester.tap(find.text('1. Девять принцев Амбера'));
+    // A tap shows the book and closing it leaves the list as it was.
+    await tester.tap(find.text('Девять принцев Амбера'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('preview-add')), findsOneWidget);
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(find.text('Хроники Амбера · 1'), findsOneWidget);
+    await tester.tap(
+      find.byKey(
+        const ValueKey('expand-tick-nine princes in amber|желязны роджер'),
+      ),
+    );
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('expand-add')));
     await tester.pumpAndSettle();
@@ -177,6 +188,136 @@ void main() {
     await tester.pumpAndSettle();
     expect(chosen?.title, 'Девять принцев Амбера');
     expect(AiInbox.deliver(answer()), isFalse);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('a list of an author stays while its books are written down', (
+    tester,
+  ) async {
+    view(tester, const Size(360, 740));
+    String list(Iterable<int> numbers, {required bool complete}) => jsonEncode({
+      'author': 'Конн Иггульден',
+      'books': [
+        for (final i in numbers)
+          {
+            'title': 'Книга $i',
+            'original': 'Book $i',
+            'series': i <= 5 ? 'Император' : 'Чингисхан',
+            if (i == 4 || i == 5) 'subseries': 'Младшие',
+            'number': i <= 5 ? i : i - 5,
+            'about': 'О книге $i',
+          },
+      ],
+      'complete': complete,
+    });
+    final opened = <String>[];
+    Widget app({String query = '', Key? key}) => MaterialApp(
+      key: key,
+      home: Builder(
+        builder: (context) => RecommendationSearchPage(
+          store: store,
+          catalog: catalog(),
+          initialQuery: query,
+          onWrite: (book) async {
+            opened.add(book.title);
+            await Navigator.push<void>(
+              context,
+              MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar())),
+            );
+          },
+        ),
+      ),
+    );
+    const question = 'все книги Конна Иггульдена по циклам';
+    await tester.pumpWidget(app(query: question));
+    await tester.pumpAndSettle();
+    clipboard = list([1, 2, 6], complete: false);
+    await tester.tap(find.byKey(const ValueKey('ai-paste')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Список неполный'), findsOneWidget);
+    // The rest joins the part already here.
+    clipboard = list([3, 4, 5, 7], complete: true);
+    await tester.tap(find.byKey(const ValueKey('ai-paste')));
+    await tester.pumpAndSettle();
+    expect(find.text('Конн Иггульден · книг: 7'), findsOneWidget);
+    expect(find.text('Император · 5'), findsOneWidget);
+    expect(find.text('Цикл'), findsWidgets);
+
+    Future<void> show(Finder what) async {
+      await tester.scrollUntilVisible(
+        what,
+        120,
+        scrollable: find
+            .descendant(
+              of: find.byType(CustomScrollView),
+              matching: find.byType(Scrollable),
+            )
+            .first,
+      );
+      await tester.pumpAndSettle();
+    }
+
+    // Looked at and closed, then opened as a card and closed: still here.
+    await show(find.text('Книга 2'));
+    await tester.tap(find.text('Книга 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('О книге 2'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('preview-edit')));
+    await tester.pumpAndSettle();
+    expect(opened, ['Книга 2']);
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Книга 2'), findsOneWidget);
+
+    // One at once, then a whole cycle.
+    await tester.tap(find.text('Книга 2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('preview-add')));
+    await tester.pumpAndSettle();
+    expect((await store.load()).books.single.catalog.title, 'Книга 2');
+    await show(find.text('Младшие · 2'));
+    expect(find.text('Подцикл'), findsOneWidget);
+    await show(find.text('Чингисхан · 2'));
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('expand-section-ai:чингисхан')),
+        matching: find.byType(Checkbox),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('search-add')));
+    await tester.pumpAndSettle();
+    expect((await store.load()).books, hasLength(3));
+
+    // The page was closed: the answer is not lost, but another question
+    // does not bring it back.
+    await tester.pumpWidget(app(key: const ValueKey(2)));
+    await tester.pumpAndSettle();
+    expect(find.text(question), findsOneWidget);
+    expect(find.text('Конн Иггульден · книг: 7'), findsOneWidget);
+    await tester.pumpWidget(app(key: const ValueKey(3), query: 'Дюна'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('книг: 7'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('an answer shared after its window was closed opens anew', (
+    tester,
+  ) async {
+    view(tester, const Size(360, 740));
+    final shared = ValueNotifier<String?>(answer());
+    addTearDown(shared.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RecommendationsPage(
+          store: store,
+          catalog: catalog(),
+          shared: shared,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle(const Duration(seconds: 1));
+    expect(find.text('Роджер Желязны · книг: 2'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 

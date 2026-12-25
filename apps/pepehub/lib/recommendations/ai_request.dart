@@ -45,7 +45,7 @@ AiService aiServiceOf(String? id) =>
 const _exampleTitle = 'название на русском';
 
 final _bookFormat = '''
-{"title": "$_exampleTitle", "original": "название на языке оригинала", "author": "автор на русском", "year": 1990, "series": "цикл на русском", "number": 1, "genres": ["Фантастика"], "about": "одно-два предложения без спойлеров"}''';
+{"title": "$_exampleTitle", "original": "название на языке оригинала", "author": "автор на русском", "year": 1990, "series": "цикл на русском", "subseries": null, "number": 1, "genres": ["Фантастика"], "about": "одно короткое предложение без спойлеров"}''';
 
 final _rules =
     '''
@@ -53,6 +53,7 @@ final _rules =
 - Только существующие книги. Если не уверен, что книга есть, не включай её.
 - Проверь список по поиску в интернете, если он тебе доступен.
 - Русское название бери из русского издания; если его не было, переведи сам.
+- subseries: подцикл внутри большого цикла, например series «Плоский мир», subseries «Ведьмы». Если подциклов нет, пиши null. number: номер книги в самом цикле, series.
 - Чего не знаешь, пиши null. Ссылки и обложки не нужны.
 - Жанры выбирай только из списка: ${standardGenres.join(', ')}.
 - Ответь одним блоком кода JSON, без текста до и после него.''';
@@ -69,23 +70,29 @@ String authorRequest(String author, {String series = ''}) =>
 У книги вне цикла series и number равны null. Поле author у книги указывай, только если авторов несколько. "complete": true ставь в самом конце, когда перечислены все книги.
 $_rules''';
 
-/// Asks to go on with an answer that broke off.
-String continueRequest(AiAnswer answer) {
-  final last = answer.books.lastOrNull;
-  return '''
-Ответ оборвался: получено книг ${answer.books.length}${last == null ? '' : ', последняя «${last.title}»'}.
-Продолжи со следующей книги в том же формате JSON, одним блоком кода. Уже перечисленные книги не повторяй. В конце поставь "complete": true.''';
-}
+/// [request] again, for the books the [answer] has not named. It holds the
+/// whole question, so it works in a new conversation too.
+String continueRequest(String request, AiAnswer answer) =>
+    '''
+$request
 
-/// Asks to recognise a book from a title, a plot or a scrap of memory.
+Часть списка уже получена: ${answer.books.map((b) => '«${b.title}»').join(', ')}.
+Не повторяй эти книги, перечисли в том же формате все остальные.''';
+
+/// Asks whatever the user wrote: for a list of books, however long, or for
+/// one book remembered by its title, plot or a scrap of memory.
 String findRequest(String text) =>
     '''
-Найди книгу по описанию: «${text.trim()}».
-Это может быть название, автор, сюжет или то, что запомнилось. Дай от одного до пяти вариантов, самый вероятный первым.
+Запрос о книгах: «${text.trim()}».
+
+Пойми, что нужно, и ответь одним из двух способов:
+1. Просят список (все книги автора, цикл, книги по теме): перечисли все подходящие книги, число не ограничено. Для автора это все романы, повести и авторские сборники: сначала циклы, в каждом все книги по порядку чтения, затем книги вне циклов. Не ограничивайся первыми книгами циклов и самыми известными.
+2. Ищут одну книгу (название, сюжет, то, что запомнилось): дай от одного до пяти вариантов, самый вероятный первым.
 
 Формат ответа:
-{"books": [${_bookFormat.trim()}], "complete": true}
+{"author": "имя на русском", "author_original": "имя на языке оригинала", "books": [${_bookFormat.trim()}], "complete": true}
 
+Общие author и author_original указывай, если все книги одного автора, иначе null. У книги вне цикла series и number равны null. "complete": true ставь, когда перечислено всё. Если список не помещается в один ответ, закончи на целой книге и поставь "complete": false.
 $_rules''';
 
 /// What was read from an assistant's answer.
@@ -216,7 +223,10 @@ AiAnswer? _parse(String text) {
       final head = text.split(RegExp(r'"books"\s*:')).first;
       if (RegExp(r'"author"\s*:').hasMatch(head)) author = field('author');
     }
-    complete = RegExp(r'"complete"\s*:\s*true').hasMatch(text);
+    // The request may be copied along, and it has the mark in its example.
+    final last = text.lastIndexOf('"books"');
+    complete = RegExp(r'"complete"\s*:\s*true')
+        .hasMatch(last < 0 ? text : text.substring(last));
   }
   final seen = <String>{};
   final books = [
@@ -292,6 +302,7 @@ CatalogBook? _book(Map<String, dynamic> row, String author, String original) {
   final year = int.tryParse(_text(row['year']));
   final number = num.tryParse(_text(row['number']).replaceAll(',', '.'));
   final series = _text(row['series']);
+  final subseries = _text(row['subseries']);
   final genres = [
     for (final g in strings(row['genres']))
       if (standardGenres.any((s) => s.toLowerCase() == g.toLowerCase())) g,
@@ -307,6 +318,8 @@ CatalogBook? _book(Map<String, dynamic> row, String author, String original) {
         : [author],
     if (original.isNotEmpty) 'originalAuthor': original,
     if (series.isNotEmpty) 'series': series,
+    if (series.isNotEmpty && subseries.isNotEmpty && subseries != series)
+      'subseries': subseries,
     if (series.isNotEmpty && number != null) ...{
       'seriesIndex': number,
       'seriesNumber': '$number',
