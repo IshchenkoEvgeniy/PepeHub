@@ -160,6 +160,11 @@
 
          In particular, this is used by the Flutter engine in io.flutter.plugin.text.ProcessTextPlugin. -->
     <queries>
+        <!-- Assistants a request can be handed to -->
+        <package android:name="com.google.android.apps.bard"/>
+        <package android:name="com.openai.chatgpt"/>
+        <package android:name="com.anthropic.claude"/>
+        <package android:name="com.deepseek.chat"/>
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>

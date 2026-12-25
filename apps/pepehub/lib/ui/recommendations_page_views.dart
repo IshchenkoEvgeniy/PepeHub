@@ -401,8 +401,8 @@ extension _RecommendationViews on _RecommendationsPageState {
     });
     // Real covers go on top of the stack.
     final covers = [
-      ...group.books.where((b) => b.catalog.coverUrl != null).take(3),
-      ...group.books.where((b) => b.catalog.coverUrl == null).take(3),
+      ...group.books.where((b) => b.hasCover).take(3),
+      ...group.books.where((b) => !b.hasCover).take(3),
     ].take(3).toList();
     Widget stack(double w, double h, double shift) {
       final behind = (covers.length.clamp(1, 3) - 1) * shift;
@@ -812,6 +812,10 @@ extension _RecommendationViews on _RecommendationsPageState {
   }
 }
 
+/// Where the saved cover of a record lies on this device, set by the page
+/// that owns the covers.
+String? Function(RecommendedBook)? recommendationCoverPath;
+
 /// A book's cover, an author's initials, or a series as a small pile.
 class RecommendationCover extends StatelessWidget {
   final RecommendedBook book;
@@ -830,6 +834,7 @@ class RecommendationCover extends StatelessWidget {
       title: book.catalog.title,
       mediaType: 'book',
       cover: book.catalog.coverUrl,
+      localPath: recommendationCoverPath?.call(book),
       width: w,
       height: h,
     );

@@ -19,7 +19,9 @@ import '../video/video_library_page.dart';
 import '../video/video_repository.dart';
 import '../recommendations/recommendation_progress.dart';
 import '../recommendations/recommendation_import.dart';
+import '../recommendations/recommendation_library.dart';
 import '../recommendations/recommendation_store.dart';
+import 'recommendation_ai_panel.dart';
 import '../recommendations/book_catalog.dart';
 import '../audio/audio_roots.dart';
 import 'book_folder_dialog.dart';
@@ -172,7 +174,16 @@ class _LibraryPageState extends State<LibraryPage> {
   MediaLibrary? _mediaLibrary;
   MediaLibrary get mediaLibrary =>
       _mediaLibrary ??= MediaLibrary(widget.repository, assets: widget.assets);
-  late final recommendations = RecommendationStore(widget.repository);
+  late final recommendationLibrary = RecommendationLibrary(
+    widget.repository,
+    assets: widget.assets,
+    catalog: bookCatalog,
+    client: httpClient,
+  );
+  RecommendationStore get recommendations => recommendationLibrary.store;
+
+  /// Text shared to PepeHub, waiting for «Рекомендации» to write it down.
+  final sharedText = ValueNotifier<String?>(null);
 
   /// The library as recommendations see it, rebuilt only when it reloads.
   Object? _lookupEntries;
@@ -261,6 +272,7 @@ class _LibraryPageState extends State<LibraryPage> {
       widget.repository,
       library: LibraryBackup(personalLibrary),
       media: mediaLibraryBackup(mediaLibrary),
+      recommendations: recommendationBackup(recommendationLibrary),
       assets: widget.assets,
     ),
   );
@@ -405,11 +417,18 @@ class _LibraryPageState extends State<LibraryPage> {
     petsSection = section == 'pets';
     videoSection = section == 'video';
     musicSection = section == 'music';
-    unawaited(_loadPersonalLibrary());
+    recommendationCoverPath = recommendationLibrary.coverOf;
+    // The folder is chosen by the books' library, so that one goes first.
+    unawaited(
+      _loadPersonalLibrary().then((_) {
+        if (mounted) return recommendationLibrary.reload();
+      }),
+    );
     await _reload(restoreDefault: true);
     if (mounted && Platform.isAndroid && widget.assets != null) {
       incomingBooks = AndroidBookFiles(
         onFile: _receiveBook,
+        onText: _receiveText,
         onError: (error) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
@@ -476,6 +495,11 @@ class _LibraryPageState extends State<LibraryPage> {
     }
     driveBackups.dispose();
     _mediaLibrary?.dispose();
+    if (recommendationCoverPath == recommendationLibrary.coverOf) {
+      recommendationCoverPath = null;
+    }
+    recommendationLibrary.dispose();
+    sharedText.dispose();
     widget.repository.externalChanges.removeListener(_remoteChanged);
     activeFolderScan.removeListener(_folderScanChanged);
     folderScanOutcome.removeListener(_folderScanFinished);
@@ -550,6 +574,44 @@ class _LibraryPageState extends State<LibraryPage> {
   HomeWidgetService? homeWidgets;
   bool _audioPageOpen = false;
   final openReaderHashes = <String>{};
+
+  /// Text shared from another application: an answer goes to the window that
+  /// asked for it, anything else is written down in «Рекомендации».
+  Future<void> _receiveText(String text) async {
+    if (!mounted || AiInbox.deliver(text)) return;
+    // Something is open, perhaps a card with unsaved edits: leave it be and
+    // write the text down on top of it.
+    if (Navigator.of(context).canPop()) {
+      final incoming = ValueNotifier<String?>(text);
+      // Not awaited: the next shared file must not wait for this page.
+      unawaited(
+        Navigator.push<void>(
+          context,
+          MaterialPageRoute(
+            builder: (_) => RecommendationsPage(
+              store: recommendations,
+              catalog: bookCatalog,
+              host: recommendationLibrary,
+              onCompleted: _archiveRecommendation,
+              shared: incoming,
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    setState(() {
+      recommendationsSection = true;
+      reading = false;
+      metadataSection = false;
+      statisticsSection = false;
+      petsSection = false;
+      videoSection = false;
+      musicSection = false;
+    });
+    await widget.repository.setMeta('library-section', 'recommendations');
+    if (mounted) sharedText.value = text;
+  }
 
   Future<void> _receiveBook(AndroidBookSource source) async {
     if (!mounted || widget.assets == null) return;
@@ -1882,6 +1944,8 @@ class _LibraryPageState extends State<LibraryPage> {
         progress: _recommendationProgress(),
         files: _recommendationFiles,
         onOpenFile: _openRecommendationFile,
+        host: recommendationLibrary,
+        shared: sharedText,
       );
     }
     if (metadataSection) {

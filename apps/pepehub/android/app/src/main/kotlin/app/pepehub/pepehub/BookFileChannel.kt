@@ -22,7 +22,7 @@ class BookFileChannel(activity: Activity, messenger: BinaryMessenger) {
     private val channel = MethodChannel(messenger, "app.pepehub/book_files")
     private val worker = Executors.newSingleThreadExecutor()
     private val main = Handler(Looper.getMainLooper())
-    private data class Incoming(val uri: Uri, val flags: Int)
+    private data class Incoming(val uri: Uri?, val flags: Int, val text: String? = null)
     private val incoming = java.util.ArrayDeque<Incoming>()
     private val pickRequest = 4724
     private var pendingPick: MethodChannel.Result? = null
@@ -35,6 +35,16 @@ class BookFileChannel(activity: Activity, messenger: BinaryMessenger) {
     @Suppress("DEPRECATION")
     fun receive(intent: Intent?) {
         if (intent == null) return
+        val shared = if (intent.action == Intent.ACTION_SEND && !intent.hasExtra(Intent.EXTRA_STREAM))
+            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.take(600_000) else null
+        if (!shared.isNullOrEmpty()) {
+            if (incoming.size >= 16) return
+            // Browsers put the page title apart from the link.
+            val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
+            incoming.addLast(Incoming(null, 0, if (subject.isEmpty() || shared.contains(subject)) shared else "$subject\n$shared"))
+            channel.invokeMethod("available", null)
+            return
+        }
         val uri: Uri = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM) as? Uri
@@ -54,7 +64,28 @@ class BookFileChannel(activity: Activity, messenger: BinaryMessenger) {
                 "next" -> {
                     val entry = incoming.pollFirst()
                     if (entry == null) result.success(null)
-                    else work(result) { describe(entry.uri, entry.flags) }
+                    else if (entry.text != null) result.success(mapOf("text" to entry.text))
+                    else work(result) { describe(entry.uri!!, entry.flags) }
+                }
+                "clipboardImage" -> work(result) { clipboardImage() }
+                // Hands a request to an installed assistant. "opened" means it takes no
+                // shared text and was only started; null that it is not installed.
+                "ask" -> {
+                    val target = call.argument<String>("package")
+                    val from = owner.get()
+                    fun start(intent: Intent?): Boolean = try {
+                        if (intent == null || from == null) false else { from.startActivity(intent); true }
+                    } catch (_: android.content.ActivityNotFoundException) { false } catch (_: SecurityException) { false }
+                    result.success(when {
+                        target == null -> null
+                        start(Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            setPackage(target)
+                            putExtra(Intent.EXTRA_TEXT, call.argument<String>("text") ?: "")
+                        }) -> "shared"
+                        start(context.packageManager.getLaunchIntentForPackage(target)) -> "opened"
+                        else -> null
+                    })
                 }
                 "pick" -> if (pendingPick != null) {
                     result.error("book_file", "Выбор книги уже открыт", null)
@@ -112,6 +143,27 @@ class BookFileChannel(activity: Activity, messenger: BinaryMessenger) {
             result.success(null)
         } else work(result) { describe(uri, data.flags) }
         return true
+    }
+
+    /** A picture copied in another application; null when the clipboard has none. */
+    private fun clipboardImage(): ByteArray? {
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java) ?: return null
+        val clip = clipboard.primaryClip ?: return null
+        val uri = (0 until clip.itemCount).firstNotNullOfOrNull { clip.getItemAt(it).uri } ?: return null
+        if (uri.scheme != "content" || uri.authority == "${context.packageName}.bookfiles") return null
+        if (context.contentResolver.getType(uri)?.startsWith("image/") != true) return null
+        val limit = 16 * 1024 * 1024
+        val output = java.io.ByteArrayOutputStream()
+        context.contentResolver.openInputStream(uri)?.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) break
+                output.write(buffer, 0, count)
+                check(output.size() <= limit) { "Картинка больше 16 МиБ" }
+            }
+        } ?: return null
+        return output.toByteArray()
     }
 
     private fun describe(uri: Uri, flags: Int): Map<String, Any> {

@@ -11,6 +11,8 @@ import 'package:pepehub/library/library_backup.dart';
 import 'package:pepehub/library/library_service.dart';
 import 'package:pepehub/library/personal_library.dart';
 import 'package:pepehub/media/asset_store.dart';
+import 'package:pepehub/recommendations/recommendation_library.dart';
+import 'package:pepehub/recommendations/recommendation_store.dart';
 import 'package:pepehub/video/media_library.dart';
 import 'package:pepehub/vocabulary/vocabulary_repository.dart';
 
@@ -22,15 +24,18 @@ class _Device {
   late final AssetStore assets;
   late final LibraryService library;
   late final MediaLibrary media;
+  late final RecommendationLibrary recommendations;
   late final PepeHubBackup backup;
   _Device(Directory root) {
     assets = AssetStore(local, root);
     library = LibraryService(local, client, assets: assets);
     media = MediaLibrary(local, assets: assets);
+    recommendations = RecommendationLibrary(local, assets: assets);
     backup = PepeHubBackup(
       local,
       library: LibraryBackup(library),
       media: mediaLibraryBackup(media),
+      recommendations: recommendationBackup(recommendations),
       assets: assets,
     );
   }
@@ -38,6 +43,7 @@ class _Device {
   Future<void> close() async {
     library.dispose();
     media.dispose();
+    recommendations.dispose();
     client.close();
     await db.close();
   }
@@ -70,6 +76,20 @@ void main() {
           'title': 'Фильм $i',
         }),
     ]);
+    await phone.recommendations.store.saveBook(
+      const RecommendedBook(
+        id: 'r',
+        catalog: CatalogBook(
+          source: 'manual',
+          sourceId: '',
+          sourceUrl: '',
+          data: {'title': 'Гиперион'},
+        ),
+        notes: 'совет',
+        categories: {},
+        createdAt: '2026-12-25',
+      ),
+    );
     await VocabularyRepository(phone.local)
         .save(front: 'serendipity', back: 'счастливая случайность');
     await phone.local.put('audio_note', uuid.v4(), {
@@ -98,6 +118,8 @@ void main() {
       incoming,
       sections: PepeHubBackupSection.values.toSet(),
     );
+    final restored = (await pc.recommendations.store.load()).books.single;
+    expect([restored.catalog.title, restored.notes], ['Гиперион', 'совет']);
     await pc.library.loadCached();
     await pc.media.loadCached();
     expect(pc.library.entries.map((e) => e.item.title), ['Дюна']);

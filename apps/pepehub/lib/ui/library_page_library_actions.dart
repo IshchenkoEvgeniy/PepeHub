@@ -194,10 +194,21 @@ extension _LibraryPageLibraryActions on _LibraryPageState {
     );
     if (audio == null || !mounted) return;
     await personalLibrary.reload();
-    final draft = personalLibrary.fromRecommendation(book, audio: audio);
+    var draft = personalLibrary.fromRecommendation(book, audio: audio);
     final existing = personalLibrary.entries
         .where((e) => e.item.id == draft.id)
         .firstOrNull;
+    // The library keeps a copy of its own.
+    final cover = recommendationLibrary.coverOf(book);
+    if (existing == null && cover != null && personalLibrary.covers != null) {
+      final hash = await personalLibrary.covers!.upload(
+        await File(cover).readAsBytes(),
+      );
+      draft = draft.withValues({
+        ...draft.values,
+        'cover': 'pepehub-cover:$hash',
+      });
+    }
     if (!mounted) return;
     await Navigator.push<void>(
       context,

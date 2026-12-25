@@ -107,7 +107,7 @@ RecommendedBook chosenEntry(
     'title': newTitle,
     if (entry.kind == 'series') 'series': newTitle,
     if (entry.kind == 'series') 'authors': [who.name],
-    'catalogAuthor': who.id,
+    if (who.id != aiSource) 'catalogAuthor': who.id,
     if (newTitle != entry.catalog.title &&
         entry.catalog.data['importedAs'] == null)
       'importedAs': entry.catalog.title,

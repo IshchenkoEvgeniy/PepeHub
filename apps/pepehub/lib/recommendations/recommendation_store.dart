@@ -1,13 +1,22 @@
 import 'dart:convert';
 
 import '../data/repository.dart';
+import '../library/cover_sync.dart';
+import '../library/library_repository.dart';
+import '../library/models.dart';
+import '../library/personal_library.dart';
+import 'recommendation_cards.dart';
 import 'recommendation_genres.dart';
+import 'recommendation_import.dart' show normalizedTitle;
 
 const catalogSources = {
   'inventaire': 'Inventaire',
   'openlibrary': 'Open Library',
   'author.today': 'Author.Today',
 };
+
+/// Source of the books an AI assistant named: no catalog card behind them.
+const aiSource = 'ai';
 
 class CatalogBook {
   final String source, sourceId, sourceUrl;
@@ -21,7 +30,8 @@ class CatalogBook {
   String get title => data['title'] as String? ?? '';
   List<String> get authors => strings(data['authors']);
   String? get coverUrl => safeWebUrl(data['coverUrl']);
-  String get sourceLabel => catalogSources[source] ?? 'Вручную';
+  String get sourceLabel =>
+      source == aiSource ? 'ИИ' : catalogSources[source] ?? 'Вручную';
   CatalogBook withData(Map<String, dynamic> next) => CatalogBook(
     source: source,
     sourceId: sourceId,
@@ -164,6 +174,11 @@ class RecommendedBook {
 
   /// Put away by hand. Books finished in the library count as read as well.
   final bool read;
+
+  /// `pepehub-cover:<hash>` of the picture kept on the device, and the link
+  /// it was made from ('' for a picture chosen from a file).
+  final String? cover;
+  final String coverFrom;
   const RecommendedBook({
     required this.id,
     required this.catalog,
@@ -175,7 +190,14 @@ class RecommendedBook {
     this.tags = const [],
     this.seen = '',
     this.read = false,
+    this.cover,
+    this.coverFrom = '',
   });
+
+  /// The kept picture, unless the link was changed after it was made.
+  String? get savedCover =>
+      coverFrom == (catalog.coverUrl ?? '') ? cover : null;
+  bool get hasCover => savedCover != null || catalog.coverUrl != null;
   String? get folder => categories.keys.firstOrNull;
   bool get isBook => kind == 'book';
   RecommendedBook withCatalog(CatalogBook next) => copyWith(catalog: next);
@@ -189,6 +211,8 @@ class RecommendedBook {
     List<String>? tags,
     String? seen,
     bool? read,
+    String? Function()? cover,
+    String? coverFrom,
   }) => RecommendedBook(
     id: id,
     catalog: catalog ?? this.catalog,
@@ -202,6 +226,8 @@ class RecommendedBook {
     tags: tags ?? this.tags,
     seen: seen ?? this.seen,
     read: read ?? this.read,
+    cover: cover == null ? this.cover : cover(),
+    coverFrom: coverFrom ?? this.coverFrom,
   );
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -215,6 +241,8 @@ class RecommendedBook {
     if (tags.isNotEmpty) 'tags': tags,
     if (seen.isNotEmpty) 'seen': seen,
     if (read) 'read': true,
+    if (cover != null) 'cover': cover,
+    if (cover != null && coverFrom.isNotEmpty) 'coverFrom': coverFrom,
   };
   factory RecommendedBook.fromJson(Map<String, dynamic> value) =>
       RecommendedBook(
@@ -234,6 +262,10 @@ class RecommendedBook {
         tags: cleanTags(strings(value['tags'])),
         seen: value['seen'] is String ? value['seen'] as String : '',
         read: value['read'] == true,
+        cover: value['cover'] is String ? value['cover'] as String : null,
+        coverFrom: value['coverFrom'] is String
+            ? value['coverFrom'] as String
+            : '',
       );
 }
 
@@ -334,32 +366,122 @@ class RecommendationShelf {
   }
 }
 
-/// The existing SQLite metadata table provides durable, transactional storage.
-/// These curated lists are separate from reading sessions and library cards.
+/// Records are kept one row each in a catalog of their own, like the media
+/// library: separate from reading sessions and from library cards, and ready
+/// for the library folder (see `RecommendationLibrary`).
 class RecommendationStore {
   final Repository repository;
+  static const namespace = 'recommendations';
+  static const catalogKey = 'recommendations-catalog-v1';
+
+  /// What was moved out of [storageKey], kept untouched.
+  static const movedShelfKey = 'recommendations-shelf-moved-v1';
+
+  /// The whole shelf as one value, the way versions before 0.42 kept it.
   static const storageKey = 'recommendations-shelf-v1';
 
   /// The shelf as it was before folders and tags, with the places in tops.
   static const oldShelfKey = 'recommendations-shelf-before-folders';
   RecommendationStore(this.repository);
+
+  /// Where covers are kept, when the device keeps them.
+  CoverSync? covers;
+  LibraryRepository get cards =>
+      LibraryRepository(repository, namespace, storageKey: catalogKey);
   Future<RecommendationShelf> load() => repository.db.transaction(() async {
     final stored = await repository.meta(storageKey);
     if (stored != null) {
       final json = jsonDecode(stored) as Map<String, dynamic>;
-      final shelf = RecommendationShelf.fromJson(json);
+      final old = RecommendationShelf.fromJson(json);
       if (RecommendationShelf.isOld(json)) {
         await repository.setMeta(oldShelfKey, stored);
-        await _write(shelf);
       }
-      return shelf;
+      await repository.setMeta(movedShelfKey, stored);
+      // What the catalog already has is newer than the old value.
+      final now = await _read();
+      final folders = {for (final c in now.categories) c.id};
+      final ids = {for (final b in now.books) b.id};
+      await _write(
+        RecommendationShelf(
+          [
+            ...now.categories,
+            ...old.categories.where((c) => !folders.contains(c.id)),
+          ],
+          [...now.books, ...old.books.where((b) => !ids.contains(b.id))],
+          genreNames: {...old.genreNames, ...now.genreNames},
+        ),
+      );
+      await repository.db.customStatement('DELETE FROM metadata WHERE key=?', [
+        storageKey,
+      ]);
     }
-    const initial = RecommendationShelf([], []);
-    await _write(initial);
-    return initial;
+    return _read();
   });
+  Future<RecommendationShelf> _read() async =>
+      readShelfCards((await cards.entries()).values);
   Future<void> _write(RecommendationShelf shelf) =>
-      repository.setMeta(storageKey, jsonEncode(shelf.toJson()));
+      cards.mutate((cards) async => writeShelfCards(cards, shelf));
+
+  /// Joins the same books written down on two devices, see
+  /// [mergeRepeatedRecords]. Returns whether anything was joined.
+  Future<bool> mergeRepeated() => _change((shelf) async {
+    final merged = mergeRepeatedRecords(shelf);
+    if (identical(merged, shelf)) return false;
+    await _write(merged);
+    return true;
+  });
+
+  /// Keeps found covers: by record ID, the link, and the saved picture when
+  /// it could be downloaded. Records deleted meanwhile are passed over.
+  Future<void> attachCovers(Map<String, ({String url, String? cover})> found) =>
+      _change((shelf) async {
+        if (found.isEmpty) return;
+        await _write(
+          shelf.copyWith(
+            books: [
+              for (final b in shelf.books)
+                if (found[b.id] case final hit?
+                    // Not over a link or a picture chosen meanwhile.
+                    when b.catalog.coverUrl == hit.url || !b.hasCover)
+                  b.copyWith(
+                    catalog: b.catalog.withData({
+                      ...b.catalog.data,
+                      'coverUrl': hit.url,
+                    }),
+                    cover: hit.cover == null ? null : () => hit.cover,
+                    coverFrom: hit.cover == null ? null : hit.url,
+                  )
+                else
+                  b,
+            ],
+          ),
+        );
+      });
+
+  static String _worksId(String author) => recommendationCardId(
+    recommendationWorksType,
+    // Numbers matter: «Отряд 1» and «Отряд 2» are different series.
+    (normalizedTitle(author).split(' ')..sort()).join(' '),
+  );
+
+  /// The last answer about [author]'s books, or null.
+  Future<Map<String, dynamic>?> works(String author) async {
+    final value =
+        (await cards.entries())[_worksId(author)]?.item.values['works'];
+    return value is Map ? Map<String, dynamic>.from(value) : null;
+  }
+
+  Future<void> saveWorks(String author, Map<String, dynamic> works) =>
+      cards.mutate((cards) async {
+        final id = _worksId(author);
+        cards[id] = LibraryEntry(
+          personalLibraryItem(id, recommendationWorksType, {
+            'title': author,
+            'works': works,
+          }),
+        );
+      });
+
   Future<T> _change<T>(Future<T> Function(RecommendationShelf) action) =>
       repository.db.transaction(() async => action(await load()));
 

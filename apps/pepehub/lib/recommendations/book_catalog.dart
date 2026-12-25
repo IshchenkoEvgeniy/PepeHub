@@ -500,6 +500,175 @@ class BookCatalog {
     );
   }
 
+  String? _originalLabel(Map entity, String title) {
+    final labels = entity['labels'];
+    final original = labels is Map ? catalogText(labels['en']) : '';
+    return original.isEmpty || original == title ? null : original;
+  }
+
+  static bool _sameWork(CatalogBook wanted, String title, String authors) {
+    final key = normalizedTitle(title);
+    if (key.isEmpty) return false;
+    final writers = wanted.authors.join(' ');
+    return {
+          normalizedTitle(wanted.title),
+          normalizedTitle('${wanted.data['originalTitle'] ?? ''}'),
+        }.contains(key) &&
+        (writers.isEmpty || authors.isEmpty || _sameWriter(wanted, authors));
+  }
+
+  /// «Роджер Желязны» and «Roger Zelazny»: names in different alphabets
+  /// cannot be compared, so the title alone decides.
+  static bool _sameWriter(CatalogBook wanted, String authors) {
+    final cyrillic = RegExp('[а-яё]', caseSensitive: false);
+    final names = [
+      ...wanted.authors,
+      '${wanted.data['originalAuthor'] ?? ''}',
+    ].where((n) => n.isNotEmpty).toList();
+    return names.any((n) => sameAuthor(n, authors)) ||
+        names.every((n) => cyrillic.hasMatch(n) != cyrillic.hasMatch(authors));
+  }
+
+  /// A cover of [book] from the catalogs of [sources], or null when none of
+  /// them has one. Throws only when no source answered.
+  Future<String?> findCover(CatalogBook book, Set<String> sources) async {
+    final original = '${book.data['originalTitle'] ?? ''}'.trim();
+    final writer = '${book.data['originalAuthor'] ?? ''}'.trim();
+    final author = book.authors.firstOrNull ?? '';
+    Object? failure;
+    var answered = false;
+    Future<String?> look(Future<List<CatalogBook>> Function() search) async {
+      try {
+        final found = await search();
+        answered = true;
+        for (final b in found) {
+          if (b.coverUrl == null) continue;
+          if (_sameWork(book, b.title, b.authors.join(' ')) ||
+              _sameWork(
+                book,
+                '${b.data['originalTitle'] ?? ''}',
+                b.authors.join(' '),
+              )) {
+            return b.coverUrl;
+          }
+        }
+      } catch (e) {
+        failure = e;
+      }
+      return null;
+    }
+
+    // A Russian edition first where the source has them.
+    if (sources.contains('author.today') && original.isEmpty) {
+      final url = await look(() => _authorSearch('${book.title} $author'));
+      if (url != null) return url;
+    }
+    if (sources.contains('openlibrary')) {
+      final url = await look(
+        () => _openLibrarySearch(
+          original.isEmpty
+              ? '${book.title} $author'.trim()
+              : '$original $writer'.trim(),
+        ),
+      );
+      if (url != null) return url;
+    }
+    if (sources.contains('inventaire')) {
+      final url = await look(() => _inventaireSearch(book.title));
+      if (url != null) return url;
+    }
+    if (!answered && failure != null) throw failure!;
+    return null;
+  }
+
+  /// Looks the books an AI assistant named for one author up in the
+  /// catalogs. A book found there really exists: it comes back with
+  /// `confirmed` true and, when there is one, a cover; the others with
+  /// false. With no answer from any source [books] come back as they are.
+  Future<List<CatalogBook>> confirmWorks(
+    String author,
+    String originalAuthor,
+    List<CatalogBook> books,
+    Set<String> sources,
+  ) async {
+    final known = <({String title, String? cover})>[];
+    Future<void> quietly(Future<void> Function() load) async {
+      try {
+        await load();
+      } catch (_) {}
+    }
+
+    await Future.wait([
+      if (sources.contains('openlibrary'))
+        quietly(() async {
+          final value = await _checkedJson(
+            Uri.https('openlibrary.org', '/search.json', {
+              'author': originalAuthor.isEmpty ? author : originalAuthor,
+              'limit': '500',
+              'fields': 'key,title,cover_i',
+            }),
+            (value) => value['docs'] is List,
+            'Изменилась структура поиска Open Library',
+          );
+          for (final row in (value['docs'] as List).whereType<Map>()) {
+            known.add((
+              title: normalizedTitle(catalogText(row['title'])),
+              cover: _positive(row['cover_i']) == null
+                  ? null
+                  : 'https://covers.openlibrary.org/b/id/${row['cover_i']}-L.jpg?default=false',
+            ));
+          }
+        }),
+      if (sources.contains('inventaire'))
+        quietly(() async {
+          final who = (await findAuthors(author))
+              .where((a) => sameAuthor(a.name, author))
+              .firstOrNull;
+          if (who == null) return;
+          final works = await authorBibliography(who);
+          for (final b in [
+            for (final s in works.series) ...s.books,
+            ...works.standalone,
+          ]) {
+            for (final title in [b.title, '${b.data['originalTitle'] ?? ''}']) {
+              known.add((title: normalizedTitle(title), cover: b.coverUrl));
+            }
+          }
+        }),
+      if (sources.contains('author.today') && originalAuthor.isEmpty)
+        quietly(() async {
+          for (final b in await _authorSearch(author)) {
+            if (!sameAuthor(author, b.authors.join(' '))) continue;
+            known.add((title: normalizedTitle(b.title), cover: b.coverUrl));
+          }
+        }),
+    ]);
+    if (known.isEmpty) return books;
+    final titles = <String, String?>{};
+    for (final k in known) {
+      if (k.title.isNotEmpty) titles[k.title] = titles[k.title] ?? k.cover;
+    }
+    return [
+      for (final b in books)
+        if ([
+              normalizedTitle(b.title),
+              normalizedTitle('${b.data['originalTitle'] ?? ''}'),
+            ].where(titles.containsKey).toList()
+            case final hits when hits.isNotEmpty)
+          b.withData({
+            ...b.data,
+            'confirmed': true,
+            if (b.coverUrl == null)
+              'coverUrl': ?hits
+                  .map((h) => titles[h])
+                  .whereType<String>()
+                  .firstOrNull,
+          })
+        else
+          b.withData({...b.data, 'confirmed': false}),
+    ];
+  }
+
   /// People named [name] in Inventaire (Wikidata), best match first.
   Future<List<CatalogAuthor>> findAuthors(String name) async {
     name = name.trim();
@@ -581,6 +750,7 @@ class BookCatalog {
         sourceUrl: 'https://inventaire.io/entity/$uri',
         data: {
           'title': title,
+          'originalTitle': ?_originalLabel(entity, title),
           'authors': [author.name],
           if (serie != null && _label(entities[serie]).isNotEmpty)
             'series': _label(entities[serie]),

@@ -9,6 +9,7 @@ import '../library/library_features.dart';
 import '../library/metadata_values.dart';
 import '../library/models.dart';
 import '../library/personal_library.dart';
+import '../ui/library_cover_search.dart';
 import '../ui/shelf_components.dart';
 import 'media_cover_frames.dart';
 import 'media_library.dart';
@@ -469,6 +470,15 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
     }
   }
 
+  Future<void> _webCover() async {
+    final hash = await findMediaCover(
+      context,
+      widget.library,
+      cycle.text.trim().isNotEmpty ? cycle.text : title.text,
+    );
+    if (hash != null && mounted) setState(() => cover = hash);
+  }
+
   /// A cover cut out of a frame of the card's files: the files it was
   /// added from, otherwise a folder of the same name.
   Future<void> _frameCover() async {
@@ -671,6 +681,7 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
                         path: coverPath,
                         type: type,
                         onChoose: saving ? null : _chooseCover,
+                        onWeb: saving ? null : _webCover,
                         onFrame: widget.library.videoFiles == null || saving
                             ? null
                             : _frameCover,
@@ -837,13 +848,31 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
   }
 }
 
+/// Looks for a poster in the browser; returns the hash of the saved picture.
+Future<String?> findMediaCover(
+  BuildContext context,
+  MediaLibrary library,
+  String query,
+) async => CoverSync.referenceHash(
+  await Navigator.push<String>(
+    context,
+    MaterialPageRoute(
+      builder: (_) => LibraryCoverSearch.of(
+        covers: library.covers,
+        query: query.trim(),
+        books: false,
+      ),
+    ),
+  ),
+);
+
 /// The poster of an editor with what can be done to it: a picture from
 /// disk, a frame of the video, or no cover. One choice is a button, several
 /// are a menu, so the column stays as wide as the poster.
 class MediaCoverBox extends StatelessWidget {
   final String? path;
   final String type;
-  final VoidCallback? onChoose, onClear, onFrame;
+  final VoidCallback? onChoose, onClear, onFrame, onWeb;
   const MediaCoverBox({
     super.key,
     required this.path,
@@ -851,6 +880,7 @@ class MediaCoverBox extends StatelessWidget {
     this.onChoose,
     this.onClear,
     this.onFrame,
+    this.onWeb,
   });
   @override
   Widget build(BuildContext context) {
@@ -858,6 +888,8 @@ class MediaCoverBox extends StatelessWidget {
     final actions = <(String, String, IconData, VoidCallback)>[
       if (onChoose != null)
         ('file', 'Картинка с диска…', Icons.image_outlined, onChoose!),
+      if (onWeb != null)
+        ('web', 'Найти в браузере…', Icons.image_search, onWeb!),
       if (onFrame != null)
         ('frame', 'Кадр из видео…', Icons.movie_filter_outlined, onFrame!),
       if (onClear != null && path != null)

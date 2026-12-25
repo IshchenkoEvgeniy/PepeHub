@@ -78,6 +78,14 @@ class LibraryFolderProfile {
   /// Books only: copy of the catalog before named files and the migration
   /// flags a folder import settles.
   final bool bookMigrations;
+
+  /// Cards of these types get no readable file: they only serve the others.
+  final Set<String> unnamedTypes;
+
+  /// Edits of one card made on two devices never wait for the user: a field
+  /// changed on both sides keeps the later card's value, and an edit wins
+  /// over a deletion.
+  final bool newestWins;
   const LibraryFolderProfile({
     required this.subfolder,
     required this.ownsFolder,
@@ -100,6 +108,8 @@ class LibraryFolderProfile {
     this.plannedShelf,
     this.olderReadmes = const [],
     this.bookMigrations = false,
+    this.unnamedTypes = const {},
+    this.newestWins = false,
   });
 
   static const books = LibraryFolderProfile(
@@ -284,6 +294,7 @@ Map<String, ({String id, String raw})> _namedBooks(
   final usedPaths = <String>{};
   final books = <String, ({String id, String raw})>{};
   for (final item in items) {
+    if (profile.unnamedTypes.contains(item.mediaType)) continue;
     final series = '${item.value('series') ?? ''}'.trim();
     var directory = isLibraryDeleted(item)
         ? profile.trash
@@ -393,19 +404,27 @@ String mergeLibraryJournal(
 /// Three-way merge of one card, field by field (nested maps recursively;
 /// lists and scalars as a whole). Edits of different fields on two devices
 /// are both kept. Returns null when one field was changed differently on both
-/// sides: only that needs the user's choice.
-String? mergeLibraryCard(String here, String there, String base) {
+/// sides: only that needs the user's choice. With [newestWins] such a field
+/// takes the value of the card changed later, and [base] may be unknown.
+String? mergeLibraryCard(
+  String here,
+  String there,
+  String? base, {
+  bool newestWins = false,
+}) {
   final missing = _cardFieldMissing;
   // An absent field is not the same as a field set to null.
   bool same(Object? a, Object? b) =>
       identical(a, missing) || identical(b, missing)
       ? identical(a, b)
       : _encode(a) == _encode(b);
+  var takeTheirs = false;
   Object? merge(Object? h, Object? t, Object? b) {
     if (same(h, t)) return h;
     if (same(h, b)) return t;
     if (same(t, b)) return h;
-    if (h is Map && t is Map && b is Map) {
+    if (h is Map && t is Map && (b is Map || newestWins)) {
+      b = b is Map ? b : const <String, dynamic>{};
       final result = <String, dynamic>{};
       for (final key in {...h.keys, ...t.keys, ...b.keys}) {
         final value = merge(
@@ -418,19 +437,28 @@ String? mergeLibraryCard(String here, String there, String base) {
       }
       return result;
     }
-    return _cardConflict;
+    return newestWins ? (takeTheirs ? t : h) : _cardConflict;
   }
 
   final mine = jsonDecode(here), theirs = jsonDecode(there);
+  final sameStamp =
+      mine is Map &&
+      theirs is Map &&
+      mine['modifiedAt'] == theirs['modifiedAt'];
   // Every edit stamps the card: two edits of different fields must not
   // conflict over the stamp itself. The later one wins.
   if (mine is Map && theirs is Map) {
     final a = mine['modifiedAt'], b = theirs['modifiedAt'];
     if (a is num && b is num && a != b) {
+      takeTheirs = b > a;
       mine['modifiedAt'] = theirs['modifiedAt'] = a > b ? a : b;
     }
   }
-  final merged = merge(mine, theirs, jsonDecode(base));
+  // Equal times: both devices must still pick the same side.
+  if (mine is Map && theirs is Map && !takeTheirs && here != there) {
+    if (sameStamp) takeTheirs = there.compareTo(here) > 0;
+  }
+  final merged = merge(mine, theirs, base == null ? null : jsonDecode(base));
   return identical(merged, _cardConflict) ? null : _encode(merged);
 }
 
@@ -675,6 +703,10 @@ class LibraryFolderStorage extends ChangeNotifier {
   Future<void> _tail = Future.value();
   Timer? _timer;
   String? _lastRevision, _lastManifest;
+
+  /// The failure already in the error log: a disconnected folder is polled
+  /// every few seconds and must not fill the log with the same line.
+  String? _loggedError;
 
   /// Manifest stamp observed right before a read that matched [_lastManifest].
   String? _lastManifestStamp;
@@ -1224,7 +1256,7 @@ class LibraryFolderStorage extends ChangeNotifier {
       final journalMerges =
           <String, ({String here, String there, String? before})>{};
       final journalDocuments = <String, String>{};
-      final cardMerges = <String, ({String there, String before})>{};
+      final cardMerges = <String, ({String there, String? before})>{};
       for (final key in {
         ...hashes.keys,
         ...?remote?.documents.keys,
@@ -1242,6 +1274,8 @@ class LibraryFolderStorage extends ChangeNotifier {
           if (here != null && there != null && here != there) {
             if (journal) {
               journalMerges[key] = (here: here, there: there, before: null);
+            } else if (profile.newestWins && key.startsWith('cards/')) {
+              cardMerges[key] = (there: there, before: null);
             } else {
               if (preference == null) conflicts.add(key);
               chosen = preference == LibraryFolderPreference.folder
@@ -1263,6 +1297,12 @@ class LibraryFolderStorage extends ChangeNotifier {
           // Both devices edited one card: try a field-by-field merge below.
           chosen = here;
           cardMerges[key] = (there: there, before: before);
+        } else if (profile.newestWins && key.startsWith('cards/')) {
+          // Changed on one device and deleted on the other: keep it.
+          chosen = here ?? there;
+          if (here != null && there != null) {
+            cardMerges[key] = (there: there, before: null);
+          }
         } else {
           if (preference == null) conflicts.add(key);
           chosen = preference == LibraryFolderPreference.folder ? there : here;
@@ -1307,16 +1347,27 @@ class LibraryFolderStorage extends ChangeNotifier {
         }
         String? raw;
         try {
-          final base = await _read(fs, _objectPath(e.value.before), 16777216);
+          final base = e.value.before == null
+              ? null
+              : await _read(fs, _objectPath(e.value.before!), 16777216);
           if (base != null) {
             raw = mergeLibraryCard(
               local[e.key]!,
               utf8.decode(theirs),
               utf8.decode(base),
+              newestWins: profile.newestWins,
             );
           }
         } on Object {
           // The base version may be cleaned up: fall back to a choice.
+        }
+        if (raw == null && profile.newestWins) {
+          raw = mergeLibraryCard(
+            local[e.key]!,
+            utf8.decode(theirs),
+            null,
+            newestWins: true,
+          );
         }
         if (raw == null) {
           if (preference == null) conflicts.add(e.key);
@@ -1495,7 +1546,7 @@ class LibraryFolderStorage extends ChangeNotifier {
       _lastManifestStamp = null;
       _direct = direct;
       savedAt = checkedAt = DateTime.now();
-      error = null;
+      error = _loggedError = null;
       pending = null;
       stats = _statsOf(decoded, availableCovers.length);
       try {
@@ -1548,7 +1599,12 @@ class LibraryFolderStorage extends ChangeNotifier {
         error = 'Библиотека менялась во время сохранения. Повторите обновление папки.';
         throw StateError(error!);
       }
-      error = describeError(e);
+      final text = describeError(e, log: false);
+      if (text != _loggedError) {
+        _loggedError = text;
+        describeError(e);
+      }
+      error = text;
       _status();
       rethrow;
     } finally {

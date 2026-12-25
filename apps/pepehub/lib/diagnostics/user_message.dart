@@ -10,11 +10,12 @@ final _logged = Expando<bool>('describeError');
 /// Short Russian explanation of [error] for the interface.
 ///
 /// The original exception is written once to [ErrorLog], so details are not
-/// lost when the user only sees the friendly text.
-String describeError(Object? error) {
+/// lost when the user only sees the friendly text. [log] is off for an error
+/// that repeats on a timer and is written down already.
+String describeError(Object? error, {bool log = true}) {
   if (error == null) return 'Неизвестная ошибка';
   if (error is String) return error;
-  if (error is! num && error is! bool && _logged[error] != true) {
+  if (log && error is! num && error is! bool && _logged[error] != true) {
     _logged[error] = true;
     ErrorLog.record(
       error,

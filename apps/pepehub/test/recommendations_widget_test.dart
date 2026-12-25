@@ -171,7 +171,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      await add(tester, 'Подробный поиск');
+      await add(tester, 'Найти через ИИ');
       await tester.enterText(find.byType(TextField), 'Found book');
       await tester.tap(find.text('Искать'));
       await tester.pumpAndSettle();
@@ -444,10 +444,20 @@ void main() {
 
   testWidgets('a list of thousands builds only what is seen', (tester) async {
     mobile(tester);
-    await store.addMany([
-      for (var i = 0; i < 3000; i++) record('Книга $i', genres: ['Проза']),
-    ]);
-    await show(tester);
+    // A large catalog is read and written on another isolate.
+    await tester.runAsync(
+      () => store.addMany([
+        for (var i = 0; i < 3000; i++) record('Книга $i', genres: ['Проза']),
+      ]),
+    );
+    await tester.runAsync(() async {
+      await show(tester);
+      for (var i = 0; i < 100; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 50));
+        await tester.pump();
+        if (find.textContaining('Проза').evaluate().isNotEmpty) break;
+      }
+    });
     await tester.tap(find.byKey(const ValueKey('recommendation-group:Проза')));
     await tester.pumpAndSettle();
     expect(

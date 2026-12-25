@@ -488,6 +488,15 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
     }
   }
 
+  Future<void> _webCover() async {
+    final hash = await findMediaCover(context, widget.library, name.text);
+    if (hash == null || !mounted) return;
+    setState(() {
+      cover = hash;
+      _sourceCover = false;
+    });
+  }
+
   Future<void> _chooseCover() async {
     try {
       final chosen = await widget.library.covers?.choose();
@@ -606,6 +615,7 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
                             : widget.library.covers?.path(cover!),
                         type: type,
                         onChoose: saving ? null : _chooseCover,
+                        onWeb: saving ? null : _webCover,
                         onFrame: widget.library.videoFiles == null || saving
                             ? null
                             : _frameCover,

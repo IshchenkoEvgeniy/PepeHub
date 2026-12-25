@@ -11,7 +11,11 @@ import '../recommendations/recommendation_genres.dart';
 import '../recommendations/recommendation_groups.dart';
 import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_progress.dart';
+import '../recommendations/ai_request.dart';
+import '../recommendations/recommendation_library.dart';
 import '../recommendations/recommendation_store.dart';
+import 'library_cover_search.dart';
+import 'recommendation_ai_panel.dart';
 import 'library_archive_page.dart' show ShelfBookCover;
 import 'pepe_widgets.dart';
 import 'recommendation_expand_page.dart';
@@ -49,7 +53,15 @@ class RecommendationsPage extends StatefulWidget {
     this.progress,
     this.files,
     this.onOpenFile,
+    this.host,
+    this.shared,
   });
+
+  /// Exchange with the library folder and the covers.
+  final RecommendationLibrary? host;
+
+  /// Text shared from another application, to be written down.
+  final ValueNotifier<String?>? shared;
   @override
   State<RecommendationsPage> createState() => _RecommendationsPageState();
 }
@@ -88,9 +100,13 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
   void initState() {
     super.initState();
     widget.store.repository.externalChanges.addListener(_load);
+    widget.host?.addListener(_load);
+    widget.shared?.addListener(_takeShared);
     unawaited(_loadView());
-    unawaited(_load());
+    unawaited(_load().then((_) => _takeShared()));
     unawaited(_loadFiles());
+    // A folder may have been connected since the start.
+    unawaited(widget.host?.reload());
   }
 
   @override
@@ -104,9 +120,18 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
   @override
   void dispose() {
     widget.store.repository.externalChanges.removeListener(_load);
+    widget.host?.removeListener(_load);
+    widget.shared?.removeListener(_takeShared);
     _searchTimer?.cancel();
     search.dispose();
     super.dispose();
+  }
+
+  void _takeShared() {
+    final text = widget.shared?.value;
+    if (text == null || !mounted || shelf == null) return;
+    widget.shared!.value = null;
+    unawaited(_add(shared: text));
   }
 
   ShelfFile? _file(RecommendedBook b) =>
@@ -231,6 +256,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
       MaterialPageRoute(builder: (_) => page),
     );
     if (mounted) await _load();
+    unawaited(widget.host?.fetchCovers());
     return result;
   }
 
@@ -278,14 +304,17 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     if (mounted) await _load();
   }
 
-  Future<void> _add() async {
+  Future<void> _add({String? shared}) async {
     final result = await showModalBottomSheet<QuickAddResult>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
       constraints: const BoxConstraints(maxWidth: 640),
-      builder: (_) =>
-          RecommendationQuickAdd(store: widget.store, catalog: widget.catalog),
+      builder: (_) => RecommendationQuickAdd(
+        store: widget.store,
+        catalog: widget.catalog,
+        shared: shared,
+      ),
     );
     if (!mounted || result == null) return;
     switch (result) {
@@ -1259,8 +1288,39 @@ class _RecommendationSearchPageState extends State<RecommendationSearchPage> {
     }
   }
 
+  /// The answer of an AI assistant about [query].
+  AiAnswer? answer;
+  bool asking = false;
+  int _answers = 0;
+
+  Future<void> _answered(AiAnswer next) async {
+    final turn = ++_answers;
+    setState(() {
+      answer = next;
+      asking = false;
+      error = null;
+    });
+    final enabled = await widget.store.enabledSources();
+    if (enabled.isEmpty) return;
+    final books = [...next.books];
+    // A cover from the catalogs also shows that the book exists.
+    for (final (i, book) in next.books.take(5).indexed) {
+      try {
+        final url = await widget.catalog.findCover(book, enabled);
+        if (url == null) continue;
+        books[i] = book.withData({...book.data, 'coverUrl': url});
+      } catch (_) {
+        return;
+      }
+      if (!mounted || turn != _answers) return;
+      setState(() => answer = next.withBooks([...books]));
+    }
+  }
+
   Future<void> _select(CatalogBook book) async {
     if (loadingId != null) return;
+    // An answer is already the whole card.
+    if (book.source == aiSource) return Navigator.pop(context, book);
     setState(() {
       loadingId = '${book.source}:${book.sourceId}';
       error = null;
@@ -1392,7 +1452,10 @@ class _RecommendationSearchPageState extends State<RecommendationSearchPage> {
   Widget build(BuildContext context) {
     final palette = ShelfPalette.of(context);
     final busy = searching || loadingId != null;
-    final books = result?.books ?? <CatalogBook>[];
+    final found = result?.books ?? <CatalogBook>[];
+    final books = [...?answer?.books, ...found];
+    // Results matter more than the panel that is no longer needed.
+    final folded = !asking && (answer?.complete ?? result != null);
     final field = TextField(
       controller: query,
       autofocus: true,
@@ -1401,7 +1464,7 @@ class _RecommendationSearchPageState extends State<RecommendationSearchPage> {
       maxLength: 300,
       style: AppFonts.book(palette.text, size: 20),
       decoration: const InputDecoration(
-        labelText: 'Название, автор, ISBN или ссылка Author.Today',
+        labelText: 'Название, автор или описание книги',
         prefixIcon: Icon(Icons.search),
         counterText: '',
       ),
@@ -1416,7 +1479,7 @@ class _RecommendationSearchPageState extends State<RecommendationSearchPage> {
                   children: [
                     field,
                     const SizedBox(height: 10),
-                    FilledButton(
+                    OutlinedButton(
                       onPressed: busy ? null : _search,
                       child: const Text('Искать'),
                     ),
@@ -1428,7 +1491,7 @@ class _RecommendationSearchPageState extends State<RecommendationSearchPage> {
                     const SizedBox(width: 12),
                     SizedBox(
                       height: 52,
-                      child: FilledButton(
+                      child: OutlinedButton(
                         onPressed: busy ? null : _search,
                         child: const Text('Искать'),
                       ),
@@ -1437,13 +1500,37 @@ class _RecommendationSearchPageState extends State<RecommendationSearchPage> {
                 ),
         ),
         const SizedBox(height: 12),
+        if (folded)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              key: const ValueKey('search-ask-again'),
+              onPressed: () => setState(() => asking = true),
+              icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+              label: Text(
+                answer == null ? 'Спросить ИИ' : 'Спросить ИИ заново',
+              ),
+            ),
+          )
+        else
+          AiAskPanel(
+            store: widget.store,
+            answer: asking ? null : answer,
+            onAnswer: _answered,
+            request: () {
+              final text = query.text.trim();
+              return text.isEmpty ? null : findRequest(text);
+            },
+            hint: 'ИИ найдёт книгу и по описанию: «про мужика, который застрял на Марсе».',
+          ),
+        const SizedBox(height: 12),
         Wrap(
           spacing: 6,
           runSpacing: 6,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             Text(
-              'Источники:',
+              'Каталоги для «Искать»:',
               style: TextStyle(fontSize: 12.5, color: palette.muted),
             ),
             for (final entry in catalogSources.entries)
@@ -1487,16 +1574,13 @@ class _RecommendationSearchPageState extends State<RecommendationSearchPage> {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Padding(
-                padding: EdgeInsets.symmetric(horizontal: pad),
-                child: header,
-              ),
-              const SizedBox(height: 12),
               if (busy) const LinearProgressIndicator(),
               Expanded(
                 child: ListView(
-                  padding: EdgeInsets.fromLTRB(pad, 8, pad, 24),
+                  padding: EdgeInsets.fromLTRB(pad, 0, pad, 24),
                   children: [
+                    header,
+                    const SizedBox(height: 20),
                     if (error != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 8),
@@ -1528,12 +1612,15 @@ class _RecommendationSearchPageState extends State<RecommendationSearchPage> {
                       ))
                         _sourceStatus(source, palette),
                     ],
-                    if (result != null && books.isEmpty && !searching)
+                    if (result != null && found.isEmpty && !searching)
                       Text(
                         'Книг не найдено. Попробуйте оригинальное название или другого автора. Можно добавить книгу вручную.',
                         style: TextStyle(color: palette.muted),
                       ),
-                    if (result == null && !searching && error == null)
+                    if (result == null &&
+                        answer == null &&
+                        !searching &&
+                        error == null)
                       Text(
                         'Выберите нужную книгу из результатов. Перед сохранением откроется карточка с найденными сведениями.',
                         style: TextStyle(color: palette.muted),
@@ -1621,6 +1708,8 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
   late List<String>? genres = widget.book?.genres;
   late String? folder = widget.book?.folder;
   late List<String> tags = widget.book?.tags ?? const [];
+  late String? cover = widget.book?.cover;
+  late String coverFrom = widget.book?.coverFrom ?? '';
   late CatalogBook catalog;
   bool busy = false;
   String? error;
@@ -1716,6 +1805,60 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
     }
   }
 
+  Future<void> _findCover() async {
+    final chosen = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => LibraryCoverSearch.of(
+          covers: widget.store.covers,
+          query: [
+            controllers['title']!.text,
+            if (kind != 'author') controllers['authors']!.text,
+          ].join(' ').trim(),
+        ),
+      ),
+    );
+    if (!mounted || chosen == null) return;
+    setState(() {
+      cover = chosen;
+      // A picture chosen by hand has no link that could replace it.
+      coverFrom = '';
+      controllers['coverUrl']!.clear();
+    });
+  }
+
+  /// The cover as it will be saved.
+  Widget _coverRow() {
+    final link = safeWebUrl(controllers['coverUrl']!.text.trim());
+    final preview = RecommendedBook(
+      id: '',
+      catalog: catalog.withData({
+        'title': controllers['title']!.text,
+        'coverUrl': link,
+      }),
+      notes: '',
+      categories: const {},
+      createdAt: '',
+      cover: cover,
+      coverFrom: coverFrom,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: Row(
+        children: [
+          RecommendationCover(preview, width: 56, height: 84),
+          const SizedBox(width: 14),
+          OutlinedButton.icon(
+            key: const ValueKey('recommendation-find-cover'),
+            onPressed: busy ? null : _findCover,
+            icon: const Icon(Icons.image_search, size: 18),
+            label: const Text('Найти обложку'),
+          ),
+        ],
+      ),
+    );
+  }
+
   Future<void> _lookup() async {
     final found = await Navigator.push<CatalogBook>(
       context,
@@ -1770,6 +1913,22 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
             : value;
       }
       if (kind == 'series') data['series'] = data['title'];
+      // A cover found in the background while the card was open stays,
+      // unless another one was chosen here.
+      final before = widget.book;
+      if (before != null &&
+          cover == before.cover &&
+          '${data['coverUrl'] ?? ''}' ==
+              '${before.catalog.data['coverUrl'] ?? ''}') {
+        final live = (await widget.store.load()).books
+            .where((b) => b.id == before.id)
+            .firstOrNull;
+        if (live != null) {
+          data['coverUrl'] = live.catalog.data['coverUrl'];
+          cover = live.cover;
+          coverFrom = live.coverFrom;
+        }
+      }
       await widget.store.saveBook(
         RecommendedBook(
           id: widget.book?.id ?? uuid.v4(),
@@ -1784,6 +1943,8 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
           tags: tags,
           seen: controllers['seen']!.text.trim(),
           read: widget.book?.read ?? false,
+          cover: cover,
+          coverFrom: coverFrom,
         ),
       );
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
@@ -1838,7 +1999,7 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (catalog.source != 'manual') ...[
+          if (catalogSources.containsKey(catalog.source)) ...[
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -1882,7 +2043,7 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
               ),
             ),
           ],
-          if (catalog.source == 'manual' && kind == 'book')
+          if (!catalogSources.containsKey(catalog.source) && kind == 'book')
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -1907,6 +2068,8 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
           ),
           const SizedBox(height: 14),
           _field('title'),
+          // Authors are shown by their initials.
+          if (kind != 'author' && widget.store.covers != null) _coverRow(),
           for (final warning in strings(catalog.data['fetchWarnings']))
             Padding(
               padding: const EdgeInsets.only(bottom: 8),

@@ -29,9 +29,10 @@ Future<AndroidBookSource?> pickAndroidBook(List<String> mimeTypes) async {
 /// Cold-start drain and warm intents share a serial queue of document URIs.
 class AndroidBookFiles {
   final Future<void> Function(AndroidBookSource source) onFile;
+  final Future<void> Function(String text)? onText;
   final void Function(Object error) onError;
   bool disposed = false, draining = false, requested = false;
-  AndroidBookFiles({required this.onFile, required this.onError});
+  AndroidBookFiles({required this.onFile, required this.onError, this.onText});
 
   void start() {
     bookFilesChannel.setMethodCallHandler((call) async {
@@ -62,7 +63,12 @@ class AndroidBookFiles {
           }
           if (file == null) break;
           try {
-            if (!disposed) await onFile(_bookSource(file));
+            if (disposed) break;
+            if (file['text'] case final String text) {
+              await onText?.call(text);
+            } else {
+              await onFile(_bookSource(file));
+            }
           } catch (e) {
             if (!disposed) onError(e);
           }

@@ -1,31 +1,45 @@
 import 'dart:async';
-import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Uint8List;
 import 'package:http/http.dart' as http;
 
+import '../library/cover_download.dart';
+import '../library/cover_sync.dart';
 import '../library/library_service.dart';
 import '../library/models.dart';
 import '../recommendations/book_catalog.dart';
 import '../recommendations/recommendation_store.dart';
 import '../diagnostics/user_message.dart';
+import 'web_cover.dart';
 
 class LibraryCoverSearch extends StatefulWidget {
-  final LibraryService library;
-  final LibraryItem item;
-  const LibraryCoverSearch({
+  final CoverSync? covers;
+  final String query;
+
+  /// Whether the book catalogs can help, too.
+  final bool books;
+  LibraryCoverSearch({
     super.key,
-    required this.library,
-    required this.item,
+    required LibraryService library,
+    required LibraryItem item,
+  }) : covers = library.covers,
+       query = '${item.title} ${item.authors}'.trim(),
+       books = true;
+
+  /// For a catalog with covers of its own.
+  const LibraryCoverSearch.of({
+    super.key,
+    required this.covers,
+    required this.query,
+    this.books = true,
   });
   @override
   State<LibraryCoverSearch> createState() => _LibraryCoverSearchState();
 }
 
 class _LibraryCoverSearchState extends State<LibraryCoverSearch> {
-  late final query = TextEditingController(
-    text: '${widget.item.title} ${widget.item.authors}'.trim(),
-  );
+  late final query = TextEditingController(text: widget.query);
   final client = http.Client();
   final sources = catalogSources.keys.toSet();
   List<CatalogBook> results = [];
@@ -70,43 +84,20 @@ class _LibraryCoverSearchState extends State<LibraryCoverSearch> {
     }
   }
 
+  Future<void> save(Uint8List data) async {
+    final store = widget.covers;
+    if (store == null) throw StateError('Хранилище обложек недоступно');
+    final hash = await store.upload(data);
+    if (mounted) Navigator.pop(context, 'pepehub-cover:$hash');
+  }
+
   Future<void> choose(CatalogBook book) async {
     setState(() {
       busy = true;
       error = null;
     });
     try {
-      final store = widget.library.covers;
-      if (store == null) throw StateError('Хранилище обложек недоступно');
-      var uri = Uri.parse(book.coverUrl!);
-      final data = BytesBuilder(copy: false);
-      for (var redirect = 0; ; redirect++) {
-        if (uri.scheme != 'https' || uri.userInfo.isNotEmpty || redirect > 3) {
-          throw StateError('Небезопасный адрес обложки');
-        }
-        final response = await client
-            .send(http.Request('GET', uri)..followRedirects = false)
-            .timeout(const Duration(seconds: 20));
-        if ([301, 302, 303, 307, 308].contains(response.statusCode)) {
-          await response.stream.listen((_) {}).cancel();
-          uri = uri.resolve(response.headers['location'] ?? '');
-          continue;
-        }
-        if (response.statusCode != 200 ||
-            (response.contentLength ?? 0) > 16777216) {
-          await response.stream.listen((_) {}).cancel();
-          throw StateError('Не удалось скачать обложку');
-        }
-        await for (final chunk in response.stream.timeout(
-          const Duration(seconds: 20),
-        )) {
-          data.add(chunk);
-          if (data.length > 16777216) throw StateError('Обложка больше 16 МиБ');
-        }
-        break;
-      }
-      final hash = await store.upload(data.takeBytes());
-      if (mounted) Navigator.pop(context, 'pepehub-cover:$hash');
+      await save(await downloadCover(client, Uri.parse(book.coverUrl!)));
     } catch (e) {
       if (mounted) setState(() => error = describeError(e));
     } finally {
@@ -117,55 +108,69 @@ class _LibraryCoverSearchState extends State<LibraryCoverSearch> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Найти обложку')),
-    body: Column(
-      children: [
-        Padding(
+    // One scroll: on a phone the panel and the keyboard leave no room for
+    // the results otherwise.
+    body: CustomScrollView(
+      slivers: [
+        SliverPadding(
           padding: const EdgeInsets.all(16),
-          child: Column(
+          sliver: SliverList.list(
             children: [
               TextField(
                 controller: query,
                 enabled: !busy,
                 maxLength: 300,
-                onSubmitted: (_) => busy ? null : search(),
-                decoration: const InputDecoration(
-                  labelText: 'Название и автор',
-                  prefixIcon: Icon(Icons.search),
+                onSubmitted: (_) => busy || !widget.books ? null : search(),
+                decoration: InputDecoration(
+                  labelText: widget.books ? 'Название и автор' : 'Название',
+                  prefixIcon: const Icon(Icons.search),
                 ),
               ),
-              Wrap(
-                spacing: 8,
-                children: [
-                  for (final source in catalogSources.entries)
-                    FilterChip(
-                      label: Text(source.value),
-                      selected: sources.contains(source.key),
-                      onSelected: busy
-                          ? null
-                          : (selected) => setState(() {
-                              selected
-                                  ? sources.add(source.key)
-                                  : sources.remove(source.key);
-                            }),
-                    ),
-                ],
+              WebCoverPanel(
+                query: () => query.text,
+                client: client,
+                onChosen: save,
+                word: widget.books ? 'обложка' : 'постер',
               ),
-              const Text(
-                'Поиск отправляет введённый запрос выбранным каталогам. Выбранная обложка сохраняется на устройстве.',
-              ),
-              FilledButton(
-                onPressed: busy || sources.isEmpty ? null : search,
-                child: const Text('Найти обложки'),
-              ),
+              if (widget.books) ...[
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final source in catalogSources.entries)
+                      FilterChip(
+                        label: Text(source.value),
+                        selected: sources.contains(source.key),
+                        onSelected: busy
+                            ? null
+                            : (selected) => setState(() {
+                                selected
+                                    ? sources.add(source.key)
+                                    : sources.remove(source.key);
+                              }),
+                      ),
+                  ],
+                ),
+                const Text(
+                  'Поиск отправляет введённый запрос выбранным каталогам. Выбранная обложка сохраняется на устройстве.',
+                ),
+                FilledButton(
+                  onPressed: busy || sources.isEmpty ? null : search,
+                  child: const Text('Найти в каталогах'),
+                ),
+              ],
             ],
           ),
         ),
-        if (busy) const LinearProgressIndicator(),
+        if (busy) const SliverToBoxAdapter(child: LinearProgressIndicator()),
         if (error != null)
-          Padding(padding: const EdgeInsets.all(12), child: Text(error!)),
-        Expanded(
-          child: GridView.builder(
-            padding: const EdgeInsets.all(16),
+          SliverPadding(
+            padding: const EdgeInsets.all(12),
+            sliver: SliverToBoxAdapter(child: Text(error!)),
+          ),
+        SliverPadding(
+          padding: const EdgeInsets.all(16),
+          sliver: SliverGrid.builder(
             gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
               maxCrossAxisExtent: 190,
               mainAxisExtent: 300,

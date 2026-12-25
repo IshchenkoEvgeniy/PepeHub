@@ -18,6 +18,7 @@ import '../statistics/statistics_exchange.dart';
 enum PepeHubBackupSection {
   library('Библиотека книг', 'library.zip'),
   media('Медиатека', 'media.zip'),
+  recommendations('Рекомендации', 'recommendations.zip'),
   notes('Словарь и заметки', 'notes.json'),
   statistics('Статистика', 'statistics.json'),
   settings('Настройки', 'settings.json');
@@ -70,6 +71,7 @@ const backupSettingKeys = {
   'library-group-series-v1',
   'recommendations-sources',
   'recommendations-view-v1',
+  'recommendations-ai-service',
   'update-auto',
 };
 
@@ -99,9 +101,15 @@ class PepeHubBackupPreview {
 /// settings that travel. Book and video files are not part of it.
 class PepeHubBackup {
   final Repository repository;
-  final LibraryBackup? library, media;
+  final LibraryBackup? library, media, recommendations;
   final AssetStore? assets;
-  PepeHubBackup(this.repository, {this.library, this.media, this.assets});
+  PepeHubBackup(
+    this.repository, {
+    this.library,
+    this.media,
+    this.recommendations,
+    this.assets,
+  });
 
   static const fileStem = 'PepeHub-backup';
 
@@ -142,6 +150,17 @@ class PepeHubBackup {
         PepeHubBackupSection.media,
         bytes,
         (await backup.host.repository.entries()).length,
+      );
+    }
+    if (recommendations case final backup?) {
+      final bytes = await backup.create();
+      add(
+        PepeHubBackupSection.recommendations,
+        bytes,
+        [
+          for (final e in (await backup.host.repository.entries()).values)
+            if (backup.profile.shelves.containsKey(e.item.mediaType)) e,
+        ].length,
       );
     }
     final notes = await _notes();
@@ -254,6 +273,9 @@ class PepeHubBackup {
     if (parts[PepeHubBackupSection.media] case final part?) {
       (media ?? _refuse('медиатеки')).inspect(part);
     }
+    if (parts[PepeHubBackupSection.recommendations] case final part?) {
+      (recommendations ?? _refuse('рекомендаций')).inspect(part);
+    }
     for (final section in [
       PepeHubBackupSection.notes,
       PepeHubBackupSection.settings,
@@ -303,6 +325,13 @@ class PepeHubBackup {
       final backup = media ?? _refuse('медиатеки');
       await backup.restore(
         backup.inspect(preview.parts[PepeHubBackupSection.media]!),
+        replace: replace,
+      );
+    }
+    if (chosen.contains(PepeHubBackupSection.recommendations)) {
+      final backup = recommendations ?? _refuse('рекомендаций');
+      await backup.restore(
+        backup.inspect(preview.parts[PepeHubBackupSection.recommendations]!),
         replace: replace,
       );
     }

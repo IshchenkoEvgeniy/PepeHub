@@ -194,7 +194,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('recommendation-add')));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Подробный поиск'));
+      await tester.tap(find.text('Найти через ИИ'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Fast');
       await tester.tap(find.text('Искать'));

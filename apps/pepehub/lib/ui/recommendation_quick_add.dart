@@ -29,10 +29,14 @@ class QuickAddManual extends QuickAddResult {
 class RecommendationQuickAdd extends StatefulWidget {
   final RecommendationStore store;
   final BookCatalog catalog;
+
+  /// Text from another application to start from.
+  final String? shared;
   const RecommendationQuickAdd({
     super.key,
     required this.store,
     required this.catalog,
+    this.shared,
   });
   @override
   State<RecommendationQuickAdd> createState() => _RecommendationQuickAddState();
@@ -63,6 +67,13 @@ class _RecommendationQuickAddState extends State<RecommendationQuickAdd> {
     super.initState();
     unawaited(_loadShelf());
     line.addListener(_typed);
+    if (widget.shared case final text?) {
+      final note = sharedNote(text);
+      seen.text = note.seen;
+      notes.text = note.note;
+      more = note.seen.isNotEmpty || note.note.isNotEmpty;
+      line.text = note.line;
+    }
   }
 
   @override
@@ -395,8 +406,8 @@ class _RecommendationQuickAddState extends State<RecommendationQuickAdd> {
                     key: const ValueKey('quick-search'),
                     onPressed: () =>
                         Navigator.pop(context, QuickAddSearch(_note.text)),
-                    icon: const Icon(Icons.travel_explore),
-                    label: const Text('Подробный поиск'),
+                    icon: const Icon(Icons.auto_awesome_outlined),
+                    label: const Text('Найти через ИИ'),
                   ),
                   TextButton.icon(
                     key: const ValueKey('quick-manual'),

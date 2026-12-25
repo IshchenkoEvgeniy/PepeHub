@@ -141,6 +141,12 @@ http.Client inventaire() => MockClient((request) async {
   return http.Response('not found', 404);
 });
 
+/// The window waits for a choice between the assistant and the catalog.
+Future<void> fromCatalog(WidgetTester tester) async {
+  await tester.tap(find.byKey(const ValueKey('expand-catalog')));
+  await tester.pumpAndSettle();
+}
+
 void main() {
   group('reading a pasted list', () {
     test('a real list becomes authors and series, nothing lost', () {
@@ -442,6 +448,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await fromCatalog(tester);
       expect(find.text('Роберт Линн Асприн'), findsNothing);
       expect(find.textContaining('МИФические приключения'), findsOneWidget);
       expect(find.textContaining('в библиотеке: Завершённая'), findsOneWidget);
@@ -497,6 +504,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        await fromCatalog(tester);
         expect(find.textContaining('Серия · Асприн'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('expand-section-wd:Q6949110')),
@@ -551,6 +559,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('recommendation-works')));
       await tester.pumpAndSettle();
       expect(find.byType(RecommendationExpandPage), findsOneWidget);
+      await fromCatalog(tester);
       expect(
         find.byKey(const ValueKey('expand-section-wd:Q17065971')),
         findsOneWidget,
@@ -597,6 +606,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.byType(RecommendationExpandPage), findsOneWidget);
+      await fromCatalog(tester);
       // The book itself is on the shelf already: shown as written down.
       expect(find.text('1978 · записана'), findsOneWidget);
       expect(
@@ -625,6 +635,7 @@ void main() {
         find.byKey(const ValueKey('recommendation-open-author')),
       );
       await tester.pumpAndSettle();
+      await fromCatalog(tester);
       expect(
         find.byKey(const ValueKey('expand-section-wd:Q17065971')),
         findsOneWidget,

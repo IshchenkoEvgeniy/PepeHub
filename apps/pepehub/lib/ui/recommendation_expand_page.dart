@@ -1,17 +1,21 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import '../data/repository.dart';
 import '../diagnostics/user_message.dart';
+import '../recommendations/ai_request.dart';
 import '../recommendations/book_catalog.dart';
 import '../recommendations/recommendation_progress.dart';
 import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_store.dart';
+import 'recommendation_ai_panel.dart';
 import 'pepe_widgets.dart';
 import 'recommendations_page.dart' show CatalogCover, RecommendationDetailPage;
 import 'shelf_components.dart';
 
-/// The window of an author or a series: the author's bibliography from the
-/// catalog, by series in reading order, each book with where it stands
+/// The window of an author or a series: the author's books named by an AI
+/// assistant, or found in the catalog, by series in reading order, each book with where it stands
 /// (read, started, written down, in the library). Books not on the shelf
 /// can be ticked and added.
 class RecommendationExpandPage extends StatefulWidget {
@@ -41,9 +45,12 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
   AuthorBibliography? works;
   String? error;
   bool loading = true, saving = false;
+
+  /// The assistant's answer, when [works] come from it.
+  AiAnswer? answer;
+  bool asking = false, checking = false;
   final selected = <String>{};
   final collapsed = <String>{};
-  Set<String> onShelf = {};
 
   /// The shelf's books by catalog card, to show where each one stands.
   Map<String, RecommendedBook> shelved = {};
@@ -64,7 +71,94 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
   @override
   void initState() {
     super.initState();
-    _find();
+    unawaited(_start());
+  }
+
+  /// Opens on the last answer; without one the window waits for a choice
+  /// between the assistant and the catalog.
+  Future<void> _start() async {
+    try {
+      await _loadShelf();
+      final saved = _authorName.isEmpty
+          ? null
+          : await widget.store.works(_answerKey);
+      if (!mounted) return;
+      if (saved != null) return _show(AiAnswer.fromJson(saved));
+    } catch (e) {
+      error = describeError(e);
+    }
+    if (mounted) setState(() => loading = false);
+  }
+
+  /// The answer about one series is kept apart from the whole list.
+  String get _answerKey => [
+    name.text.trim().isEmpty ? _authorName : name.text.trim(),
+    if (_focus.isNotEmpty) _focus,
+  ].join(' ');
+
+  String? _request() {
+    final author = name.text.trim();
+    if (author.length < 2) return null;
+    return authorRequest(author, series: _focus);
+  }
+
+  void _show(AiAnswer next) {
+    final result = aiBibliography(next, name.text.trim());
+    setState(() {
+      answer = next;
+      asking = false;
+      authors = [];
+      author = result.author;
+      error = null;
+      _place(result);
+    });
+  }
+
+  Future<void> _answered(AiAnswer next) async {
+    final key = _answerKey, who = name.text.trim();
+    selected.clear();
+    _show(next);
+    try {
+      await widget.store.saveWorks(key, next.toJson());
+      final sources = await widget.store.enabledSources();
+      if (sources.isEmpty || !mounted) return;
+      setState(() => checking = true);
+      final books = await widget.catalog.confirmWorks(
+        next.author.isEmpty ? who : next.author,
+        next.originalAuthor,
+        next.books,
+        sources,
+      );
+      // Asked again or continued while the catalogs were answering.
+      if (!mounted || !identical(answer, next)) return;
+      final checked = next.withBooks(books);
+      final keep = {...collapsed};
+      _show(checked);
+      setState(
+        () => collapsed
+          ..clear()
+          ..addAll(keep),
+      );
+      await widget.store.saveWorks(key, checked.toJson());
+    } catch (e) {
+      if (mounted) setState(() => error = describeError(e));
+    } finally {
+      if (mounted) setState(() => checking = false);
+    }
+  }
+
+  void _place(AuthorBibliography result) {
+    final match = matchSeries(_focus, result);
+    works = result;
+    loading = false;
+    focusSeries = match?.id;
+    collapsed
+      ..clear()
+      ..addAll([
+        if (result.series.length + 1 > 3)
+          for (final s in result.series)
+            if (s.id != match?.id) s.id,
+      ]);
   }
 
   @override
@@ -84,6 +178,8 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
       loading = true;
       error = null;
       works = null;
+      answer = null;
+      asking = false;
     });
     if (query.length < 2) {
       setState(() {
@@ -134,20 +230,7 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
     try {
       final result = await widget.catalog.authorBibliography(next);
       if (!mounted || author != next) return;
-      final focus = _focus;
-      final match = matchSeries(focus, result);
-      setState(() {
-        works = result;
-        loading = false;
-        focusSeries = match?.id;
-        collapsed
-          ..clear()
-          ..addAll([
-            if (result.series.length + 1 > 3)
-              for (final s in result.series)
-                if (s.id != match?.id) s.id,
-          ]);
-      });
+      setState(() => _place(result));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -166,12 +249,37 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
         if (b.isBook && b.catalog.sourceId.isNotEmpty)
           '${b.catalog.source}:${b.catalog.sourceId}': b,
     };
-    onShelf = shelved.keys.toSet();
+    _byTitle = {};
+    for (final b in current.books) {
+      if (b.isBook) {
+        (_byTitle[normalizedTitle(b.catalog.title)] ??= []).add(b);
+      }
+    }
   }
+
+  Map<String, List<RecommendedBook>> _byTitle = {};
+
+  /// The record of a book: the same card, or for an answer, which has no
+  /// card, the same title and author.
+  RecommendedBook? _record(CatalogBook book) =>
+      shelved['${book.source}:${book.sourceId}'] ??
+      (book.source != aiSource
+          ? null
+          : _byTitle[normalizedTitle(book.title)]
+                ?.where(
+                  (b) =>
+                      b.catalog.authors.isEmpty ||
+                      book.authors.isEmpty ||
+                      sameAuthor(
+                        b.catalog.authors.join(' '),
+                        book.authors.join(' '),
+                      ),
+                )
+                .firstOrNull);
 
   /// Where a book stands: read, started, in the library, or written down.
   ({String label, bool strong}) _status(CatalogBook book) {
-    final mine = shelved['${book.source}:${book.sourceId}'];
+    final mine = _record(book);
     if (mine?.read ?? false) return (label: 'прочитано', strong: true);
     switch (widget.progress?.call(book.title, book.authors)) {
       case ReadingProgress.done:
@@ -204,8 +312,7 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
     if (mounted) setState(() {});
   }
 
-  bool _isOnShelf(CatalogBook b) =>
-      onShelf.contains('${b.source}:${b.sourceId}');
+  bool _isOnShelf(CatalogBook b) => _record(b) != null;
 
   Future<void> _add() async {
     final result = works, who = author;
@@ -239,6 +346,18 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
         books,
         replace: entry.id.isEmpty ? const {} : {entry.id: updated},
       );
+      // The entry took the full name: the answer must be found by it.
+      if (answer != null) {
+        await widget.store.saveWorks(
+          [
+            entry.kind == 'author'
+                ? updated.catalog.title
+                : updated.catalog.authors.firstOrNull ?? '',
+            if (entry.kind == 'series') updated.catalog.title,
+          ].join(' '),
+          answer!.toJson(),
+        );
+      }
       if (mounted) Navigator.pop(context, added);
     } catch (e) {
       if (mounted) {
@@ -281,13 +400,37 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
                 ),
                 const SizedBox(width: 8),
                 IconButton.filledTonal(
-                  tooltip: 'Найти',
+                  key: const ValueKey('expand-catalog-find'),
+                  tooltip: 'Найти в каталоге',
                   onPressed: loading ? null : _find,
                   icon: const Icon(Icons.search),
                 ),
               ],
             ),
           ),
+          if (result == null)
+            const SizedBox.shrink()
+          else if (asking || answer?.complete == false)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: _panel(),
+            )
+          else
+            Align(
+              alignment: Alignment.centerLeft,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: TextButton.icon(
+                  key: const ValueKey('expand-ask-again'),
+                  onPressed: () => setState(() => asking = true),
+                  icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                  label: Text(
+                    answer == null ? 'Спросить ИИ' : 'Спросить ИИ заново',
+                  ),
+                ),
+              ),
+            ),
+          if (checking) const LinearProgressIndicator(minHeight: 2),
           if (authors.length > 1)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -357,6 +500,16 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
     );
   }
 
+  Widget _panel() => AiAskPanel(
+    store: widget.store,
+    request: _request,
+    // Asked anew, the answer replaces the old one.
+    answer: asking ? null : answer,
+    onAnswer: _answered,
+    hint:
+        'ИИ перечислит ${_focus.isEmpty ? 'все книги автора' : 'книги серии'} по порядку. Обложки PepeHub найдёт сам.',
+  );
+
   /// Without the catalog (offline, or an unknown name) the window still
   /// shows the author's books already on the shelf.
   Widget _offline(ShelfPalette palette) {
@@ -373,10 +526,21 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
       children: [
-        Text(
-          error ?? '',
-          textAlign: TextAlign.center,
-          style: TextStyle(color: palette.muted),
+        _panel(),
+        const SizedBox(height: 12),
+        if (error != null)
+          Text(
+            error!,
+            textAlign: TextAlign.center,
+            style: TextStyle(color: palette.muted),
+          ),
+        Center(
+          child: TextButton.icon(
+            key: const ValueKey('expand-catalog'),
+            onPressed: _find,
+            icon: const Icon(Icons.travel_explore, size: 18),
+            label: const Text('Показать список из каталога'),
+          ),
         ),
         if (mine.isNotEmpty) ...[
           const SizedBox(height: 16),
@@ -538,11 +702,9 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
   }
 
   Widget _bookRow(ShelfPalette palette, CatalogBook book) {
-    final shelved = _isOnShelf(book);
+    final mine = _record(book);
+    final shelved = mine != null;
     final status = _status(book);
-    final mine = shelved
-        ? this.shelved['${book.source}:${book.sourceId}']
-        : null;
     final index = book.data['seriesIndex'];
     final year = book.data['publicationDate'];
     final picked = selected.contains(book.sourceId);
@@ -589,6 +751,8 @@ class _RecommendationExpandPageState extends State<RecommendationExpandPage> {
                     [
                       if (year != null) '$year',
                       if (status.label.isNotEmpty) status.label,
+                      if (book.data['confirmed'] == false)
+                        'нет в каталогах, проверьте',
                     ].join(' · '),
                     style: TextStyle(
                       fontSize: 12,
