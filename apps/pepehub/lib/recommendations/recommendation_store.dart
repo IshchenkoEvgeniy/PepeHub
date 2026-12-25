@@ -9,6 +9,7 @@ import 'recommendation_cards.dart';
 import 'recommendation_genres.dart';
 import 'recommendation_import.dart' show normalizedTitle;
 
+/// Online catalogs of earlier versions: only their names, for old records.
 const catalogSources = {
   'inventaire': 'Inventaire',
   'openlibrary': 'Open Library',
@@ -678,15 +679,4 @@ class RecommendationStore {
   });
 
   Future<void> deleteBook(String id) => deleteBooks({id});
-  Future<Set<String>> enabledSources() async {
-    final raw = await repository.meta('recommendations-sources');
-    return raw == null
-        ? catalogSources.keys.toSet()
-        : strings(jsonDecode(raw)).where(catalogSources.containsKey).toSet();
-  }
-
-  Future<void> setSources(Set<String> sources) => repository.setMeta(
-    'recommendations-sources',
-    jsonEncode(sources.where(catalogSources.containsKey).toList()),
-  );
 }

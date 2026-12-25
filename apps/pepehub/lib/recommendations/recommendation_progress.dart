@@ -1,4 +1,3 @@
-import 'book_catalog.dart';
 import 'recommendation_import.dart';
 import 'recommendation_store.dart';
 
@@ -74,31 +73,15 @@ FileLookup fileLookup(
   };
 }
 
-/// The catalog series an entry names («Мифическая серия» finds «МИФические
-/// приключения»), or null.
-CatalogSeries? matchSeries(String focus, AuthorBibliography works) {
-  if (focus.isEmpty) return null;
-  CatalogSeries? match;
-  var best = 0.0;
-  for (final s in works.series) {
-    final score = titleMatch(focus, s.name);
-    if (score > best && score >= .5) {
-      best = score;
-      match = s;
-    }
-  }
-  return match;
-}
-
-/// The entry after books were chosen for it: the catalog's spelling, so the
+/// The entry after books were chosen for it: the author's full name, so the
 /// books group under it; what the list said stays in `importedAs`.
 RecommendedBook chosenEntry(
   RecommendedBook entry,
-  CatalogAuthor who,
+  String author,
   Set<String> chosenSeries,
 ) {
   final newTitle = entry.kind == 'author'
-      ? who.name
+      ? author
       : chosenSeries.length == 1
       ? chosenSeries.first
       : entry.catalog.title;
@@ -106,8 +89,7 @@ RecommendedBook chosenEntry(
     ...entry.catalog.data,
     'title': newTitle,
     if (entry.kind == 'series') 'series': newTitle,
-    if (entry.kind == 'series') 'authors': [who.name],
-    if (who.id != aiSource) 'catalogAuthor': who.id,
+    if (entry.kind == 'series') 'authors': [author],
     if (newTitle != entry.catalog.title &&
         entry.catalog.data['importedAs'] == null)
       'importedAs': entry.catalog.title,

@@ -2,10 +2,11 @@ import 'recommendation_import.dart';
 import 'recommendation_store.dart';
 
 /// What the records are stacked by.
-enum RecommendationGrouping { genre, folder, tag, all }
+enum RecommendationGrouping { genre, author, folder, tag, all }
 
 const recommendationGroupingNames = {
   RecommendationGrouping.genre: 'Жанры',
+  RecommendationGrouping.author: 'Авторы',
   RecommendationGrouping.folder: 'Папки',
   RecommendationGrouping.tag: 'Теги',
   RecommendationGrouping.all: 'Все записи',
@@ -19,7 +20,7 @@ const recommendationOrderNames = {
   RecommendationOrder.author: 'По автору',
 };
 
-/// A stack of records: a genre, a folder or a tag. An empty [name] collects
+/// A stack of records: a genre, an author, a folder or a tag. An empty [name] collects
 /// the records without one.
 class RecommendationGroup {
   final RecommendationGrouping grouping;
@@ -30,6 +31,7 @@ class RecommendationGroup {
   bool get isRest => name.isEmpty;
   String get label => switch (grouping) {
     RecommendationGrouping.genre => isRest ? 'Без жанра' : name,
+    RecommendationGrouping.author => isRest ? 'Без автора' : name,
     RecommendationGrouping.folder => isRest ? 'Без папки' : name,
     RecommendationGrouping.tag => isRest ? 'Без тегов' : '#$name',
     RecommendationGrouping.all => name,
@@ -117,6 +119,7 @@ class RecommendationIndex {
       b.catalog.title,
       ...b.catalog.authors,
       '${b.catalog.data['series'] ?? ''}',
+      '${b.catalog.data['subseries'] ?? ''}',
       '${b.catalog.data['originalTitle'] ?? ''}',
       '${b.catalog.data['importedAs'] ?? ''}',
       b.notes,
@@ -196,6 +199,9 @@ class RecommendationIndex {
     bool byName = false,
     bool emptyFolders = false,
   }) {
+    final people = by == RecommendationGrouping.author
+        ? _Authors(shelf.books)
+        : null;
     final stacks = <String, List<RecommendedBook>>{
       if (by == RecommendationGrouping.folder && emptyFolders)
         for (final c in shelf.categories) c.id: [],
@@ -203,6 +209,7 @@ class RecommendationIndex {
     for (final b in books) {
       final keys = switch (by) {
         RecommendationGrouping.genre => shelf.genresOf(b),
+        RecommendationGrouping.author => people!.keysOf(b),
         RecommendationGrouping.folder => [
           if (_folders.containsKey(b.folder)) b.folder!,
         ],
@@ -215,12 +222,11 @@ class RecommendationIndex {
     }
     final groups = [
       for (final e in stacks.entries)
-        RecommendationGroup(
-          by,
-          e.key,
-          by == RecommendationGrouping.folder ? _folders[e.key] ?? '' : e.key,
-          e.value,
-        ),
+        RecommendationGroup(by, e.key, switch (by) {
+          RecommendationGrouping.folder => _folders[e.key] ?? '',
+          RecommendationGrouping.author => people!.names[e.key] ?? '',
+          _ => e.key,
+        }, e.value),
     ];
     groups.sort((a, b) {
       if (a.isRest != b.isRest) return a.isRest ? 1 : -1;
@@ -231,6 +237,39 @@ class RecommendationIndex {
     });
     return groups;
   }
+}
+
+/// Authors of the shelf under one key each: «Желязны» joins «Роджер
+/// Желязны» unless two authors share the surname.
+class _Authors {
+  final names = <String, String>{};
+  final _keys = <String, String>{};
+
+  _Authors(List<RecommendedBook> books) {
+    final full = <String, Set<String>>{};
+    for (final name in books.expand(_of).toSet()) {
+      final words = authorWords(name).toList()..sort();
+      final key = words.join(' ');
+      if (key.isEmpty) continue;
+      _keys[name] = key;
+      names.putIfAbsent(key, () => name);
+      if (words.length > 1) {
+        for (final w in words) {
+          (full[w] ??= {}).add(key);
+        }
+      }
+    }
+    _keys.updateAll((_, key) {
+      final owners = full[key];
+      return owners?.length == 1 ? owners!.single : key;
+    });
+  }
+
+  static List<String> _of(RecommendedBook b) =>
+      b.kind == 'author' ? [b.catalog.title] : b.catalog.authors;
+
+  List<String> keysOf(RecommendedBook b) =>
+      {for (final name in _of(b)) ?_keys[name]}.toList();
 }
 
 final _tag = RegExp(

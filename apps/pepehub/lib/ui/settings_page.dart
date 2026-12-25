@@ -10,7 +10,6 @@ import '../media/audio_player_scope.dart';
 import '../pets/pets_service.dart';
 import '../reader/reader_appearance.dart';
 import '../reader/reader_layout.dart';
-import '../recommendations/recommendation_store.dart';
 import '../updates/update_page.dart';
 import '../updates/update_service.dart';
 import 'app_preferences.dart';
@@ -26,7 +25,6 @@ import 'interface_settings.dart';
 import 'library_data_page.dart';
 import 'playback_settings_page.dart';
 import 'reading_roots_page.dart';
-import 'recommendations_page.dart';
 import 'settings_components.dart';
 import 'shelf_components.dart';
 import 'storage_settings_page.dart';
@@ -194,11 +192,6 @@ const settingsSearchIndex = <SettingsSearchEntry>[
     title: 'Скрытые и недоступные',
     route: SettingsRoute(SettingsArea.files),
     keywords: 'корзина удалённые удаленные ненайденные',
-  ),
-  (
-    title: 'Источники рекомендаций',
-    route: SettingsRoute(SettingsArea.files),
-    keywords: 'open library inventaire author.today каталоги',
   ),
   (
     title: 'Резервные копии',
@@ -611,21 +604,6 @@ class _SettingsPageState extends State<SettingsPage> {
               subtitle: 'Скрытые книги, ненайденные файлы и корзина',
               icon: Icons.visibility_off_outlined,
               onTap: () => _open(HiddenDeletedPage(library: widget.library)),
-            ),
-          ],
-        ),
-        const SettingsSubheading('Рекомендации'),
-        SettingsGroup(
-          children: [
-            SettingsLink(
-              title: 'Источники рекомендаций',
-              subtitle: 'Inventaire, Open Library и Author.Today',
-              icon: Icons.manage_search,
-              onTap: () => _open(
-                RecommendationSourcesPage(
-                  store: RecommendationStore(widget.library.local),
-                ),
-              ),
             ),
           ],
         ),

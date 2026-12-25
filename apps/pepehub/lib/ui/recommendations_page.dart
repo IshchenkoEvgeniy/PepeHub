@@ -6,7 +6,7 @@ import 'package:flutter/services.dart';
 
 import '../data/repository.dart';
 import '../diagnostics/user_message.dart';
-import '../recommendations/book_catalog.dart';
+import '../recommendations/book_sections.dart';
 import '../recommendations/recommendation_genres.dart';
 import '../recommendations/recommendation_groups.dart';
 import '../recommendations/recommendation_import.dart';
@@ -18,12 +18,12 @@ import 'library_cover_search.dart';
 import 'recommendation_ai_panel.dart';
 import 'library_archive_page.dart' show ShelfBookCover;
 import 'pepe_widgets.dart';
-import 'recommendation_expand_page.dart';
 import 'recommendation_import_page.dart';
 import 'recommendation_labels.dart';
 import 'recommendation_pick_list.dart';
 import 'shelf_components.dart';
 
+part 'recommendation_books_page.dart';
 part 'recommendation_filter_sheet.dart';
 part 'recommendation_organize_page.dart';
 part 'recommendation_quick_add.dart';
@@ -33,7 +33,6 @@ part 'recommendations_page_views.dart';
 /// day. Looks like the library, but its stacks are genres, folders and tags.
 class RecommendationsPage extends StatefulWidget {
   final RecommendationStore store;
-  final BookCatalog catalog;
   final ShelfNavigation? navigation;
 
   /// Files a read book into the library.
@@ -47,7 +46,6 @@ class RecommendationsPage extends StatefulWidget {
   const RecommendationsPage({
     super.key,
     required this.store,
-    required this.catalog,
     this.navigation,
     this.onCompleted,
     this.library,
@@ -95,6 +93,12 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
   List<RecommendedBook> _found = const [];
   List<RecommendationGroup> _groups = const [];
 
+  /// Cycles of the open stacks, laid out once per change of the list.
+  final _sections = <String, List<BookSection<RecommendedBook>>>{};
+
+  /// Closed cycles, by their section.
+  final closed = <String>{};
+
   void _update(VoidCallback change) => setState(change);
 
   @override
@@ -134,7 +138,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     widget.shared!.value = null;
     // An assistant's answer brought back after its window was closed.
     final answer = parseAiAnswer(text);
-    unawaited(answer == null ? _add(shared: text) : _search(answer: answer));
+    unawaited(answer == null ? _add(shared: text) : _books(answer: answer));
   }
 
   ShelfFile? _file(RecommendedBook b) =>
@@ -228,6 +232,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     final key = (index, filter, query, order, grouping);
     if (key == _foundKey) return;
     _foundKey = key;
+    _sections.clear();
     _found = index.find(filter: filter, query: query, order: order);
     _groups = flat
         ? const []
@@ -266,7 +271,6 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
   Future<void> _open(RecommendedBook book) => _push<void>(
     RecommendationDetailPage(
       store: widget.store,
-      catalog: widget.catalog,
       book: book,
       library: widget.library,
       progress: widget.progress,
@@ -280,26 +284,63 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
       _push<void>(
         RecommendationEditor(
           store: widget.store,
-          catalog: widget.catalog,
           shelf: shelf!,
           book: book,
           found: found,
         ),
       );
 
-  Future<void> _expand(RecommendedBook entry) async {
-    final added = await _push<int>(
-      RecommendationExpandPage(
+  Future<void> _expand(RecommendedBook entry) => _books(entry: entry);
+
+  /// The assistant's page. What was written down there can be seen at once
+  /// where it now stands.
+  Future<void> _books({
+    String query = '',
+    AiAnswer? answer,
+    RecommendedBook? entry,
+  }) async {
+    final before = {for (final b in shelf!.books) b.id};
+    await _push<void>(
+      RecommendationBooksPage(
         store: widget.store,
-        catalog: widget.catalog,
+        query: query,
+        answer: answer,
         entry: entry,
         library: widget.library,
         progress: widget.progress,
       ),
     );
-    if (mounted && added != null && added > 0) {
-      _message('Добавлено книг: $added');
-    }
+    if (!mounted) return;
+    final added = shelf!.books.where((b) => !before.contains(b.id)).toList();
+    if (added.isEmpty) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Добавлено: ${added.length}'),
+        persist: false,
+        action: SnackBarAction(
+          label: 'Показать',
+          onPressed: () {
+            if (!mounted) return;
+            _changeView(() {
+              grouping = RecommendationGrouping.author;
+              _searchTimer?.cancel();
+              search.clear();
+              this.query = '';
+              filter = const RecommendationFilter();
+              expanded
+                ..clear()
+                ..addAll([
+                  for (final g in index!.group(
+                    added,
+                    RecommendationGrouping.author,
+                  ))
+                    g.key,
+                ]);
+            });
+          },
+        ),
+      ),
+    );
   }
 
   Future<void> _complete(RecommendedBook book) async {
@@ -313,11 +354,8 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
       isScrollControlled: true,
       showDragHandle: true,
       constraints: const BoxConstraints(maxWidth: 640),
-      builder: (_) => RecommendationQuickAdd(
-        store: widget.store,
-        catalog: widget.catalog,
-        shared: shared,
-      ),
+      builder: (_) =>
+          RecommendationQuickAdd(store: widget.store, shared: shared),
     );
     if (!mounted || result == null) return;
     switch (result) {
@@ -325,7 +363,6 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
         await _load();
         if (!mounted) return;
         _message('Записано: ${book.catalog.title}');
-        unawaited(_completeCard(book));
       case QuickAddImport(:final text):
         final added = await _push<int>(
           RecommendationImportPage(store: widget.store, initialText: text),
@@ -338,54 +375,14 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
           );
         }
       case QuickAddSearch(:final text):
-        await _search(query: text);
+        await _books(query: text);
       case QuickAddManual():
         await _edit();
     }
   }
 
-  Future<void> _search({String query = '', AiAnswer? answer}) => _push<void>(
-    RecommendationSearchPage(
-      store: widget.store,
-      catalog: widget.catalog,
-      initialQuery: query,
-      initialAnswer: answer,
-      library: widget.library,
-      progress: widget.progress,
-      onWrite: (found) => _edit(found: found),
-    ),
-  );
-
-  /// Fetches the cover, authors and genres of a line just written down. The
-  /// record is already saved, so a failure here loses nothing.
-  Future<void> _completeCard(RecommendedBook book) async {
-    try {
-      if (catalogSources.containsKey(book.catalog.source)) {
-        final full = await widget.catalog.details(book.catalog);
-        await widget.store.fillMissing(book.id, full);
-      }
-      final live = (await widget.store.load()).books
-          .where((b) => b.id == book.id)
-          .firstOrNull;
-      if (live == null) return;
-      if (live.genres == null && strings(live.catalog.data['genres']).isEmpty) {
-        final hint = await widget.catalog.suggestGenres(live);
-        if (hint != null && !hint.unsure) {
-          await widget.store.editBooks([book.id], (b) => _withGenres(b, hint));
-        }
-      }
-    } catch (_) {
-      // No network or no such card: the record stays as written.
-    }
-    if (mounted) await _load();
-  }
-
-  Future<void> _organize() => _push<void>(
-    RecommendationOrganizePage(store: widget.store, catalog: widget.catalog),
-  );
-
-  Future<void> _sources() =>
-      _push<void>(RecommendationSourcesPage(store: widget.store));
+  Future<void> _organize() =>
+      _push<void>(RecommendationOrganizePage(store: widget.store));
 
   Future<void> _copyJson() async {
     await Clipboard.setData(
@@ -535,6 +532,8 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     switch (value) {
       case 'select':
         setState(() => (selection ??= {}).addAll(group.books.map((b) => b.id)));
+      case 'works':
+        await _expand(relatedEntry('author', group.name, '', const {}));
       case 'rename':
         final name = await askRecommendationName(
           context,
@@ -588,14 +587,15 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
           'organize' => _organize(),
           'folder' => _newFolder(),
           'select' => Future.sync(() => setState(() => selection = {})),
-          'sources' => _sources(),
           _ => _copyJson(),
         },
         itemBuilder: (_) => const [
-          PopupMenuItem(value: 'organize', child: Text('Разложить по жанрам')),
+          PopupMenuItem(
+            value: 'organize',
+            child: Text('Жанры и циклы через ИИ'),
+          ),
           PopupMenuItem(value: 'folder', child: Text('Новая папка')),
           PopupMenuItem(value: 'select', child: Text('Выбрать несколько')),
-          PopupMenuItem(value: 'sources', child: Text('Источники поиска')),
           PopupMenuItem(value: 'copy', child: Text('Копировать всё (JSON)')),
         ],
       ),
@@ -623,13 +623,6 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     );
   }
 }
-
-/// A record with the genres the catalog suggested as its source's genres:
-/// a choice made by hand still wins over them.
-RecommendedBook _withGenres(RecommendedBook book, GenreSuggestion hint) =>
-    book.withCatalog(
-      book.catalog.withData({...book.catalog.data, 'genres': hint.genres}),
-    );
 
 /// «1 запись», «3 записи», «12 записей».
 String recommendationCount(int n) {
@@ -689,7 +682,6 @@ class RecommendationDetails extends StatelessWidget {
   Widget build(BuildContext context) {
     final palette = ShelfPalette.of(context);
     final description = '${book.catalog.data['description'] ?? ''}'.trim();
-    final series = '${book.catalog.data['series'] ?? ''}'.trim();
     Widget remark(String label, String text) => Padding(
       padding: const EdgeInsets.only(top: 14),
       child: Column(
@@ -747,7 +739,8 @@ class RecommendationDetails extends StatelessWidget {
                     Text(
                       [
                         recommendationKinds[book.kind]!,
-                        if (book.isBook && series.isNotEmpty) series,
+                        if (book.isBook && cycleOf(book.catalog).isNotEmpty)
+                          cycleLabel(book.catalog),
                         book.catalog.sourceLabel,
                       ].join(' · '),
                       style: TextStyle(fontSize: 12, color: palette.muted),
@@ -802,7 +795,7 @@ class RecommendationDetails extends StatelessWidget {
                   key: const ValueKey('recommendation-works'),
                   onPressed: onWorks,
                   child: Text(
-                    book.kind == 'author' ? 'Книги автора' : 'Книги серии',
+                    book.kind == 'author' ? 'Книги автора' : 'Книги цикла',
                   ),
                 ),
               if (onEdit != null)
@@ -827,7 +820,6 @@ class RecommendationDetails extends StatelessWidget {
 
 class RecommendationDetailPage extends StatefulWidget {
   final RecommendationStore store;
-  final BookCatalog catalog;
   final RecommendedBook book;
   final LibraryLookup? library;
   final ProgressLookup? progress;
@@ -837,7 +829,6 @@ class RecommendationDetailPage extends StatefulWidget {
   const RecommendationDetailPage({
     super.key,
     required this.store,
-    required this.catalog,
     required this.book,
     this.library,
     this.progress,
@@ -887,40 +878,24 @@ class _RecommendationDetailPageState extends State<RecommendationDetailPage> {
   }
 
   Future<void> _works(RecommendedBook entry) => _push(
-    RecommendationExpandPage(
+    RecommendationBooksPage(
       store: widget.store,
-      catalog: widget.catalog,
       library: widget.library,
       progress: widget.progress,
       entry: entry,
     ),
   );
 
-  /// Opens the window of the book's author, or of its series.
-  Future<void> _openRelated(String kind) {
-    final author = book.catalog.authors.firstOrNull ?? '';
-    final series = '${book.catalog.data['series'] ?? ''}'.trim();
-    return _works(
-      RecommendedBook(
-        id: '',
-        kind: kind,
-        catalog: CatalogBook(
-          source: 'manual',
-          sourceId: '',
-          sourceUrl: '',
-          data: {
-            'title': kind == 'author' ? author : series,
-            'authors': kind == 'author' ? <String>[] : [author],
-            if (kind == 'series') 'series': series,
-          },
-        ),
-        notes: '',
-        // Books added from here join the book's own folder.
-        categories: book.categories,
-        createdAt: '',
-      ),
-    );
-  }
+  /// Opens the books of the book's author, or of its cycle.
+  Future<void> _openRelated(String kind) => _works(
+    relatedEntry(
+      kind,
+      book.catalog.authors.firstOrNull ?? '',
+      cycleOf(book.catalog),
+      // Books added from here join the book's own folder.
+      book.categories,
+    ),
+  );
 
   Future<void> _delete() async {
     final sure = await confirmRecommendation(
@@ -982,7 +957,6 @@ class _RecommendationDetailPageState extends State<RecommendationDetailPage> {
                   onEdit: () => _push(
                     RecommendationEditor(
                       store: widget.store,
-                      catalog: widget.catalog,
                       shelf: shelf,
                       book: book,
                     ),
@@ -994,14 +968,12 @@ class _RecommendationDetailPageState extends State<RecommendationDetailPage> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
-                      if ('${book.catalog.data['series'] ?? ''}'
-                          .trim()
-                          .isNotEmpty)
+                      if (cycleOf(book.catalog).isNotEmpty)
                         OutlinedButton.icon(
                           key: const ValueKey('recommendation-open-series'),
                           onPressed: () => _openRelated('series'),
                           icon: const Icon(Icons.collections_bookmark_outlined),
-                          label: Text('Серия «${book.catalog.data['series']}»'),
+                          label: Text('Цикл «${cycleOf(book.catalog)}»'),
                         ),
                       OutlinedButton.icon(
                         key: const ValueKey('recommendation-open-author'),
@@ -1018,954 +990,14 @@ class _RecommendationDetailPageState extends State<RecommendationDetailPage> {
   }
 }
 
-class CatalogCover extends StatelessWidget {
-  final CatalogBook book;
-  final double width;
-  const CatalogCover(this.book, {super.key, this.width = 58});
-  @override
-  Widget build(BuildContext context) => ClipRRect(
-    borderRadius: BorderRadius.circular(width > 80 ? 12 : 6),
-    child: SizedBox(
-      width: width,
-      height: width * 1.42,
-      child: book.coverUrl == null
-          ? _placeholder(context)
-          : Image.network(
-              book.coverUrl!,
-              fit: BoxFit.cover,
-              cacheWidth: (width * 3).round(),
-              errorBuilder: (_, _, _) => _placeholder(context),
-            ),
-    ),
-  );
-  Widget _placeholder(BuildContext context) {
-    final palette = ShelfPalette.of(context);
-    return ColoredBox(
-      color: palette.raised,
-      child: Center(
-        child: Icon(
-          Icons.menu_book_outlined,
-          size: width / 2.6,
-          color: palette.muted,
-        ),
-      ),
-    );
-  }
-}
-
-class RecommendationSourcesPage extends StatefulWidget {
-  final RecommendationStore store;
-  const RecommendationSourcesPage({super.key, required this.store});
-  @override
-  State<RecommendationSourcesPage> createState() =>
-      _RecommendationSourcesPageState();
-}
-
-class _RecommendationSourcesPageState extends State<RecommendationSourcesPage> {
-  Set<String>? sources;
-  String? error;
-  bool saving = false;
-  @override
-  void initState() {
-    super.initState();
-    _load();
-  }
-
-  Future<void> _load() async {
-    try {
-      final next = await widget.store.enabledSources();
-      if (mounted) setState(() => sources = next);
-    } catch (e) {
-      if (mounted) setState(() => error = describeError(e));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => PepeSubpage(
-    title: 'Источники',
-    back: 'Рекомендации',
-    section: PepeSection.recommendations,
-    maxWidth: 900,
-    subtitle: 'Выбранные источники используются при поиске. Сохранённые карточки доступны без интернета.',
-    children: [
-      const SizedBox(height: 4),
-      if (sources == null && error == null)
-        const Center(child: CircularProgressIndicator()),
-      if (error != null) Text(error!),
-      for (final entry in catalogSources.entries)
-        SwitchListTile(
-          title: Text(entry.value),
-          subtitle: Text(switch (entry.key) {
-            'inventaire' =>
-              'Произведения, переводы, авторы и циклы. Без ключа.',
-            'openlibrary' =>
-              'Зарубежные книги, издания, ISBN и страницы. Без ключа.',
-            _ => 'Русскоязычная фантастика. Гостевой API; поиск через сайт.',
-          }),
-          value: sources?.contains(entry.key) ?? false,
-          onChanged: sources == null || saving
-              ? null
-              : (value) async {
-                  final next = {...sources!};
-                  value ? next.add(entry.key) : next.remove(entry.key);
-                  setState(() => saving = true);
-                  try {
-                    await widget.store.setSources(next);
-                    if (mounted) {
-                      setState(() {
-                        sources = next;
-                        error = null;
-                      });
-                    }
-                  } catch (e) {
-                    if (mounted) setState(() => error = describeError(e));
-                  } finally {
-                    if (mounted) setState(() => saving = false);
-                  }
-                },
-        ),
-      const SizedBox(height: 20),
-      Text(
-        'По названию могут найтись разные тома и переводы. Проверяйте автора, цикл и издание перед добавлением. Неизвестные сведения остаются пустыми.',
-        style: TextStyle(
-          fontSize: 12.5,
-          height: 1.45,
-          color: ShelfPalette.of(context).muted,
-        ),
-      ),
-    ],
-  );
-}
-
-class RecommendationSearchPage extends StatefulWidget {
-  final RecommendationStore store;
-  final BookCatalog catalog;
-  final String initialQuery;
-  final AiAnswer? initialAnswer;
-  final LibraryLookup? library;
-  final ProgressLookup? progress;
-
-  /// Opens the card of a found book over this page, which then stays with
-  /// its results. Without it one book is chosen and returned.
-  final Future<void> Function(CatalogBook)? onWrite;
-  const RecommendationSearchPage({
-    super.key,
-    required this.store,
-    required this.catalog,
-    this.initialQuery = '',
-    this.initialAnswer,
-    this.library,
-    this.progress,
-    this.onWrite,
-  });
-  @override
-  State<RecommendationSearchPage> createState() =>
-      _RecommendationSearchPageState();
-}
-
-class _RecommendationSearchPageState extends State<RecommendationSearchPage> {
-  final query = TextEditingController();
-  CatalogSearch? result;
-  bool searching = false;
-  String? loadingId, error;
-  CatalogBook? incomplete;
-  int searchGeneration = 0;
-  String searchedQuery = '';
-  Set<String> searchedSources = {};
-  final pendingSources = <String>{};
-  ShelvedBooks shelved = ShelvedBooks();
-  bool _saved(CatalogBook book) => shelved.record(book) != null;
-  @override
-  void initState() {
-    super.initState();
-    query.text = widget.initialQuery;
-    _loadSources();
-    if (widget.initialAnswer case final given?) {
-      unawaited(_answered(given));
-    } else {
-      unawaited(_restore());
-    }
-  }
-
-  @override
-  void dispose() {
-    query.dispose();
-    super.dispose();
-  }
-
-  void _acceptProgress(CatalogSearch next, Set<String> completed) {
-    final previous = result ?? const CatalogSearch([], {});
-    final combined = [
-      ...previous.books.where((b) => !completed.contains(b.source)),
-      ...next.books.where((b) => completed.contains(b.source)),
-    ]..sort((a, b) => compareCatalogBooks(a, b, searchedQuery));
-    result = CatalogSearch(
-      List.unmodifiable(combined),
-      {
-        for (final entry in previous.failures.entries)
-          if (!completed.contains(entry.key)) entry.key: entry.value,
-        for (final entry in next.failures.entries)
-          if (completed.contains(entry.key)) entry.key: entry.value,
-      },
-      completedSources: {...previous.completedSources, ...completed},
-    );
-    pendingSources.removeAll(completed);
-    searching = pendingSources.isNotEmpty;
-  }
-
-  Future<void> _search() async {
-    if (searching || loadingId != null) return;
-    final generation = ++searchGeneration;
-    final text = query.text.trim();
-    setState(() {
-      searching = true;
-      error = null;
-      incomplete = null;
-      result = null;
-      searchedSources = {};
-      searchedQuery = text;
-      pendingSources.clear();
-    });
-    try {
-      final enabled = await widget.store.enabledSources();
-      if (enabled.isEmpty) {
-        throw StateError('Включите хотя бы один источник поиска');
-      }
-      if (!mounted || generation != searchGeneration) return;
-      setState(() {
-        searchedSources = enabled;
-        pendingSources.addAll(enabled);
-      });
-      // Later aggregate snapshots include earlier failures. Only accept newly
-      // finished providers so they cannot undo an independent retry.
-      final completed = <String>{};
-      await widget.catalog.search(
-        text,
-        enabled,
-        onProgress: (progress) {
-          final newlyCompleted = progress.completedSources.difference(
-            completed,
-          );
-          completed.addAll(newlyCompleted);
-          if (mounted && generation == searchGeneration) {
-            setState(() => _acceptProgress(progress, newlyCompleted));
-          }
-        },
-      );
-    } catch (e) {
-      if (mounted && generation == searchGeneration) {
-        setState(() {
-          error = describeError(e);
-          searchedSources = {};
-          pendingSources.clear();
-        });
-      }
-    } finally {
-      if (mounted && generation == searchGeneration) {
-        setState(() => searching = pendingSources.isNotEmpty);
-      }
-    }
-  }
-
-  Future<void> _retrySource(String source) async {
-    if (pendingSources.contains(source) ||
-        loadingId != null ||
-        searchedQuery.isEmpty ||
-        result == null) {
-      return;
-    }
-    final generation = searchGeneration;
-    final previous = result!;
-    setState(() {
-      pendingSources.add(source);
-      searching = true;
-      error = null;
-      incomplete = null;
-      result = CatalogSearch(
-        previous.books,
-        {...previous.failures}..remove(source),
-        completedSources: {...previous.completedSources}..remove(source),
-      );
-    });
-    try {
-      await widget.catalog.search(
-        searchedQuery,
-        {source},
-        onProgress: (progress) {
-          if (mounted && generation == searchGeneration) {
-            setState(() => _acceptProgress(progress, {source}));
-          }
-        },
-      );
-    } catch (e) {
-      if (mounted && generation == searchGeneration) {
-        setState(() => error = describeError(e));
-      }
-    } finally {
-      if (mounted && generation == searchGeneration) {
-        setState(() {
-          pendingSources.remove(source);
-          searching = pendingSources.isNotEmpty;
-        });
-      }
-    }
-  }
-
-  /// The answer of an AI assistant about [answeredQuery].
-  AiAnswer? answer;
-  String answeredQuery = '';
-  bool asking = false, saving = false;
-  int _answers = 0, written = 0;
-  final selected = <String>{}, collapsed = <String>{};
-
-  bool get _writes => widget.onWrite != null;
-
-  /// The last question and its answer: closing the page loses neither.
-  String get _memoryKey =>
-      'recommendations-ai-search-${_writes ? 'write' : 'pick'}';
-
-  Future<void> _remember() => widget.store.repository.setMeta(
-    _memoryKey,
-    jsonEncode({
-      'query': answer == null ? query.text.trim() : answeredQuery,
-      'answer': ?answer?.toJson(),
-    }),
-  );
-
-  Future<void> _restore() async {
-    final raw = await widget.store.repository.meta(_memoryKey);
-    if (raw == null || !mounted || answer != null) return;
-    try {
-      final saved = jsonDecode(raw);
-      if (saved is! Map) return;
-      final asked = '${saved['query'] ?? ''}', now = query.text.trim();
-      // Another question starts anew.
-      if (now.isNotEmpty && now != asked) return;
-      setState(() {
-        query.text = answeredQuery = asked;
-        if (saved['answer'] case final Map old) {
-          answer = AiAnswer.fromJson(Map<String, dynamic>.from(old));
-        }
-      });
-      if (answer != null) FocusManager.instance.primaryFocus?.unfocus();
-    } on FormatException {
-      // A damaged memory is an empty one.
-    }
-  }
-
-  Future<void> _answered(AiAnswer next) async {
-    final turn = ++_answers;
-    FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      // A continuation keeps what was ticked before it.
-      if (asking || answer == null || answeredQuery != query.text.trim()) {
-        selected.clear();
-        collapsed.clear();
-      }
-      answer = next;
-      answeredQuery = query.text.trim();
-      asking = false;
-      error = null;
-    });
-    bool current() => mounted && turn == _answers;
-    try {
-      await _remember();
-      final enabled = await widget.store.enabledSources();
-      if (enabled.isEmpty || !current()) return;
-      var books = [...next.books];
-      final author = next.author.isNotEmpty
-          ? next.author
-          : books.first.authors.join(', ');
-      // One request tells of all the books of one author.
-      if (books.length > 1 &&
-          author.isNotEmpty &&
-          books.every((b) => sameAuthor(b.authors.join(', '), author))) {
-        books = [
-          ...await widget.catalog.confirmWorks(
-            author,
-            next.originalAuthor,
-            books,
-            enabled,
-          ),
-        ];
-        if (!current()) return;
-        setState(() => answer = next.withBooks([...books]));
-      }
-      // A cover from the catalogs also shows that the book exists.
-      var searched = 0;
-      for (var i = 0; i < books.length && searched < 10; i++) {
-        if (books[i].coverUrl != null) continue;
-        searched++;
-        final url = await widget.catalog.findCover(books[i], enabled);
-        if (!current()) return;
-        if (url == null) continue;
-        books[i] = books[i].withData({...books[i].data, 'coverUrl': url});
-        setState(() => answer = next.withBooks([...books]));
-      }
-    } catch (_) {
-      // Without the catalogs the answer stays, only without covers.
-    }
-    if (current()) await _remember();
-  }
-
-  /// Returns the chosen book, or opens its card and stays here.
-  Future<void> _finish(CatalogBook book) async {
-    final write = widget.onWrite;
-    if (write == null) return Navigator.pop(context, book);
-    await write(book);
-    if (!mounted) return;
-    selected.remove(book.sourceId);
-    await _loadSources();
-  }
-
-  Future<void> _write(List<CatalogBook> books) async {
-    if (books.isEmpty || saving) return;
-    setState(() => saving = true);
-    final now = DateTime.now().toUtc().toIso8601String();
-    try {
-      final added = await widget.store.addMany([
-        for (final b in books)
-          RecommendedBook(
-            id: uuid.v4(),
-            catalog: b,
-            notes: '',
-            categories: const {},
-            createdAt: now,
-          ),
-      ]);
-      selected.removeAll(books.map((b) => b.sourceId));
-      await _loadSources();
-      // Said in the bottom bar: a message over it would cover the button.
-      if (mounted) setState(() => written += added);
-    } catch (e) {
-      if (mounted) setState(() => error = describeError(e));
-    } finally {
-      if (mounted) setState(() => saving = false);
-    }
-  }
-
-  /// A tap on a book of the answer.
-  Future<void> _openAnswer(CatalogBook book) async {
-    if (shelved.record(book) case final mine?) return _openRecord(mine);
-    final action = await showBookPreview(context, book, canEdit: true);
-    if (!mounted) return;
-    switch (action) {
-      case BookPreviewAction.add:
-        await _write([book]);
-      case BookPreviewAction.edit:
-        await _finish(book);
-      case null:
-    }
-  }
-
-  Future<void> _openRecord(RecommendedBook mine) async {
-    await Navigator.push<void>(
-      context,
-      MaterialPageRoute(
-        builder: (_) => RecommendationDetailPage(
-          store: widget.store,
-          catalog: widget.catalog,
-          book: mine,
-          library: widget.library,
-          progress: widget.progress,
-        ),
-      ),
-    );
-    if (mounted) await _loadSources();
-  }
-
-  List<CatalogBook> get _free => [
-    for (final b in answer?.books ?? const <CatalogBook>[])
-      if (!_saved(b)) b,
-  ];
-
-  Future<void> _select(CatalogBook book) async {
-    if (loadingId != null) return;
-    // An answer is already the whole card.
-    if (book.source == aiSource) return _finish(book);
-    setState(() {
-      loadingId = '${book.source}:${book.sourceId}';
-      error = null;
-      incomplete = null;
-    });
-    try {
-      final full = await widget.catalog.details(book);
-      if (mounted && ModalRoute.of(context)?.isCurrent == true) {
-        setState(() => loadingId = null);
-        await _finish(full);
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          error = 'Не удалось получить полную карточку: ${describeError(e)}';
-          incomplete = book;
-        });
-      }
-    } finally {
-      if (mounted) setState(() => loadingId = null);
-    }
-  }
-
-  Set<String>? sources;
-
-  Future<void> _loadSources() async {
-    try {
-      final next = await widget.store.enabledSources();
-      final shelf = await widget.store.load();
-      if (mounted) {
-        setState(() {
-          sources = next;
-          shelved = ShelvedBooks(shelf);
-        });
-      }
-    } catch (e) {
-      if (mounted) {
-        setState(
-          () => error =
-              'Не удалось прочитать настройки поиска: ${describeError(e)}',
-        );
-      }
-    }
-  }
-
-  Widget _sourceStatus(String source, ShelfPalette palette) {
-    final complete = result?.completedSources.contains(source) ?? false;
-    final failure = result?.failures[source];
-    final count = result?.books.where((b) => b.source == source).length ?? 0;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  '${catalogSources[source]} · ${!complete && searching
-                      ? 'Ищет…'
-                      : failure != null
-                      ? 'Ошибка'
-                      : 'Найдено: $count'}',
-                  style: TextStyle(fontSize: 12.5, color: palette.muted),
-                ),
-                if (failure != null)
-                  Text(
-                    failure,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: Theme.of(context).colorScheme.error,
-                    ),
-                  ),
-              ],
-            ),
-          ),
-          if (failure != null)
-            TextButton.icon(
-              key: ValueKey('retry-$source'),
-              onPressed: pendingSources.contains(source) || loadingId != null
-                  ? null
-                  : () => _retrySource(source),
-              icon: const Icon(Icons.refresh, size: 16),
-              label: const Text('Повторить'),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Future<void> _toggleSource(String key) async {
-    final current = sources;
-    if (current == null) return;
-    final next = {...current};
-    next.contains(key) ? next.remove(key) : next.add(key);
-    setState(() => sources = next);
-    try {
-      await widget.store.setSources(next);
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          sources = current;
-          error = describeError(e);
-        });
-      }
-    }
-  }
-
-  String _details(CatalogBook book) => [
-    if (_saved(book)) 'Уже записана',
-    if (book.authors.isNotEmpty) book.authors.join(', '),
-    book.sourceLabel,
-    if ('${book.data['publicationDate'] ?? ''}'.isNotEmpty)
-      '${book.data['publicationDate']}',
-    if (book.data['firstPublicationYear'] != null)
-      'Первое издание: ${book.data['firstPublicationYear']}',
-    if ('${book.data['language'] ?? ''}'.isNotEmpty)
-      'Язык: ${book.data['language']}',
-    if (book.data['editionKey'] != null) 'Издание: ${book.data['editionKey']}',
-    if (book.data['shortDescription'] != null)
-      '${book.data['shortDescription']}',
-  ].join(' · ');
-
-  @override
-  Widget build(BuildContext context) {
-    final palette = ShelfPalette.of(context);
-    final busy = searching || loadingId != null;
-    final found = result?.books ?? <CatalogBook>[];
-    // Chosen many at once, the answer has its own list below.
-    final answered = _writes ? answer : null;
-    final books = [if (!_writes) ...?answer?.books, ...found];
-    final sections = answered == null
-        ? const <PickSection>[]
-        : answerSections(answered);
-    final free = _free;
-    final ticked = free.where((b) => selected.contains(b.sourceId)).toList();
-    // Results matter more than the panel that is no longer needed.
-    final folded = !asking && (answer?.complete ?? result != null);
-    final field = TextField(
-      controller: query,
-      autofocus: widget.initialAnswer == null,
-      textInputAction: TextInputAction.search,
-      onSubmitted: (_) => _search(),
-      onChanged: (_) {
-        if (answer?.complete == false) setState(() {});
-      },
-      maxLength: 300,
-      style: AppFonts.book(palette.text, size: 20),
-      decoration: const InputDecoration(
-        labelText: 'Что найти: книга, автор, описание',
-        prefixIcon: Icon(Icons.search),
-        counterText: '',
-      ),
-    );
-    final header = Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        LayoutBuilder(
-          builder: (context, c) => c.maxWidth < 560
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    field,
-                    const SizedBox(height: 10),
-                    OutlinedButton(
-                      onPressed: busy ? null : _search,
-                      child: const Text('Искать'),
-                    ),
-                  ],
-                )
-              : Row(
-                  children: [
-                    Expanded(child: field),
-                    const SizedBox(width: 12),
-                    SizedBox(
-                      height: 52,
-                      child: OutlinedButton(
-                        onPressed: busy ? null : _search,
-                        child: const Text('Искать'),
-                      ),
-                    ),
-                  ],
-                ),
-        ),
-        const SizedBox(height: 12),
-        if (folded)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              key: const ValueKey('search-ask-again'),
-              onPressed: () => setState(() => asking = true),
-              icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-              label: Text(
-                answer == null ? 'Спросить ИИ' : 'Спросить ИИ заново',
-              ),
-            ),
-          )
-        else
-          AiAskPanel(
-            store: widget.store,
-            // Other words are another question, not a continuation.
-            answer: asking || query.text.trim() != answeredQuery
-                ? null
-                : answer,
-            onRestart: () => setState(() => asking = true),
-            onAnswer: _answered,
-            request: () {
-              final text = query.text.trim();
-              if (text.isEmpty) return null;
-              unawaited(_remember());
-              return findRequest(text);
-            },
-            hint: 'Пишите как угодно: «все книги Иггульдена по циклам» или «про мужика, который застрял на Марсе».',
-          ),
-        // Over a list of books the catalogs are only in the way.
-        if (answered == null || result != null) const SizedBox(height: 12),
-        if (answered == null || result != null)
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              Text(
-                'Каталоги для «Искать»:',
-                style: TextStyle(fontSize: 12.5, color: palette.muted),
-              ),
-              for (final entry in catalogSources.entries)
-                ShelfPill(
-                  label: entry.value,
-                  selected: sources?.contains(entry.key) ?? false,
-                  onTap: sources == null || busy
-                      ? null
-                      : () => _toggleSource(entry.key),
-                ),
-            ],
-          ),
-      ],
-    );
-    return PepeSubpage(
-      title: 'Поиск книги',
-      back: 'Рекомендации',
-      section: PepeSection.recommendations,
-      maxWidth: 1100,
-      actions: [
-        IconButton(
-          tooltip: 'Источники поиска',
-          icon: const Icon(Icons.tune),
-          onPressed: busy
-              ? null
-              : () async {
-                  await Navigator.push<void>(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          RecommendationSourcesPage(store: widget.store),
-                    ),
-                  );
-                  if (mounted) _loadSources();
-                },
-        ),
-      ],
-      body: LayoutBuilder(
-        builder: (context, c) {
-          final pad = c.maxWidth >= 700 ? 28.0 : 16.0;
-          return Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              if (busy) const LinearProgressIndicator(),
-              Expanded(
-                child: CustomScrollView(
-                  slivers: [
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(pad, 8, pad, 0),
-                      sliver: SliverList.list(
-                        children: [
-                          header,
-                          const SizedBox(height: 20),
-                          if (error != null)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Text(
-                                error!,
-                                style: TextStyle(
-                                  color: Theme.of(context).colorScheme.error,
-                                ),
-                              ),
-                            ),
-                          if (incomplete != null)
-                            Align(
-                              alignment: Alignment.centerLeft,
-                              child: TextButton(
-                                onPressed: () => _finish(incomplete!),
-                                child: const Text(
-                                  'Добавить найденные данные без полной карточки',
-                                ),
-                              ),
-                            ),
-                          if (searchedSources.isNotEmpty) ...[
-                            Text(
-                              'Результаты для «$searchedQuery»',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: palette.muted,
-                              ),
-                            ),
-                            const SizedBox(height: 10),
-                            for (final source in catalogSources.keys.where(
-                              searchedSources.contains,
-                            ))
-                              _sourceStatus(source, palette),
-                          ],
-                          if (result != null && found.isEmpty && !searching)
-                            Text(
-                              'Книг не найдено. Попробуйте оригинальное название или другого автора. Можно добавить книгу вручную.',
-                              style: TextStyle(color: palette.muted),
-                            ),
-                          if (result == null &&
-                              answer == null &&
-                              !searching &&
-                              error == null)
-                            Text(
-                              'Выберите нужную книгу из результатов. Перед сохранением откроется карточка с найденными сведениями.',
-                              style: TextStyle(color: palette.muted),
-                            ),
-                          if (answered != null)
-                            Wrap(
-                              spacing: 8,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                Text(
-                                  '${answered.author.isEmpty ? 'Ответ ИИ' : answered.author} · книг: ${answered.books.length}',
-                                  style: TextStyle(color: palette.muted),
-                                ),
-                                if (free.length > 1)
-                                  TextButton(
-                                    key: const ValueKey('search-tick-all'),
-                                    onPressed: () => setState(
-                                      () => ticked.length == free.length
-                                          ? selected.clear()
-                                          : selected.addAll(
-                                              free.map((b) => b.sourceId),
-                                            ),
-                                    ),
-                                    child: Text(
-                                      ticked.length == free.length
-                                          ? 'Снять отметки'
-                                          : 'Отметить все',
-                                    ),
-                                  ),
-                              ],
-                            ),
-                        ],
-                      ),
-                    ),
-                    if (answered != null)
-                      SliverPadding(
-                        padding: EdgeInsets.fromLTRB(pad, 0, pad, 16),
-                        sliver: SliverPickList(
-                          sections: sections,
-                          selected: selected,
-                          collapsed: collapsed,
-                          showAuthor:
-                              sections.length == 1 && sections.first.isFlat,
-                          record: shelved.record,
-                          status: (b) => shelved.status(
-                            b,
-                            library: widget.library,
-                            progress: widget.progress,
-                          ),
-                          onChanged: () => setState(() {}),
-                          onOpen: _openAnswer,
-                        ),
-                      ),
-                    SliverPadding(
-                      padding: EdgeInsets.fromLTRB(pad, 0, pad, 24),
-                      sliver: SliverList.list(
-                        children: [
-                          if (books.isNotEmpty)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: PepeCaption('Найдено: ${books.length}'),
-                            ),
-                          for (final book in books)
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
-                              child: Material(
-                                color:
-                                    loadingId ==
-                                        '${book.source}:${book.sourceId}'
-                                    ? palette.selected
-                                    : palette.panel,
-                                borderRadius: BorderRadius.circular(18),
-                                clipBehavior: Clip.antiAlias,
-                                child: ListTile(
-                                  isThreeLine: true,
-                                  contentPadding: const EdgeInsets.fromLTRB(
-                                    14,
-                                    8,
-                                    14,
-                                    8,
-                                  ),
-                                  leading: CatalogCover(book),
-                                  title: Text(
-                                    book.title,
-                                    style: AppFonts.book(
-                                      palette.text,
-                                      size: 18,
-                                    ),
-                                  ),
-                                  subtitle: Text(
-                                    _details(book),
-                                    maxLines: 4,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  trailing: Icon(
-                                    _saved(book)
-                                        ? Icons.check_circle_outline
-                                        : Icons.add_circle_outline,
-                                  ),
-                                  onTap: loadingId != null
-                                      ? null
-                                      : () => _select(book),
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (answered != null && (free.isNotEmpty || written > 0))
-                Material(
-                  color: palette.panel,
-                  child: SafeArea(
-                    top: false,
-                    child: Padding(
-                      padding: EdgeInsets.fromLTRB(pad, 10, pad, 12),
-                      child: Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              [
-                                if (written > 0) 'Добавлено: $written',
-                                'Отмечено: ${ticked.length} из ${free.length}',
-                              ].join(' · '),
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: palette.muted,
-                              ),
-                            ),
-                          ),
-                          FilledButton(
-                            key: const ValueKey('search-add'),
-                            onPressed: ticked.isEmpty || saving
-                                ? null
-                                : () => _write(ticked),
-                            child: Text('Добавить ${ticked.length}'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          );
-        },
-      ),
-    );
-  }
-}
-
 class RecommendationEditor extends StatefulWidget {
   final RecommendationStore store;
-  final BookCatalog catalog;
   final RecommendationShelf shelf;
   final RecommendedBook? book;
   final CatalogBook? found;
   const RecommendationEditor({
     super.key,
     required this.store,
-    required this.catalog,
     required this.shelf,
     this.book,
     this.found,
@@ -1998,7 +1030,8 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
     'genres': 'Жанры источника',
     'tags': 'Теги источника',
     'series': 'Цикл / серия',
-    'seriesNumber': 'Номер в серии',
+    'subseries': 'Подцикл',
+    'seriesNumber': 'Номер в цикле',
     'publicationDate': 'Дата / год издания',
     'publisher': 'Издатель',
     'language': 'Язык',
@@ -2025,6 +1058,8 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
       controllers[key] = TextEditingController(
         text: listFields.contains(key)
             ? strings(catalog.data[key]).join(', ')
+            : key == 'seriesNumber'
+            ? '${cycleNumber(catalog) ?? ''}'
             : '${catalog.data[key] ?? ''}',
       );
     }
@@ -2040,46 +1075,6 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
       c.dispose();
     }
     super.dispose();
-  }
-
-  Future<void> _enrich() async {
-    if (busy) return;
-    setState(() {
-      busy = true;
-      error = null;
-    });
-    try {
-      final full = await widget.catalog.details(
-        catalog.withData({
-          if (catalog.data['editionKey'] != null)
-            'editionKey': catalog.data['editionKey'],
-        }),
-      );
-      if (!mounted) return;
-      for (final key in fields.keys) {
-        if (controllers[key]!.text.trim().isEmpty) {
-          controllers[key]!.text = listFields.contains(key)
-              ? strings(full.data[key]).join(', ')
-              : '${full.data[key] ?? ''}';
-          if (listFields.contains(key)) {
-            listValues[key] = strings(full.data[key]);
-          }
-        }
-      }
-      final merged = catalog.fillMissing(full);
-      catalog = merged.withData({
-        ...merged.data,
-        'fetchWarnings': full.data['fetchWarnings'] ?? [],
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(
-          () => error = 'Не удалось дополнить карточку: ${describeError(e)}',
-        );
-      }
-    } finally {
-      if (mounted) setState(() => busy = false);
-    }
   }
 
   Future<void> _findCover() async {
@@ -2140,10 +1135,13 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
     final found = await Navigator.push<CatalogBook>(
       context,
       MaterialPageRoute(
-        builder: (_) => RecommendationSearchPage(
+        builder: (_) => RecommendationBooksPage(
           store: widget.store,
-          catalog: widget.catalog,
-          initialQuery: controllers['title']!.text,
+          query: [
+            controllers['title']!.text.trim(),
+            controllers['authors']!.text.trim(),
+          ].where((s) => s.isNotEmpty).join(', '),
+          pick: true,
         ),
       ),
     );
@@ -2159,7 +1157,10 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
           }
         }
       }
-      catalog = found;
+      catalog = catalog.withData({
+        ...found.data,
+        ...filledFields(catalog.data),
+      });
     });
   }
 
@@ -2190,6 +1191,7 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
             : value;
       }
       if (kind == 'series') data['series'] = data['title'];
+      data['seriesIndex'] = num.tryParse('${data['seriesNumber']}');
       // A cover found in the background while the card was open stays,
       // unless another one was chosen here.
       final before = widget.book;
@@ -2271,62 +1273,17 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
   );
   @override
   Widget build(BuildContext context) {
-    final palette = ShelfPalette.of(context);
     final main = PepePanel(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (catalogSources.containsKey(catalog.source)) ...[
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                CatalogCover(catalog, width: 72),
-                const SizedBox(width: 14),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        catalog.sourceLabel,
-                        style: const TextStyle(fontWeight: FontWeight.w700),
-                      ),
-                      const SizedBox(height: 4),
-                      SelectableText(
-                        catalog.sourceUrl,
-                        style: TextStyle(fontSize: 12, color: palette.muted),
-                      ),
-                      if (catalog.data['editionKey'] != null)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            'Выбранное издание: ${catalog.data['editionKey']}',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: palette.muted,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                onPressed: busy ? null : _enrich,
-                icon: const Icon(Icons.cloud_download_outlined),
-                label: const Text('Заполнить пустые поля из источника'),
-              ),
-            ),
-          ],
-          if (!catalogSources.containsKey(catalog.source) && kind == 'book')
+          if (kind == 'book')
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
                 onPressed: busy ? null : _lookup,
-                icon: const Icon(Icons.travel_explore),
-                label: const Text('Найти сведения в интернете'),
+                icon: const Icon(Icons.auto_awesome_outlined),
+                label: const Text('Заполнить через ИИ'),
               ),
             ),
           const SizedBox(height: 12),
@@ -2347,14 +1304,6 @@ class _RecommendationEditorState extends State<RecommendationEditor> {
           _field('title'),
           // Authors are shown by their initials.
           if (kind != 'author' && widget.store.covers != null) _coverRow(),
-          for (final warning in strings(catalog.data['fetchWarnings']))
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Text(
-                warning,
-                style: TextStyle(color: Theme.of(context).colorScheme.error),
-              ),
-            ),
           if (kind != 'author') _field('authors'),
           _field('description'),
           Theme(

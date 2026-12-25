@@ -1,22 +1,10 @@
-import 'dart:async';
-import 'dart:convert';
-
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
-import 'package:pepehub/recommendations/book_catalog.dart';
 import 'package:pepehub/recommendations/recommendation_store.dart';
 import 'package:pepehub/ui/recommendations_page.dart';
-
-http.Response response(Object value, [int status = 200]) => http.Response(
-  jsonEncode(value),
-  status,
-  headers: {'content-type': 'application/json; charset=utf-8'},
-);
 
 RecommendedBook card(
   String id, {
@@ -61,66 +49,12 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
   }
 
-  BookCatalog emptyCatalog() => BookCatalog(
-    MockClient((_) async => response({'docs': []})),
-    interval: Duration.zero,
-  );
-
   Future<void> page(WidgetTester tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: RecommendationsPage(store: store, catalog: emptyCatalog()),
-      ),
+      MaterialApp(home: RecommendationsPage(store: store)),
     );
     await tester.pumpAndSettle();
   }
-
-  test(
-    'catalog emits immutable partial results before a slow provider completes',
-    () async {
-      final slow = Completer<http.Response>();
-      final first = Completer<CatalogSearch>();
-      final client = MockClient(
-        (request) async => request.url.host == 'inventaire.io'
-            ? slow.future
-            : response({
-                'docs': [
-                  {'key': '/works/OL1W', 'title': 'Fast'},
-                ],
-              }),
-      );
-      addTearDown(() {
-        if (!slow.isCompleted) slow.complete(response({'results': []}));
-        client.close();
-      });
-      final catalog = BookCatalog(client, interval: Duration.zero);
-      var finished = false;
-      final request = catalog.search(
-        'Fast',
-        {'inventaire', 'openlibrary'},
-        onProgress: (progress) {
-          if (!first.isCompleted) first.complete(progress);
-        },
-      );
-      unawaited(request.then((_) => finished = true));
-      final partial = await first.future;
-      expect(finished, isFalse);
-      expect(partial.books.single.title, 'Fast');
-      expect(partial.completedSources, {'openlibrary'});
-      slow.complete(
-        response({
-          'results': [
-            {'uri': 'wd:Q123', 'label': 'Slow'},
-          ],
-        }),
-      );
-      final complete = await request;
-      expect(complete.books, hasLength(2));
-      expect(complete.completedSources, {'inventaire', 'openlibrary'});
-      expect(partial.books, hasLength(1));
-      expect(() => partial.books.clear(), throwsUnsupportedError);
-    },
-  );
 
   testWidgets('mobile tap opens the full card before explicit editing', (
     tester,
@@ -153,180 +87,6 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets(
-    'partial results are selectable while another source is pending and mark saved cards',
-    (tester) async {
-      size(tester, const Size(390, 844));
-      await store.setSources({'inventaire', 'openlibrary'});
-      await store.saveBook(
-        card(
-          'existing',
-          title: 'Fast',
-          source: 'openlibrary',
-          sourceId: '/works/OL1W',
-        ),
-      );
-      final slow = Completer<http.Response>();
-      final client = MockClient((request) async {
-        if (request.url.host == 'inventaire.io') return slow.future;
-        return response(
-          request.url.path == '/search.json'
-              ? {
-                  'docs': [
-                    {'key': '/works/OL1W', 'title': 'Fast'},
-                  ],
-                }
-              : {'title': 'Fast', 'description': 'Details'},
-        );
-      });
-      addTearDown(() {
-        if (!slow.isCompleted) slow.complete(response({'results': []}));
-        client.close();
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          home: RecommendationsPage(
-            store: store,
-            catalog: BookCatalog(client, interval: Duration.zero),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('recommendation-add')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Найти через ИИ'));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Fast');
-      await tester.tap(find.text('Искать'));
-      for (var i = 0; i < 8; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      expect(find.text('Inventaire · Ищет…'), findsOneWidget);
-      expect(find.textContaining('Уже записана'), findsOneWidget);
-      await tester.tap(find.widgetWithText(ListTile, 'Fast'));
-      await tester.pumpAndSettle();
-      expect(find.byType(RecommendationEditor), findsOneWidget);
-      expect((await store.load()).books, hasLength(1));
-      slow.complete(response({'results': []}));
-      await tester.pumpAndSettle();
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'retry queries only the failed source and preserves the original search and other results',
-    (tester) async {
-      size(tester, const Size(390, 844));
-      await store.setSources({'inventaire', 'openlibrary'});
-      var inventaire = 0, openlibrary = 0;
-      final queries = <String?>[];
-      final client = MockClient((request) async {
-        if (request.url.host == 'inventaire.io') {
-          inventaire++;
-          queries.add(request.url.queryParameters['search']);
-          return inventaire == 1
-              ? response({}, 429)
-              : response({
-                  'results': [
-                    {'uri': 'wd:Q123', 'label': 'Recovered'},
-                  ],
-                });
-        }
-        openlibrary++;
-        return response({
-          'docs': [
-            {'key': '/works/OL1W', 'title': 'Fast'},
-          ],
-        });
-      });
-      addTearDown(client.close);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: RecommendationSearchPage(
-            store: store,
-            catalog: BookCatalog(client, interval: Duration.zero),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Fast');
-      await tester.tap(find.text('Искать'));
-      await tester.pumpAndSettle();
-      expect(find.widgetWithText(ListTile, 'Fast'), findsOneWidget);
-      await tester.enterText(find.byType(TextField), 'Changed input');
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('retry-inventaire')),
-      );
-      await tester.tap(find.byKey(const ValueKey('retry-inventaire')));
-      await tester.pumpAndSettle();
-      expect(inventaire, 2);
-      expect(openlibrary, 1);
-      expect(queries, ['Fast', 'Fast']);
-      expect(find.widgetWithText(ListTile, 'Fast'), findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Recovered'), findsOneWidget);
-      expect(find.byKey(const ValueKey('retry-inventaire')), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
-  testWidgets(
-    'a retry can finish while another provider is pending without reviving its old failure',
-    (tester) async {
-      size(tester, const Size(390, 844));
-      await store.setSources({'inventaire', 'openlibrary'});
-      final slow = Completer<http.Response>();
-      var calls = 0;
-      final client = MockClient((request) async {
-        if (request.url.host == 'openlibrary.org') return slow.future;
-        calls++;
-        if (calls == 1) throw http.ClientException('offline');
-        return response({
-          'results': [
-            {'uri': 'wd:Q123', 'label': 'Recovered'},
-          ],
-        });
-      });
-      addTearDown(() {
-        if (!slow.isCompleted) slow.complete(response({'docs': []}));
-        client.close();
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          home: RecommendationSearchPage(
-            store: store,
-            catalog: BookCatalog(client, interval: Duration.zero),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Book');
-      await tester.tap(find.text('Искать'));
-      for (var i = 0; i < 8; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      expect(find.text('Open Library · Ищет…'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('retry-inventaire')));
-      for (var i = 0; i < 8; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      expect(find.widgetWithText(ListTile, 'Recovered'), findsOneWidget);
-      expect(find.byKey(const ValueKey('retry-inventaire')), findsNothing);
-      slow.complete(
-        response({
-          'docs': [
-            {'key': '/works/OL1W', 'title': 'Slow'},
-          ],
-        }),
-      );
-      await tester.pumpAndSettle();
-      expect(calls, 2);
-      expect(find.widgetWithText(ListTile, 'Recovered'), findsOneWidget);
-      expect(find.widgetWithText(ListTile, 'Slow'), findsOneWidget);
-      expect(find.byKey(const ValueKey('retry-inventaire')), findsNothing);
-      expect(tester.takeException(), isNull);
-    },
-  );
-
   for (final width in [360.0, 860.0, 1180.0, 1440.0]) {
     testWidgets('recommendation controls fit width $width with larger text', (
       tester,
@@ -342,7 +102,7 @@ void main() {
                 .copyWith(textScaler: const TextScaler.linear(1.3)),
             child: child!,
           ),
-          home: RecommendationsPage(store: store, catalog: emptyCatalog()),
+          home: RecommendationsPage(store: store),
         ),
       );
       await tester.pumpAndSettle();
@@ -351,7 +111,7 @@ void main() {
         find.byKey(const ValueKey('recommendation-group:Без жанра')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('An Author'), findsOneWidget);
+      expect(find.text('An Author', skipOffstage: false), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('recommendation-view')));
       await tester.pumpAndSettle();
       expect(find.text('An Author'), findsOneWidget);

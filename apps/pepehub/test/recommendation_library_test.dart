@@ -11,7 +11,6 @@ import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
 import 'package:pepehub/library/library_service.dart';
 import 'package:pepehub/media/asset_store.dart';
-import 'package:pepehub/recommendations/book_catalog.dart';
 import 'package:pepehub/recommendations/recommendation_library.dart';
 import 'package:pepehub/recommendations/recommendation_store.dart';
 
@@ -78,7 +77,6 @@ void main() {
     final shelf = RecommendationLibrary(
       repo,
       assets: assets,
-      catalog: BookCatalog(net),
       client: client == null ? null : net,
     );
     closers.add(() async {
@@ -253,7 +251,7 @@ void main() {
     expect(await d.shelf.store.mergeRepeated(), isFalse);
   });
 
-  test('covers are saved, looked for, and travel with the folder', () async {
+  test('covers are saved and travel with the folder', () async {
     final png = base64Decode(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==',
     );
@@ -261,53 +259,22 @@ void main() {
     final a = device(
       client: MockClient((request) async {
         asked.add(request.url);
-        if (request.url.host == 'covers.openlibrary.org' ||
-            request.url.host == 'pics.example.com') {
+        if (request.url.host == 'pics.example.com') {
           return http.Response.bytes(Uint8List.fromList(png), 200);
-        }
-        if (request.url.host == 'openlibrary.org') {
-          return http.Response(
-            jsonEncode({
-              'docs': [
-                {
-                  'key': '/works/OL1W',
-                  'title': 'Hyperion',
-                  'author_name': ['Dan Simmons'],
-                  'cover_i': 7,
-                },
-              ],
-            }),
-            200,
-          );
         }
         return http.Response('{}', 500);
       }),
     );
-    await a.shelf.store.setSources({'openlibrary'});
     await a.shelf.store.addMany([
       record('r1', 'Ссылка', url: 'https://pics.example.com/1.png'),
-      RecommendedBook(
-        id: 'r2',
-        catalog: const CatalogBook(
-          source: aiSource,
-          sourceId: 'hyperion',
-          sourceUrl: '',
-          data: {
-            'title': 'Гиперион',
-            'originalTitle': 'Hyperion',
-            'authors': ['Дэн Симмонс'],
-            'originalAuthor': 'Dan Simmons',
-          },
-        ),
-        categories: const {},
-        createdAt: '2026-12-01',
-        notes: '',
-      ),
+      record('r2', 'Без обложки', author: 'Автор'),
     ]);
     await a.shelf.fetchCovers();
     var books = (await a.shelf.store.load()).books;
-    expect(books.map(a.shelf.coverOf), everyElement(isNotNull));
-    expect(books.last.catalog.coverUrl, contains('/b/id/7-L.jpg'));
+    expect(a.shelf.coverOf(books.first), isNotNull);
+    // Nobody is asked for a cover the user did not choose.
+    expect(a.shelf.coverOf(books.last), isNull);
+    expect(asked.map((u) => u.host).toSet(), {'pics.example.com'});
     final count = asked.length;
     await a.shelf.fetchCovers();
     expect(asked, hasLength(count), reason: 'nothing is fetched twice');
@@ -318,7 +285,7 @@ void main() {
     await connect(b);
     await sync(b);
     books = (await b.shelf.store.load()).books;
-    expect(books.map(b.shelf.coverOf), everyElement(isNotNull));
+    expect(b.shelf.coverOf(books.first), isNotNull);
     // Another link chosen by hand: the old picture is no longer shown.
     await b.shelf.store.saveBook(
       books.first.withCatalog(

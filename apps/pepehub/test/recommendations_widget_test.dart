@@ -1,15 +1,11 @@
-import 'dart:convert';
-
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
 import 'package:pepehub/main.dart';
-import 'package:pepehub/recommendations/book_catalog.dart';
 import 'package:pepehub/recommendations/recommendation_store.dart';
+import 'package:pepehub/ui/recommendation_ai_panel.dart';
 import 'package:pepehub/ui/recommendations_page.dart';
 
 void main() {
@@ -37,11 +33,6 @@ void main() {
     await tester.tap(find.text(action));
     await tester.pumpAndSettle();
   }
-
-  BookCatalog emptyCatalog() => BookCatalog(
-    MockClient((_) async => http.Response('{}', 200)),
-    interval: Duration.zero,
-  );
 
   testWidgets(
     'recommendations are a persistent app section and return to books',
@@ -74,9 +65,7 @@ void main() {
       mobile(tester);
       final folder = await store.saveCategory('Советы');
       await tester.pumpWidget(
-        MaterialApp(
-          home: RecommendationsPage(store: store, catalog: emptyCatalog()),
-        ),
+        MaterialApp(home: RecommendationsPage(store: store)),
       );
       await tester.pumpAndSettle();
       await add(tester, 'Вручную');
@@ -134,116 +123,6 @@ void main() {
     },
   );
 
-  testWidgets(
-    'search loads metadata into a reviewable card before saving and preserves notes on enrichment',
-    (tester) async {
-      mobile(tester);
-      await store.setSources({'openlibrary'});
-      final client = MockClient(
-        (request) async => http.Response(
-          jsonEncode(
-            request.url.path == '/search.json'
-                ? {
-                    'docs': [
-                      {
-                        'key': '/works/OL1W',
-                        'title': 'Found book',
-                        'author_name': ['Author'],
-                      },
-                    ],
-                  }
-                : {
-                    'title': 'Found book',
-                    'description': {'value': '<p>Book summary</p>'},
-                    'subjects': ['Fantasy'],
-                  },
-          ),
-          200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
-        ),
-      );
-      await tester.pumpWidget(
-        MaterialApp(
-          home: RecommendationsPage(
-            store: store,
-            catalog: BookCatalog(client, interval: Duration.zero),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await add(tester, 'Найти через ИИ');
-      await tester.enterText(find.byType(TextField), 'Found book');
-      await tester.tap(find.text('Искать'));
-      await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(ListTile, 'Found book'));
-      await tester.pumpAndSettle();
-      expect((await store.load()).books, isEmpty);
-      expect(
-        tester
-            .widget<TextFormField>(
-              find.byKey(const ValueKey('recommendation-description')),
-            )
-            .controller!
-            .text,
-        'Book summary',
-      );
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('recommendation-notes')),
-        200,
-        scrollable: find
-            .descendant(
-              of: find.byType(RecommendationEditor),
-              matching: find.byType(Scrollable),
-            )
-            .first,
-      );
-      await tester.enterText(
-        find.byKey(const ValueKey('recommendation-notes')),
-        'Друг посоветовал',
-      );
-      await tester.tap(find.text('Сохранить'));
-      await tester.pumpAndSettle();
-      // The search stays open with its results.
-      expect(find.byType(RecommendationSearchPage), findsOneWidget);
-      await tester.pageBack();
-      await tester.pumpAndSettle();
-      // «Fantasy» of the catalog is the shelf «Фэнтези».
-      await tester.tap(
-        find.byKey(const ValueKey('recommendation-group:Фэнтези')),
-      );
-      await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Found book').last);
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Found book').last);
-      await tester.pumpAndSettle();
-      expect(find.byType(RecommendationDetailPage), findsOneWidget);
-      await tester.ensureVisible(find.text('Изменить'));
-      await tester.tap(find.text('Изменить'));
-      await tester.pumpAndSettle();
-      await tester.enterText(
-        find.byKey(const ValueKey('recommendation-title')),
-        'Моё название',
-      );
-      await tester.tap(find.text('Заполнить пустые поля из источника'));
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widget<TextFormField>(
-              find.byKey(const ValueKey('recommendation-title')),
-            )
-            .controller!
-            .text,
-        'Моё название',
-      );
-      await tester.tap(find.text('Сохранить'));
-      await tester.pumpAndSettle();
-      final saved = (await store.load()).books.single;
-      expect(saved.catalog.title, 'Моё название');
-      expect(saved.notes, 'Друг посоветовал');
-      expect(tester.takeException(), isNull);
-    },
-  );
-
   RecommendedBook record(
     String title, {
     List<String>? genres,
@@ -270,14 +149,9 @@ void main() {
   Finder card(String title, [String group = '*']) =>
       find.byKey(ValueKey('recommendation:$group:$title'));
 
-  Future<void> show(WidgetTester tester, {BookCatalog? catalog}) async {
+  Future<void> show(WidgetTester tester) async {
     await tester.pumpWidget(
-      MaterialApp(
-        home: RecommendationsPage(
-          store: store,
-          catalog: catalog ?? emptyCatalog(),
-        ),
-      ),
+      MaterialApp(home: RecommendationsPage(store: store)),
     );
     await tester.pumpAndSettle();
   }
@@ -347,55 +221,6 @@ void main() {
     expect(saved.catalog.title, 'Плоский мир');
     expect(saved.kind, 'book');
     expect(saved.tags, ['на-отпуск']);
-    expect(tester.takeException(), isNull);
-  });
-
-  testWidgets('the catalog tells a one-word title from a surname', (
-    tester,
-  ) async {
-    mobile(tester);
-    await store.setSources({'openlibrary'});
-    final client = MockClient(
-      (request) async => http.Response(
-        jsonEncode(
-          request.url.host == 'inventaire.io'
-              ? {'results': <Object>[]}
-              : request.url.path == '/search.json'
-              ? {
-                  'docs': [
-                    {
-                      'key': '/works/OL1W',
-                      'title': 'Гиперион',
-                      'author_name': ['Дэн Симмонс'],
-                    },
-                  ],
-                }
-              : {
-                  'title': 'Гиперион',
-                  'subjects': ['Science fiction'],
-                },
-        ),
-        200,
-        headers: {'content-type': 'application/json; charset=utf-8'},
-      ),
-    );
-    await show(tester, catalog: BookCatalog(client, interval: Duration.zero));
-    await tester.tap(find.byKey(const ValueKey('recommendation-add')));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('quick-line')),
-      'Гиперион',
-    );
-    await tester.pump(const Duration(milliseconds: 700));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('Похоже, это'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('quick-save')));
-    await tester.pumpAndSettle();
-    final shelf = await store.load();
-    expect(shelf.books.single.kind, 'book');
-    expect(shelf.books.single.catalog.authors, ['Дэн Симмонс']);
-    // The genre arrives with the full card, after the record is saved.
-    expect(shelf.genresOf(shelf.books.single), ['Фантастика']);
     expect(tester.takeException(), isNull);
   });
 
@@ -471,70 +296,140 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('sorting suggests genres and saves only the ticked ones', (
+  testWidgets('a lone word is a book unless the shelf knows the author', (
+    tester,
+  ) async {
+    mobile(tester);
+    await store.addMany([record('Роджер Желязны', kind: 'author')]);
+    await show(tester);
+    for (final (word, kind) in [('Гиперион', 'book'), ('Желязны', 'author')]) {
+      await tester.tap(find.byKey(const ValueKey('recommendation-add')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('quick-line')), word);
+      await tester.pump();
+      expect(
+        tester
+            .widget<ChoiceChip>(find.byKey(ValueKey('quick-kind:$kind')))
+            .selected,
+        isTrue,
+      );
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+    }
+  });
+
+  RecommendedBook volume(String title, String cycle, int number) =>
+      RecommendedBook(
+        id: title,
+        genres: const ['История'],
+        catalog: CatalogBook(
+          source: aiSource,
+          sourceId: title,
+          sourceUrl: '',
+          data: {
+            'title': title,
+            'authors': ['Конн Иггульден'],
+            'series': cycle,
+            'seriesIndex': number,
+          },
+        ),
+        notes: '',
+        categories: const {},
+        createdAt: '2026-12-25',
+      );
+
+  for (final (name, screen) in [
+    ('phone', const Size(360, 1600)),
+    ('wide', const Size(1300, 1600)),
+  ]) {
+    testWidgets('books keep their cycles and order on the shelf: $name', (
+      tester,
+    ) async {
+      mobile(tester);
+      tester.view.physicalSize = screen;
+      await store.addMany([
+        volume('Боги войны', 'Император', 4),
+        volume('Врата Рима', 'Император', 1),
+        volume('Волк равнин', 'Чингисхан', 1),
+        volume('Кости холмов', 'Чингисхан', 3),
+        volume('Нерон', 'Нерон', 1),
+      ]);
+      await show(tester);
+      double top(String t) => tester.getTopLeft(card(t, 'История')).dy;
+      double left(String t) => tester.getTopLeft(card(t, 'История')).dx;
+      await tester.tap(
+        find.byKey(const ValueKey('recommendation-group:История')),
+      );
+      await tester.pumpAndSettle();
+      for (var i = 0; i < 2; i++) {
+        expect(find.text('Император · 2'), findsOneWidget);
+        expect(find.text('Цикл · Конн Иггульден'), findsNWidgets(2));
+        // A lone volume says its cycle itself.
+        expect(find.textContaining('Нерон, № 1'), findsOneWidget);
+        expect(find.text('Вне циклов · 1'), findsOneWidget);
+        expect(
+          i == 0
+              ? left('Врата Рима') < left('Боги войны')
+              : top('Врата Рима') < top('Боги войны'),
+          isTrue,
+        );
+        expect(top('Врата Рима'), lessThan(top('Волк равнин')));
+        await tester.tap(find.byKey(const ValueKey('recommendation-view')));
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(find.text('Император · 2'));
+      await tester.pumpAndSettle();
+      expect(card('Врата Рима', 'История'), findsNothing);
+      expect(card('Волк равнин', 'История'), findsOneWidget);
+      // A whole cycle is ticked at once.
+      await tester.tap(find.byKey(const ValueKey('cycle-menu:Чингисхан')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Выбрать все'));
+      await tester.pumpAndSettle();
+      expect(find.text('Выбрано: 2'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('an answer fills genres and cycles, only gaps and only ticked', (
     tester,
   ) async {
     mobile(tester);
     await store.addMany([
       record('Терри Пратчетт', kind: 'author'),
-      record('Неизвестный', kind: 'author'),
+      record('Врата Рима', genres: ['Проза']),
+      record('Неизвестное'),
     ]);
-    final client = MockClient((request) async {
-      final q = request.url.queryParameters;
-      final Object body = switch (request.url.path) {
-        '/api/search' => {
-          'results': [
-            if (q['search'] == 'Терри Пратчетт')
-              {'uri': 'wd:Q1', 'label': 'Терри Пратчетт'},
-          ],
-        },
-        '/api/entities' => {
-          'works': [
-            {'uri': 'wd:Q2'},
-          ],
-          'series': <Object>[],
-        },
-        _ => {
-          'entities': {
-            'wd:Q2': {
-              'claims': {
-                'wdt:P136': ['wd:Q3'],
-              },
-            },
-            'wd:Q3': {
-              'labels': {'ru': 'фэнтези'},
-            },
-          },
-        },
-      };
-      return http.Response(
-        jsonEncode(body),
-        200,
-        headers: {'content-type': 'application/json; charset=utf-8'},
-      );
-    });
     await tester.pumpWidget(
-      MaterialApp(
-        home: RecommendationOrganizePage(
-          store: store,
-          catalog: BookCatalog(client, interval: Duration.zero),
-        ),
-      ),
+      MaterialApp(home: RecommendationOrganizePage(store: store)),
     );
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('organize-suggest')));
+    AiInbox.deliver(
+      '{"books": ['
+      '{"line": 1, "title": "Терри Пратчетт", "genres": ["Фэнтези"]},'
+      '{"line": 2, "title": "Неизвестное", "genres": ["Ужасы"]},'
+      '{"line": 3, "title": "Врата Рима", "author": "Конн Иггульден", "series": "Император", "number": 1, "genres": ["История"]}'
+      '], "complete": true}',
+    );
     await tester.pumpAndSettle();
-    expect(find.text('Фэнтези'), findsOneWidget);
-    expect(find.textContaining('Каталог не знает жанр'), findsOneWidget);
-    var shelf = await store.load();
-    expect(shelf.books.every((b) => b.genres == null), isTrue);
-    await tester.tap(find.text('Сохранить: 1'));
+    expect(find.textContaining('Император, № 1'), findsOneWidget);
+    expect((await store.load()).books.first.genres, isNull);
+    await tester.tap(
+      find.descendant(
+        of: find.byKey(const ValueKey('organize:Неизвестное')),
+        matching: find.byType(Checkbox),
+      ),
+    );
+    await tester.pump();
+    await tester.tap(find.text('Сохранить: 2'));
     await tester.pumpAndSettle();
-    shelf = await store.load();
-    expect(shelf.books.map((b) => b.genres), [
-      ['Фэнтези'],
-      null,
-    ]);
+    final saved = {for (final b in (await store.load()).books) b.id: b};
+    expect(saved['Терри Пратчетт']!.genres, ['Фэнтези']);
+    expect(saved['Неизвестное']!.genres, isNull);
+    final rome = saved['Врата Рима']!;
+    expect(rome.genres, ['Проза']);
+    expect(rome.catalog.data['series'], 'Император');
+    expect(rome.catalog.authors, ['Конн Иггульден']);
     expect(tester.takeException(), isNull);
   });
 }

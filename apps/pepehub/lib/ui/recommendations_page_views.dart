@@ -216,7 +216,7 @@ extension _RecommendationViews on _RecommendationsPageState {
               key: const ValueKey('recommendation-organize'),
               onPressed: _organize,
               icon: const Icon(Icons.auto_awesome_outlined, size: 18),
-              label: Text('Без жанра: $unsorted. Разложить'),
+              label: Text('Без жанра: $unsorted. Разложить через ИИ'),
             ),
           ),
       ],
@@ -295,50 +295,147 @@ extension _RecommendationViews on _RecommendationsPageState {
         ),
       );
     }
-    final slots = <({RecommendationGroup? group, RecommendedBook? book})>[
-      if (flat)
-        for (final b in _found) (group: null, book: b)
-      else
-        for (final g in _groups) ...[
-          (group: g, book: null),
-          if (expanded.contains(g.key))
-            for (final b in g.books) (group: g, book: b),
-        ],
-    ];
-    Widget slot(BuildContext context, int i, double? width) {
-      final (:group, :book) = slots[i];
-      if (book == null) return _groupCard(context, group!, width);
-      return KeyedSubtree(
-        // A record with two genres may stand on the screen twice.
-        key: ValueKey('recommendation:${group?.key ?? '*'}:${book.id}'),
-        child: _bookCard(context, index, book, width, wide),
-      );
-    }
-
-    if (!grid) {
-      return SliverList.separated(
-        itemCount: slots.length,
-        separatorBuilder: (_, _) => const SizedBox(height: 6),
-        itemBuilder: (context, i) => slot(context, i, null),
+    if (flat) {
+      return SliverLayoutBuilder(
+        builder: (context, constraints) => _lazy(
+          _panels(index, null, _found, constraints.crossAxisExtent, wide),
+        ),
       );
     }
     return SliverLayoutBuilder(
       builder: (context, constraints) {
         const gap = 16.0;
         final available = constraints.crossAxisExtent;
-        final columns = (available / 200).floor().clamp(2, 8);
+        final columns = grid ? (available / 200).floor().clamp(2, 8) : 1;
         final width = (available - gap * (columns - 1)) / columns;
-        return SliverGrid.builder(
-          itemCount: slots.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: gap,
-            mainAxisSpacing: gap,
-            mainAxisExtent: width * 1.5 + _textExtent(context),
+        final height = grid ? width * 1.5 + _textExtent(context) : null;
+        final rows = <WidgetBuilder>[];
+        for (var from = 0; from < _groups.length; from += columns) {
+          final line = _groups.skip(from).take(columns).toList();
+          rows.add(
+            (context) => Padding(
+              padding: EdgeInsets.only(bottom: grid ? gap : 6),
+              child: height == null
+                  ? _groupCard(context, line.single, null)
+                  : Row(
+                      children: [
+                        for (final (i, g) in line.indexed) ...[
+                          if (i > 0) const SizedBox(width: gap),
+                          SizedBox(
+                            width: width,
+                            height: height,
+                            child: _groupCard(context, g, width),
+                          ),
+                        ],
+                      ],
+                    ),
+            ),
+          );
+          // An open stack shows its books under its whole row.
+          for (final g in line) {
+            if (!expanded.contains(g.key) || g.books.isEmpty) continue;
+            if (columns > 1) rows.add((context) => _openTitle(context, g));
+            rows.addAll(_panels(index, g, g.books, available, wide));
+          }
+        }
+        return _lazy(rows);
+      },
+    );
+  }
+
+  Widget _lazy(List<WidgetBuilder> rows) => SliverList.builder(
+    itemCount: rows.length,
+    itemBuilder: (context, i) => rows[i](context),
+  );
+
+  Widget _openTitle(BuildContext context, RecommendationGroup group) {
+    final palette = ShelfPalette.of(context);
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            group.label,
+            style: AppFonts.book(palette.text, size: 20),
           ),
-          itemBuilder: (context, i) => slot(context, i, width),
+        ),
+        TextButton(
+          onPressed: () => _update(() => expanded.remove(group.key)),
+          child: const Text('Свернуть'),
+        ),
+      ],
+    );
+  }
+
+  /// [books] by cycle in reading order. A lone book of a cycle stands with
+  /// those outside of cycles and says its cycle itself.
+  List<WidgetBuilder> _panels(
+    RecommendationIndex index,
+    RecommendationGroup? group,
+    List<RecommendedBook> books,
+    double extent,
+    bool wide,
+  ) {
+    final sections = _sections[group?.key ?? '*'] ??= bookSections(
+      books,
+      card: (b) => b.catalog,
+      kind: (b) => b.kind,
+      least: 2,
+      prefix: '${group?.key ?? '*'}/',
+    );
+    final byAuthor = group?.grouping == RecommendationGrouping.author;
+    return cyclePanelRows<RecommendedBook>(
+      sections: sections,
+      extent: extent,
+      grid: grid,
+      collapsed: closed,
+      onChanged: () => _update(() {}),
+      caption: (s) => byAuthor ? '' : s.author,
+      leading: (s) {
+        final chosen = selection;
+        if (chosen == null) return null;
+        final ids = s.all.map((b) => b.id).toSet();
+        final picked = ids.where(chosen.contains).length;
+        return Checkbox(
+          tristate: true,
+          value: picked == 0
+              ? false
+              : picked == ids.length
+              ? true
+              : null,
+          onChanged: (_) => _update(
+            () => picked == ids.length
+                ? chosen.removeAll(ids)
+                : chosen.addAll(ids),
+          ),
         );
       },
+      trailing: (s) => PopupMenuButton<String>(
+        key: ValueKey('cycle-menu:${s.title}'),
+        tooltip: 'Действия с циклом',
+        onSelected: (v) => v == 'select'
+            ? _update(() => (selection ??= {}).addAll(s.all.map((b) => b.id)))
+            : unawaited(
+                _expand(
+                  relatedEntry(
+                    'series',
+                    s.author,
+                    s.title,
+                    s.all.first.categories,
+                  ),
+                ),
+              ),
+        itemBuilder: (_) => [
+          const PopupMenuItem(value: 'select', child: Text('Выбрать все')),
+          if (s.level == SectionLevel.cycle)
+            const PopupMenuItem(value: 'works', child: Text('Все книги цикла')),
+        ],
+        icon: const Icon(Icons.more_horiz),
+      ),
+      tile: (section, book, width) => KeyedSubtree(
+        // A record with two genres may stand on the screen twice.
+        key: ValueKey('recommendation:${group?.key ?? '*'}:${book.id}'),
+        child: _bookCard(context, index, section, book, width, wide, byAuthor),
+      ),
     );
   }
 
@@ -467,7 +564,13 @@ extension _RecommendationViews on _RecommendationsPageState {
       itemBuilder: (_) => [
         if (group.books.isNotEmpty)
           const PopupMenuItem(value: 'select', child: Text('Выбрать все')),
-        if (!group.isRest) ...const [
+        if (group.grouping == RecommendationGrouping.author) ...[
+          if (!group.isRest)
+            const PopupMenuItem(
+              value: 'works',
+              child: Text('Все книги автора'),
+            ),
+        ] else if (!group.isRest) ...const [
           PopupMenuItem(value: 'rename', child: Text('Переименовать')),
           PopupMenuItem(value: 'remove', child: Text('Удалить')),
         ],
@@ -523,6 +626,7 @@ extension _RecommendationViews on _RecommendationsPageState {
                             left: 8,
                             top: 8,
                             child: _badge(context, switch (group.grouping) {
+                              RecommendationGrouping.author => 'АВТОР',
                               RecommendationGrouping.folder => 'ПАПКА',
                               RecommendationGrouping.tag => 'ТЕГ',
                               _ => 'ЖАНР',
@@ -575,9 +679,11 @@ extension _RecommendationViews on _RecommendationsPageState {
   Widget _bookCard(
     BuildContext context,
     RecommendationIndex index,
+    BookSection<RecommendedBook> section,
     RecommendedBook book,
     double? width,
     bool wide,
+    bool byAuthor,
   ) {
     final palette = ShelfPalette.of(context);
     final ticked = selection?.contains(book.id) ?? false;
@@ -594,11 +700,45 @@ extension _RecommendationViews on _RecommendationsPageState {
       }
     }
 
+    void longPress() => _update(() => (selection ??= {}).add(book.id));
+    final loose = section.level == SectionLevel.rest;
+    final number = loose || !book.isBook ? null : cycleNumber(book.catalog);
+    final trailing = selection != null
+        ? width == null
+              ? Checkbox(value: ticked, onChanged: (_) => tap())
+              : cornerCheckbox(value: ticked, onChanged: (_) => tap())
+        : _bookMenuButton(book, filed, small: width != null);
+    final cycle = loose && book.isBook ? cycleLabel(book.catalog) : '';
+    if (width != null) {
+      final authors = book.kind == 'author'
+          ? ''
+          : book.catalog.authors.join(', ');
+      return BookTile(
+        width: width,
+        title: book.catalog.title,
+        badge: book.isBook
+            ? number?.toString()
+            : recommendationKinds[book.kind]!.toUpperCase(),
+        line: [
+          if (read) 'прочитано' else if (filed) 'есть файл',
+          if (loose && !byAuthor && authors.isNotEmpty) authors,
+          if (cycle.isNotEmpty) cycle,
+          if (loose && byAuthor && cycle.isEmpty) ...index.shelf.genresOf(book),
+        ].join(' · '),
+        strong: read || filed,
+        ticked: ticked || (wide && selectedId == book.id),
+        cover: RecommendationCover(book, width: width, height: width * 1.5),
+        corner: trailing,
+        onTap: tap,
+        onLongPress: longPress,
+      );
+    }
+
     final title = Text(
-      book.catalog.title,
+      number == null ? book.catalog.title : '$number. ${book.catalog.title}',
       maxLines: 2,
       overflow: TextOverflow.ellipsis,
-      style: AppFonts.book(palette.text, size: width == null ? 17 : 15),
+      style: AppFonts.book(palette.text, size: 17),
     );
     final author = Text(
       book.kind == 'author'
@@ -613,6 +753,7 @@ extension _RecommendationViews on _RecommendationsPageState {
     final about = Text(
       [
         if (read) 'прочитано' else if (filed) 'есть файл',
+        if (cycle.isNotEmpty) cycle,
         ...index.shelf.genresOf(book),
         for (final t in book.tags) '#$t',
         if (book.seen.isNotEmpty) book.seen,
@@ -624,13 +765,10 @@ extension _RecommendationViews on _RecommendationsPageState {
         color: read || filed ? palette.accent : palette.muted,
       ),
     );
-    final trailing = selection != null
-        ? Checkbox(value: ticked, onChanged: (_) => tap())
-        : _bookMenuButton(book, filed);
     return Material(
-      color: palette.panel,
+      type: MaterialType.transparency,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         side: BorderSide(
           color: ticked || (wide && selectedId == book.id)
               ? palette.accent
@@ -641,85 +779,37 @@ extension _RecommendationViews on _RecommendationsPageState {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: tap,
-        onLongPress: () => _update(() => (selection ??= {}).add(book.id)),
-        child: width == null
-            ? Padding(
-                padding: const EdgeInsets.fromLTRB(14, 8, 6, 8),
-                child: Row(
+        onLongPress: longPress,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6),
+          child: Row(
+            children: [
+              RecommendationCover(book, width: 40, height: 60),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    RecommendationCover(book, width: 40, height: 60),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [title, author, about],
-                      ),
-                    ),
-                    trailing,
+                    title,
+                    // Under its author's cycle the name is already said.
+                    if (loose || !book.isBook) author,
+                    about,
                   ],
                 ),
-              )
-            : Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Stack(
-                    children: [
-                      RecommendationCover(
-                        book,
-                        width: width,
-                        height: width * 1.5,
-                      ),
-                      if (book.kind != 'book')
-                        Positioned(
-                          left: 8,
-                          top: 8,
-                          child: _badge(
-                            context,
-                            recommendationKinds[book.kind]!.toUpperCase(),
-                          ),
-                        ),
-                      if (filed)
-                        Positioned(
-                          left: 8,
-                          bottom: 8,
-                          child: _badge(context, 'ЕСТЬ ФАЙЛ'),
-                        ),
-                      Positioned(
-                        right: 4,
-                        top: 4,
-                        child: Material(
-                          color: palette.panel.withValues(alpha: .92),
-                          borderRadius: BorderRadius.circular(24),
-                          child: trailing,
-                        ),
-                      ),
-                    ],
-                  ),
-                  Expanded(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          title,
-                          const SizedBox(height: 3),
-                          author,
-                          const SizedBox(height: 3),
-                          about,
-                        ],
-                      ),
-                    ),
-                  ),
-                ],
               ),
+              trailing,
+            ],
+          ),
+        ),
       ),
     );
   }
 
   Widget _bookMenuButton(
     RecommendedBook book,
-    bool filed,
-  ) => PopupMenuButton<String>(
+    bool filed, {
+    bool small = false,
+  }) => PopupMenuButton<String>(
     key: ValueKey('recommendation-menu:${book.id}'),
     tooltip: 'Действия',
     onSelected: (v) => _bookMenu(book, v),
@@ -730,7 +820,7 @@ extension _RecommendationViews on _RecommendationsPageState {
       if (!book.isBook)
         PopupMenuItem(
           value: 'works',
-          child: Text(book.kind == 'author' ? 'Книги автора' : 'Книги серии'),
+          child: Text(book.kind == 'author' ? 'Книги автора' : 'Книги цикла'),
         ),
       const PopupMenuItem(value: 'genres', child: Text('Жанры')),
       const PopupMenuItem(value: 'folder', child: Text('Папка')),
@@ -748,7 +838,14 @@ extension _RecommendationViews on _RecommendationsPageState {
       const PopupMenuItem(value: 'select', child: Text('Выбрать')),
       const PopupMenuItem(value: 'delete', child: Text('Удалить')),
     ],
-    icon: const Icon(Icons.more_horiz),
+    padding: EdgeInsets.zero,
+    icon: small ? null : const Icon(Icons.more_horiz),
+    child: small
+        ? const Padding(
+            padding: EdgeInsets.all(6),
+            child: Icon(Icons.more_horiz, size: 20),
+          )
+        : null,
   );
 
   Widget _selectionBar() {

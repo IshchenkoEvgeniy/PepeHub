@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -16,7 +15,6 @@ import '../library/library_repository.dart';
 import '../library/models.dart';
 import '../library/note_store.dart';
 import '../media/asset_store.dart';
-import 'book_catalog.dart';
 import 'recommendation_cards.dart';
 import 'recommendation_store.dart';
 
@@ -88,10 +86,9 @@ class RecommendationLibrary extends ChangeNotifier
   final AssetStore? assets;
   final RecommendationStore store;
 
-  /// For covers; without them the records are only kept and exchanged.
-  final BookCatalog? catalog;
+  /// Saves covers that are only links.
   final http.Client? client;
-  RecommendationLibrary(this.local, {this.assets, this.catalog, this.client})
+  RecommendationLibrary(this.local, {this.assets, this.client})
     : store = RecommendationStore(local) {
     store.covers = covers;
   }
@@ -143,7 +140,7 @@ class RecommendationLibrary extends ChangeNotifier
   }
 
   /// Exchanges the records with the library folder, when one is connected,
-  /// then looks for missing covers.
+  /// then saves the covers that are only links.
   Future<void> reload() =>
       _reloading ??= _reload().whenComplete(() => _reloading = null);
 
@@ -166,17 +163,11 @@ class RecommendationLibrary extends ChangeNotifier
 
   // --- covers -------------------------------------------------------------
 
-  static const _searchedKey = 'recommendations-cover-search-v1';
-
-  /// Books looked for in the catalogs in one go: the sources ask for a pause
-  /// between requests.
-  static const _searchesAtOnce = 30;
   final _failed = <String>{};
   Future<void>? _fetching;
   bool _again = false;
 
-  /// Saves the covers that are only links, and looks for covers of the books
-  /// that have none. A cover not found is looked for again in a month.
+  /// Saves the covers that are only links.
   Future<void> fetchCovers() {
     _again = true;
     return _fetching ??= () async {
@@ -194,8 +185,7 @@ class RecommendationLibrary extends ChangeNotifier
   }
 
   Future<void> _fetchCovers() async {
-    final catalog = this.catalog;
-    if (client == null || covers == null || catalog == null) return;
+    if (client == null || covers == null) return;
     final books = (await store.load()).books;
     final found = <String, ({String url, String? cover})>{};
     Future<void> flush() async {
@@ -215,38 +205,6 @@ class RecommendationLibrary extends ChangeNotifier
       }
     }
     await flush();
-    final sources = await store.enabledSources();
-    if (sources.isEmpty) return;
-    final raw = await local.meta(_searchedKey);
-    final searched = raw == null
-        ? <String, dynamic>{}
-        : Map<String, dynamic>.from(jsonDecode(raw) as Map);
-    final now = DateTime.now().toUtc();
-    var left = _searchesAtOnce;
-    for (final book in books) {
-      if (_disposed || left == 0) break;
-      if (!book.isBook || book.hasCover) continue;
-      final last = DateTime.tryParse('${searched[book.id]}');
-      if (last != null && now.difference(last) < const Duration(days: 30)) {
-        continue;
-      }
-      left--;
-      final String? url;
-      try {
-        url = await catalog.findCover(book.catalog, sources);
-      } catch (_) {
-        // No network: do not count it as looked for.
-        break;
-      }
-      searched[book.id] = now.toIso8601String();
-      if (url == null) continue;
-      found[book.id] = (url: url, cover: await _save(url));
-      await flush();
-    }
-    if (_disposed) return;
-    final ids = {for (final b in books) b.id};
-    searched.removeWhere((id, _) => !ids.contains(id));
-    await local.setMeta(_searchedKey, jsonEncode(searched));
   }
 
   /// Null when the picture cannot be had now; asked once per run.

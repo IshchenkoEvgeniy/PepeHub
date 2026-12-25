@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pepehub/recommendations/ai_request.dart';
-import 'package:pepehub/ui/recommendation_pick_list.dart';
+import 'package:pepehub/recommendations/book_sections.dart';
+import 'package:pepehub/recommendations/recommendation_store.dart';
 
 String _book(int n, {String series = 'Хроники Амбера'}) =>
     '{"title": "Книга $n", "original": "Book $n", "author": null, '
@@ -84,8 +85,10 @@ void main() {
     String book(String title, String author, [String? cycle, String? sub]) =>
         '{"title": "$title", "author": "$author", "series": ${cycle == null ? null : '"$cycle"'}, "subseries": ${sub == null ? null : '"$sub"'}}';
     List<String> lines(String books) => [
-      for (final s in answerSections(
-        parseAiAnswer('{"books": [$books], "complete": true}')!,
+      for (final s in bookSections(
+        parseAiAnswer('{"books": [$books], "complete": true}')!.books,
+        card: (b) => b,
+        byAuthor: true,
       ))
         '${'  ' * s.inside.length}${s.level.name} ${s.title} ${s.books.length}/${s.all.length}',
     ];
@@ -108,34 +111,37 @@ void main() {
       'author Фрэнк Герберт 0/1',
       '  cycle Дюна 1/1',
     ]);
-    // Guesses at one book are not sorted apart.
-    expect(lines('${book('А', 'Б В', 'Г')}, ${book('Д', 'Е Ж', 'З')}'), [
-      'flat Найдено 2/2',
-    ]);
+  });
+
+  test('two authors may name a cycle alike', () {
+    CatalogBook book(String title, String author, num n) => CatalogBook(
+      source: aiSource,
+      sourceId: title,
+      sourceUrl: '',
+      data: {
+        'title': title,
+        'authors': [author],
+        'series': 'Хроники',
+        'seriesNumber': '$n',
+        // An old number, corrected by hand since.
+        'seriesIndex': 99 - n,
+      },
+    );
+    final sections = bookSections([
+      book('Б2', 'Борис Б', 2),
+      book('А1', 'Анна А', 1),
+      book('Б1', 'Борис Б', 1),
+    ], card: (b) => b);
+    expect(
+      [for (final s in sections) s.books.map((b) => b.title).join(' ')],
+      ['Б1 Б2', 'А1'],
+    );
   });
 
   test('hostile text does not hang the reader', () {
     final watch = Stopwatch()..start();
     expect(parseAiAnswer('{' * 600000), isNull);
     expect(watch.elapsed, lessThan(const Duration(seconds: 20)));
-  });
-
-  test('books are laid out by series in reading order', () {
-    final answer = parseAiAnswer(
-      '{"author": "А Б", "books": [${_book(2)}, ${_book(1)}, ${_book(7, series: '')}], "complete": true}',
-    )!;
-    final works = aiBibliography(answer, 'А Б');
-    expect(works.series.single.name, 'Хроники Амбера');
-    expect(works.series.single.books.map((b) => b.title), [
-      'Книга 1',
-      'Книга 2',
-    ]);
-    expect(works.standalone.single.title, 'Книга 7');
-    final again = AiAnswer.fromJson(answer.toJson());
-    expect(
-      again.books.map((b) => b.sourceId),
-      answer.books.map((b) => b.sourceId),
-    );
   });
 
   test('the request carries only the words it was given', () {

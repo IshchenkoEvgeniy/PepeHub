@@ -22,7 +22,6 @@ import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_library.dart';
 import '../recommendations/recommendation_store.dart';
 import 'recommendation_ai_panel.dart';
-import '../recommendations/book_catalog.dart';
 import '../audio/audio_roots.dart';
 import 'book_folder_dialog.dart';
 import '../audio/audio_library_repository.dart';
@@ -177,7 +176,6 @@ class _LibraryPageState extends State<LibraryPage> {
   late final recommendationLibrary = RecommendationLibrary(
     widget.repository,
     assets: widget.assets,
-    catalog: bookCatalog,
     client: httpClient,
   );
   RecommendationStore get recommendations => recommendationLibrary.store;
@@ -278,7 +276,6 @@ class _LibraryPageState extends State<LibraryPage> {
   );
   AppLifecycleListener? _backupLifecycle;
   Timer? _backupTimer;
-  late final bookCatalog = BookCatalog(httpClient);
   late final personalLibrary = LibraryService(
     widget.repository,
     httpClient,
@@ -590,7 +587,6 @@ class _LibraryPageState extends State<LibraryPage> {
           MaterialPageRoute(
             builder: (_) => RecommendationsPage(
               store: recommendations,
-              catalog: bookCatalog,
               host: recommendationLibrary,
               onCompleted: _archiveRecommendation,
               shared: incoming,
@@ -1937,7 +1933,6 @@ class _LibraryPageState extends State<LibraryPage> {
     if (recommendationsSection) {
       return RecommendationsPage(
         store: recommendations,
-        catalog: bookCatalog,
         navigation: _navigation,
         onCompleted: _archiveRecommendation,
         library: _recommendationLibrary(),

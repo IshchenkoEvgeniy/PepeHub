@@ -1,6 +1,5 @@
 import 'dart:convert';
 
-import 'book_catalog.dart';
 import 'recommendation_genres.dart';
 import 'recommendation_import.dart';
 import 'recommendation_store.dart';
@@ -61,7 +60,7 @@ final _rules =
 /// Asks for every book of [author], or for the books of one [series].
 String authorRequest(String author, {String series = ''}) =>
     '''
-Составь полный список книг: автор «$author»${series.isEmpty ? '' : ', цикл «$series»'}.
+Составь полный список книг: ${[if (author.isNotEmpty) 'автор «$author»', if (series.isNotEmpty) 'цикл «$series»'].join(', ')}.
 Включи романы, повести и авторские сборники. Отдельные рассказы, переиздания и чужие антологии не включай. Сначала циклы, книги в них по порядку чтения, затем книги вне циклов.
 
 Формат ответа:
@@ -94,6 +93,59 @@ String findRequest(String text) =>
 
 Общие author и author_original указывай, если все книги одного автора, иначе null. У книги вне цикла series и number равны null. "complete": true ставь, когда перечислено всё. Если список не помещается в один ответ, закончи на целой книге и поставь "complete": false.
 $_rules''';
+
+/// Asks for the genre and cycle of what is already written down.
+String sortRequest(
+  List<({String kind, String title, String author})> records,
+) =>
+    '''
+Определи жанры и циклы. Список:
+${[for (final (i, r) in records.indexed) '${i + 1}. ${switch (r.kind) {
+        'author' => 'Автор',
+        'series' => 'Цикл',
+        _ => 'Книга',
+      }}: ${r.title}${r.author.isEmpty ? '' : ' (${r.author})'}'].join('\n')}
+
+Ответь на каждую строку списка одним объектом. line это номер строки, title повтори из списка. Для автора и цикла укажи один или два главных жанра, а series, subseries и number оставь null.
+
+Формат ответа:
+{"books": [{"line": 1, ${_bookFormat.trim().substring(1)}], "complete": true}
+
+"complete": true ставь, когда разобраны все строки.
+$_rules''';
+
+/// What the user or an earlier answer already filled in.
+Map<String, dynamic> filledFields(Map<String, dynamic> data) => {
+  for (final e in data.entries)
+    if (e.value != null &&
+        '${e.value}'.trim().isNotEmpty &&
+        !(e.value is List && (e.value as List).isEmpty))
+      e.key: e.value,
+};
+
+/// [card] with its empty fields taken from the [answer] about it. A cycle is
+/// taken whole or not at all: its number means nothing beside another name.
+CatalogBook filledFromAnswer(
+  CatalogBook card,
+  CatalogBook answer, {
+  String kind = 'book',
+}) {
+  final own = filledFields(card.data);
+  final cycle = kind == 'book' && own['series'] == null;
+  return card.withData({
+    ...card.data,
+    for (final key in [
+      if (kind == 'book') ...[
+        'originalTitle',
+        'authors',
+        'publicationDate',
+        'description',
+      ],
+      if (cycle) ...['series', 'subseries', 'seriesIndex', 'seriesNumber'],
+    ])
+      if (own[key] == null && answer.data[key] != null) key: answer.data[key],
+  });
+}
 
 /// What was read from an assistant's answer.
 class AiAnswer {
@@ -308,8 +360,10 @@ CatalogBook? _book(Map<String, dynamic> row, String author, String original) {
       if (standardGenres.any((s) => s.toLowerCase() == g.toLowerCase())) g,
   ];
   final about = _text(row['about']);
+  final line = int.tryParse(_text(row['line']));
   return _card({
     'title': title,
+    'line': ?line,
     if (first.isNotEmpty && first != title) 'originalTitle': first,
     'authors': own.isNotEmpty
         ? own
@@ -328,48 +382,6 @@ CatalogBook? _book(Map<String, dynamic> row, String author, String original) {
     if (genres.isNotEmpty) 'genres': cleanGenres(genres),
     if (about.isNotEmpty) 'description': about,
   });
-}
-
-/// An answer as the page of an author's books shows it.
-AuthorBibliography aiBibliography(AiAnswer answer, String author) {
-  final series = <String, List<CatalogBook>>{};
-  final names = <String, String>{};
-  final standalone = <CatalogBook>[];
-  for (final book in answer.books) {
-    final name = '${book.data['series'] ?? ''}';
-    if (name.isEmpty) {
-      standalone.add(book);
-    } else {
-      final key = normalizedTitle(name);
-      names.putIfAbsent(key, () => name);
-      (series[key] ??= []).add(book);
-    }
-  }
-  num order(CatalogBook b) => b.data['seriesIndex'] as num? ?? double.maxFinite;
-  return AuthorBibliography(
-    author: CatalogAuthor(
-      id: aiSource,
-      name: answer.author.isEmpty ? author : answer.author,
-      description: '',
-    ),
-    series: [
-      for (final e in series.entries)
-        CatalogSeries(
-          id: 'ai:${e.key}',
-          name: names[e.key]!,
-          books: [
-            for (final (_, b)
-                in e.value.indexed.toList()..sort((a, b) {
-                  final n = order(a.$2).compareTo(order(b.$2));
-                  return n != 0 ? n : a.$1.compareTo(b.$1);
-                }))
-              b,
-          ],
-        ),
-    ],
-    standalone: standalone,
-    truncated: false,
-  );
 }
 
 /// Text shared from another application, as the quick line takes it: the

@@ -24,20 +24,14 @@ class QuickAddManual extends QuickAddResult {
   const QuickAddManual();
 }
 
-/// One line is enough: «Гиперион #на-отпуск». The catalog offers matching
-/// books while typing; folder, genre and where it was seen are optional.
+/// One line is enough: «Гиперион #на-отпуск». Folder, genre and where it was
+/// seen are optional; an AI assistant can find the book or a whole list.
 class RecommendationQuickAdd extends StatefulWidget {
   final RecommendationStore store;
-  final BookCatalog catalog;
 
   /// Text from another application to start from.
   final String? shared;
-  const RecommendationQuickAdd({
-    super.key,
-    required this.store,
-    required this.catalog,
-    this.shared,
-  });
+  const RecommendationQuickAdd({super.key, required this.store, this.shared});
   @override
   State<RecommendationQuickAdd> createState() => _RecommendationQuickAddState();
 }
@@ -50,12 +44,8 @@ class _RecommendationQuickAddState extends State<RecommendationQuickAdd> {
   /// What the user said it is; null follows the guess.
   String? kind;
   String guess = 'book';
-  List<CatalogBook> offers = const [];
-  CatalogBook? chosen;
-  bool searching = false, saving = false, more = false;
+  bool saving = false, more = false;
   String? error;
-  Timer? _timer;
-  int _generation = 0;
   String _looked = '';
 
   List<String>? genres;
@@ -78,7 +68,6 @@ class _RecommendationQuickAddState extends State<RecommendationQuickAdd> {
 
   @override
   void dispose() {
-    _timer?.cancel();
     line.dispose();
     seen.dispose();
     notes.dispose();
@@ -104,75 +93,29 @@ class _RecommendationQuickAddState extends State<RecommendationQuickAdd> {
     final text = _note.text;
     if (text == _looked) return setState(() {});
     _looked = text;
-    _timer?.cancel();
-    final generation = ++_generation;
     setState(() {
-      guess = text.isEmpty ? 'book' : quickEntry(text).kind;
-      offers = const [];
-      chosen = null;
+      guess = _guess(text);
       error = null;
-      searching = false;
     });
-    if (text.length < 3 || _lines > 1) return;
-    _timer = Timer(
-      const Duration(milliseconds: 600),
-      () => unawaited(_lookUp(text, generation)),
-    );
   }
 
-  Future<void> _lookUp(String text, int generation) async {
-    bool current() => mounted && generation == _generation;
-    final entry = quickEntry(text);
-    if (!current()) return;
-    setState(() => searching = true);
-    try {
-      final sources = await widget.store.enabledSources();
-      if (sources.isEmpty || !current()) return;
-      // «Желязны» and «Гиперион» look alike: only the catalog can tell a
-      // surname from a title.
-      final people = entry.kind == 'author'
-          ? widget.catalog
-                .findAuthors(text)
-                .then(
-                  (found) => found.any((a) => sameAuthor(a.name, text)),
-                  onError: (Object _) => true,
-                )
-          : Future.value(false);
-      final found = await widget.catalog.search(
-        entry.kind == 'author' ? text : entry.title,
-        sources,
-      );
-      final person = await people;
-      if (!current()) return;
-      final wanted = normalizedTitle(
-        entry.kind == 'author' ? text : entry.title,
-      );
-      bool fits(CatalogBook b) =>
-          normalizedTitle(b.title) == wanted &&
-          (entry.kind == 'author' ||
-              entry.author.isEmpty ||
-              b.authors.isEmpty ||
-              sameAuthor(entry.author, b.authors.join(' ')));
-      final exact = found.books.where(fits).toList();
-      setState(() {
-        offers = [
-          ...exact,
-          ...found.books.where((b) => !exact.contains(b)),
-        ].take(4).toList();
-        if (entry.kind == 'author' && !person && exact.isNotEmpty) {
-          guess = 'book';
-        }
-        // Only an unambiguous title is taken without asking.
-        if (_kind == 'book' && exact.isNotEmpty) chosen = exact.first;
-      });
-    } catch (_) {
-      // Offline the line is saved as written.
-    } finally {
-      if (current()) setState(() => searching = false);
-    }
+  /// «Желязны» and «Гиперион» look alike: a lone word is an author only when
+  /// the shelf knows one of that name.
+  String _guess(String text) {
+    if (text.isEmpty) return 'book';
+    final kind = quickEntry(text).kind;
+    if (kind != 'author' || text.contains(' ')) return kind;
+    final known =
+        shelf?.books.any(
+          (b) =>
+              b.catalog.authors.any((a) => sameAuthor(a, text)) ||
+              (b.kind == 'author' && sameAuthor(b.catalog.title, text)),
+        ) ??
+        false;
+    return known ? 'author' : 'book';
   }
 
-  String get _kind => chosen != null ? 'book' : kind ?? guess;
+  String get _kind => kind ?? guess;
 
   Future<void> _save() async {
     final note = _note;
@@ -197,7 +140,7 @@ class _RecommendationQuickAddState extends State<RecommendationQuickAdd> {
       final book = RecommendedBook(
         id: written.id,
         kind: written.kind,
-        catalog: chosen ?? written.catalog,
+        catalog: written.catalog,
         categories: written.categories,
         createdAt: written.createdAt,
         notes: [
@@ -232,38 +175,6 @@ class _RecommendationQuickAddState extends State<RecommendationQuickAdd> {
     }
   }
 
-  Widget _offer(ShelfPalette palette, CatalogBook book, int i) {
-    final on = identical(book, chosen);
-    return ListTile(
-      key: ValueKey('quick-offer-$i'),
-      dense: true,
-      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      selected: on,
-      selectedTileColor: palette.selected,
-      selectedColor: palette.text,
-      leading: CatalogCover(book, width: 30),
-      title: Text(book.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Text(
-        [
-          if (book.authors.isNotEmpty)
-            book.authors.join(', ')
-          else if (book.data['shortDescription'] case final String text
-              when text.isNotEmpty)
-            text,
-          book.sourceLabel,
-        ].join(' · '),
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
-      trailing: on ? Icon(Icons.check_circle, color: palette.accent) : null,
-      onTap: () => setState(() {
-        chosen = on ? null : book;
-        if (on) kind = 'book';
-      }),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final palette = ShelfPalette.of(context);
@@ -292,7 +203,6 @@ class _RecommendationQuickAddState extends State<RecommendationQuickAdd> {
                   helperText: 'Книга, автор или серия. Теги через #',
                 ),
               ),
-              if (searching) const LinearProgressIndicator(minHeight: 2),
               if (written.isNotEmpty)
                 Padding(
                   padding: const EdgeInsets.only(top: 8),
@@ -317,24 +227,10 @@ class _RecommendationQuickAddState extends State<RecommendationQuickAdd> {
                         label: Text(e.value),
                         showCheckmark: false,
                         selected: _kind == e.key,
-                        onSelected: (_) => setState(() {
-                          kind = e.key;
-                          if (e.key != 'book') chosen = null;
-                        }),
+                        onSelected: (_) => setState(() => kind = e.key),
                       ),
                   ],
                 ),
-                if (offers.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Text(
-                    chosen == null
-                        ? 'Нашлось в каталоге. Не выбирайте, если не то:'
-                        : 'Похоже, это. Нажмите ещё раз, чтобы записать как есть:',
-                    style: TextStyle(fontSize: 12.5, color: palette.muted),
-                  ),
-                  for (var i = 0; i < offers.length; i++)
-                    _offer(palette, offers[i], i),
-                ],
                 if (!more)
                   Align(
                     alignment: Alignment.centerLeft,
@@ -391,7 +287,15 @@ class _RecommendationQuickAddState extends State<RecommendationQuickAdd> {
                 onPressed: saving || shelf == null ? null : _save,
                 child: Text(several ? 'Проверить список' : 'Записать'),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
+              FilledButton.tonalIcon(
+                key: const ValueKey('quick-search'),
+                onPressed: () =>
+                    Navigator.pop(context, QuickAddSearch(_note.text)),
+                icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+                label: const Text('Найти через ИИ'),
+              ),
+              const SizedBox(height: 4),
               Wrap(
                 alignment: WrapAlignment.center,
                 children: [
@@ -401,13 +305,6 @@ class _RecommendationQuickAddState extends State<RecommendationQuickAdd> {
                         Navigator.pop(context, QuickAddImport(line.text)),
                     icon: const Icon(Icons.document_scanner_outlined),
                     label: const Text('Список или скриншот'),
-                  ),
-                  TextButton.icon(
-                    key: const ValueKey('quick-search'),
-                    onPressed: () =>
-                        Navigator.pop(context, QuickAddSearch(_note.text)),
-                    icon: const Icon(Icons.auto_awesome_outlined),
-                    label: const Text('Найти через ИИ'),
                   ),
                   TextButton.icon(
                     key: const ValueKey('quick-manual'),

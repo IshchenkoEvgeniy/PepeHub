@@ -1,15 +1,11 @@
 part of 'recommendations_page.dart';
 
-/// Records without a genre, sorted in one go: the catalog suggests, the
-/// user checks, nothing is written before «Сохранить».
+/// Genres and cycles for what was written down without them, in one request
+/// to an AI assistant. Nothing is written before «Сохранить», and nothing
+/// already filled in is changed.
 class RecommendationOrganizePage extends StatefulWidget {
   final RecommendationStore store;
-  final BookCatalog catalog;
-  const RecommendationOrganizePage({
-    super.key,
-    required this.store,
-    required this.catalog,
-  });
+  const RecommendationOrganizePage({super.key, required this.store});
   @override
   State<RecommendationOrganizePage> createState() =>
       _RecommendationOrganizePageState();
@@ -17,15 +13,15 @@ class RecommendationOrganizePage extends StatefulWidget {
 
 class _RecommendationOrganizePageState
     extends State<RecommendationOrganizePage> {
+  /// A longer list tends to break off in the answer.
+  static const _atOnce = 60;
   RecommendationShelf? shelf;
   List<RecommendedBook> books = const [];
   final genres = <String, List<String>>{};
-
-  /// Whom the catalog matched, or why there is no suggestion.
-  final remarks = <String, String>{};
+  final found = <String, CatalogBook>{};
   final chosen = <String>{};
-  bool running = false, stopping = false, saving = false;
-  int done = 0;
+  AiAnswer? answer;
+  bool asking = false, saving = false;
   String? error;
 
   @override
@@ -38,83 +34,88 @@ class _RecommendationOrganizePageState
     try {
       final next = await widget.store.load();
       if (!mounted) return;
+      bool bare(RecommendedBook b) => next.genresOf(b).isEmpty;
       setState(() {
         shelf = next;
-        books = next.books.where((b) => next.genresOf(b).isEmpty).toList();
+        books = [
+          ...next.books.where(bare),
+          ...next.books.where(
+            (b) => !bare(b) && b.isBook && cycleOf(b.catalog).isEmpty,
+          ),
+        ];
       });
     } catch (e) {
       if (mounted) setState(() => error = describeError(e));
     }
   }
 
-  Future<void> _suggest() async {
+  List<RecommendedBook> get _asked => books.take(_atOnce).toList();
+
+  void _answered(AiAnswer next) {
+    final asked = _asked;
     setState(() {
-      running = true;
-      stopping = false;
-      done = 0;
+      answer = next;
+      asking = false;
       error = null;
-    });
-    var failures = 0;
-    for (final book in books) {
-      if (!mounted || stopping) break;
-      if (!genres.containsKey(book.id)) {
-        try {
-          final hint = await widget.catalog.suggestGenres(book);
-          failures = 0;
-          if (!mounted) return;
-          // A choice made while the catalog was answering stays.
-          if (!genres.containsKey(book.id)) {
-            final shelves = hint == null
-                ? const <String>[]
-                : cleanGenres(
-                    genresFromSource(hint.genres)
-                        .map((g) => shelf!.genreNames[g] ?? g),
-                  );
-            if (shelves.isEmpty) {
-              remarks[book.id] = 'Каталог не знает жанр';
-            } else {
-              genres[book.id] = shelves;
-              remarks[book.id] =
-                  '${hint!.unsure ? 'Проверьте: ' : ''}${hint.matched}';
-              if (!hint.unsure) chosen.add(book.id);
-            }
-          }
-        } catch (e) {
-          remarks[book.id] = 'Не удалось проверить';
-          if (++failures >= 3) {
-            error = 'Каталог не отвечает: ${describeError(e)}';
-            break;
-          }
+      for (final card in next.books) {
+        final n = card.data['line'];
+        final book = n is int && n > 0 && n <= asked.length
+            ? asked[n - 1]
+            : asked
+                  .where(
+                    (b) =>
+                        normalizedTitle(b.catalog.title) ==
+                        normalizedTitle(card.title),
+                  )
+                  .firstOrNull;
+        if (book == null) continue;
+        found[book.id] = card;
+        if (shelf!.genresOf(book).isEmpty && !genres.containsKey(book.id)) {
+          final named = [
+            for (final g in strings(card.data['genres']))
+              shelf!.genreNames[g] ?? g,
+          ];
+          if (named.isNotEmpty) genres[book.id] = cleanGenres(named);
         }
+        if (_hasNews(book)) chosen.add(book.id);
       }
-      if (mounted) setState(() => done++);
-    }
-    if (mounted) setState(() => running = false);
+    });
   }
+
+  bool _hasNews(RecommendedBook b) =>
+      genres.containsKey(b.id) || _cycle(b).isNotEmpty;
+
+  /// The cycle the answer would add.
+  String _cycle(RecommendedBook b) => !b.isBook || cycleOf(b.catalog).isNotEmpty
+      ? ''
+      : found[b.id] == null
+      ? ''
+      : cycleLabel(found[b.id]!);
 
   Future<void> _pick(RecommendedBook book) async {
     final next = await pickGenres(
       context,
       shelf!,
-      genres[book.id] ?? const <String>[],
+      genres[book.id] ?? shelf!.genresOf(book),
     );
     if (next == null || !mounted) return;
     setState(() {
       genres[book.id] = next;
-      next.isEmpty ? chosen.remove(book.id) : chosen.add(book.id);
+      chosen.add(book.id);
     });
   }
 
   Future<void> _save() async {
-    setState(() {
-      saving = true;
-      stopping = true;
-    });
+    setState(() => saving = true);
     try {
-      await widget.store.editBooks(
-        chosen,
-        (b) => b.copyWith(genres: () => genres[b.id]),
-      );
+      await widget.store.editBooks(chosen, (b) {
+        final card = found[b.id];
+        final next = card == null
+            ? b
+            : b.withCatalog(filledFromAnswer(b.catalog, card, kind: b.kind));
+        final picked = genres[b.id];
+        return picked == null ? next : next.copyWith(genres: () => picked);
+      });
       if (mounted) Navigator.pop(context);
     } catch (e) {
       if (mounted) {
@@ -130,7 +131,7 @@ class _RecommendationOrganizePageState
   Widget build(BuildContext context) {
     final palette = ShelfPalette.of(context);
     return PepeSubpage(
-      title: 'Разложить по жанрам',
+      title: 'Жанры и циклы',
       back: 'Рекомендации',
       section: PepeSection.recommendations,
       maxWidth: 900,
@@ -162,32 +163,31 @@ class _RecommendationOrganizePageState
   Widget _header(ShelfPalette palette) => Padding(
     padding: const EdgeInsets.only(bottom: 12),
     child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          books.isEmpty
-              ? 'У всех записей есть жанр.'
-              : 'Без жанра: ${books.length}. Жанры можно подобрать по каталогу '
-                    'в интернете или поставить самому: нажмите на запись.',
-          style: TextStyle(fontSize: 13, height: 1.45, color: palette.muted),
-        ),
-        if (books.isNotEmpty) ...[
-          const SizedBox(height: 10),
-          OutlinedButton.icon(
-            key: const ValueKey('organize-suggest'),
-            onPressed: saving
-                ? null
-                : running
-                ? () => setState(() => stopping = true)
-                : _suggest,
-            icon: Icon(running ? Icons.stop : Icons.auto_awesome_outlined),
-            label: Text(
-              running
-                  ? 'Остановить · $done из ${books.length}'
-                  : 'Подобрать жанры',
-            ),
+        if (books.isEmpty)
+          Text(
+            'У всех записей есть жанр и цикл.',
+            style: TextStyle(fontSize: 13, color: palette.muted),
+          )
+        else
+          AiAskPanel(
+            store: widget.store,
+            answer: asking ? null : answer,
+            onRestart: () => setState(() => asking = true),
+            onAnswer: _answered,
+            request: () => sortRequest([
+              for (final b in _asked)
+                (
+                  kind: b.kind,
+                  title: b.catalog.title,
+                  author: b.catalog.authors.join(', '),
+                ),
+            ]),
+            hint:
+                'ИИ подскажет жанры и циклы для записей без них: ${books.length > _atOnce ? 'первые $_atOnce из ${books.length}' : books.length}. '
+                'Проверьте и сохраните. Жанр можно поставить и самому: нажмите на запись.',
           ),
-        ],
         if (error != null)
           Padding(
             padding: const EdgeInsets.only(top: 10),
@@ -201,8 +201,8 @@ class _RecommendationOrganizePageState
   );
 
   Widget _row(ShelfPalette palette, RecommendedBook book) {
-    final own = genres[book.id] ?? const <String>[];
-    final remark = remarks[book.id];
+    final own = genres[book.id] ?? shelf!.genresOf(book);
+    final cycle = _cycle(book);
     return Padding(
       key: ValueKey('organize:${book.id}'),
       padding: const EdgeInsets.only(bottom: 6),
@@ -214,7 +214,7 @@ class _RecommendationOrganizePageState
           contentPadding: const EdgeInsets.fromLTRB(4, 2, 14, 2),
           leading: Checkbox(
             value: chosen.contains(book.id),
-            onChanged: own.isEmpty
+            onChanged: !_hasNews(book)
                 ? null
                 : (on) => setState(
                     () => on! ? chosen.add(book.id) : chosen.remove(book.id),
@@ -229,9 +229,9 @@ class _RecommendationOrganizePageState
               recommendationKinds[book.kind]!,
               if (book.catalog.authors.isNotEmpty)
                 book.catalog.authors.join(', '),
-              ?remark,
+              if (cycle.isNotEmpty) cycle,
             ].join(' · '),
-            maxLines: 2,
+            maxLines: 3,
             overflow: TextOverflow.ellipsis,
           ),
           trailing: ConstrainedBox(

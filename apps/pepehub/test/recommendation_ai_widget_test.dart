@@ -10,10 +10,8 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
-import 'package:pepehub/recommendations/book_catalog.dart';
 import 'package:pepehub/recommendations/recommendation_store.dart';
 import 'package:pepehub/ui/recommendation_ai_panel.dart';
-import 'package:pepehub/ui/recommendation_expand_page.dart';
 import 'package:pepehub/ui/recommendations_page.dart';
 import 'package:pepehub/ui/web_cover.dart';
 
@@ -43,24 +41,6 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
   }
-
-  // Open Library knows one of the two books.
-  BookCatalog catalog() => BookCatalog(
-    MockClient((request) async {
-      if (request.url.host != 'openlibrary.org') {
-        return http.Response('{}', 200);
-      }
-      return http.Response(
-        jsonEncode({
-          'docs': [
-            {'key': '/works/OL1W', 'title': 'Nine Princes in Amber'},
-          ],
-        }),
-        200,
-      );
-    }),
-    interval: Duration.zero,
-  );
 
   String answer({bool cut = false}) {
     final text = jsonEncode({
@@ -101,12 +81,7 @@ void main() {
     view(tester, const Size(360, 740));
     await store.saveBook(zelazny);
     Widget page(Key key) => MaterialApp(
-      home: RecommendationExpandPage(
-        key: key,
-        store: store,
-        catalog: catalog(),
-        entry: zelazny,
-      ),
+      home: RecommendationBooksPage(key: key, store: store, entry: zelazny),
     );
     await tester.pumpWidget(page(const ValueKey(1)));
     await tester.pumpAndSettle();
@@ -124,8 +99,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(AiAskPanel), findsNothing);
     expect(find.text('Хроники Амбера · 1'), findsOneWidget);
-    // Not in the catalogs: the user is asked to look twice.
-    expect(find.textContaining('проверьте'), findsOneWidget);
     // A tap shows the book and closing it leaves the list as it was.
     await tester.tap(find.text('Девять принцев Амбера'));
     await tester.pumpAndSettle();
@@ -134,12 +107,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Хроники Амбера · 1'), findsOneWidget);
     await tester.tap(
-      find.byKey(
-        const ValueKey('expand-tick-nine princes in amber|желязны роджер'),
-      ),
+      find.byKey(const ValueKey('tick:nine princes in amber|желязны роджер')),
     );
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('expand-add')));
+    await tester.tap(find.byKey(const ValueKey('books-add')));
     await tester.pumpAndSettle();
     final saved = (await store.load()).books;
     expect(saved.map((b) => b.catalog.title), [
@@ -164,10 +135,10 @@ void main() {
             onPressed: () async => chosen = await Navigator.push<CatalogBook>(
               context,
               MaterialPageRoute(
-                builder: (_) => RecommendationSearchPage(
+                builder: (_) => RecommendationBooksPage(
                   store: store,
-                  catalog: catalog(),
-                  initialQuery: 'принцы и карты',
+                  query: 'принцы и карты',
+                  pick: true,
                 ),
               ),
             ),
@@ -210,22 +181,11 @@ void main() {
       ],
       'complete': complete,
     });
-    final opened = <String>[];
     Widget app({String query = '', Key? key}) => MaterialApp(
       key: key,
       home: Builder(
-        builder: (context) => RecommendationSearchPage(
-          store: store,
-          catalog: catalog(),
-          initialQuery: query,
-          onWrite: (book) async {
-            opened.add(book.title);
-            await Navigator.push<void>(
-              context,
-              MaterialPageRoute(builder: (_) => Scaffold(appBar: AppBar())),
-            );
-          },
-        ),
+        builder: (context) =>
+            RecommendationBooksPage(store: store, query: query),
       ),
     );
     const question = 'все книги Конна Иггульдена по циклам';
@@ -264,7 +224,7 @@ void main() {
     expect(find.text('О книге 2'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('preview-edit')));
     await tester.pumpAndSettle();
-    expect(opened, ['Книга 2']);
+    expect(find.byType(RecommendationEditor), findsOneWidget);
     await tester.pageBack();
     await tester.pumpAndSettle();
     expect(find.text('Книга 2'), findsOneWidget);
@@ -280,12 +240,12 @@ void main() {
     await show(find.text('Чингисхан · 2'));
     await tester.tap(
       find.descendant(
-        of: find.byKey(const ValueKey('expand-section-ai:чингисхан')),
+        of: find.byKey(const ValueKey('section:чингисхан#0')),
         matching: find.byType(Checkbox),
       ),
     );
     await tester.pump();
-    await tester.tap(find.byKey(const ValueKey('search-add')));
+    await tester.tap(find.byKey(const ValueKey('books-add')));
     await tester.pumpAndSettle();
     expect((await store.load()).books, hasLength(3));
 
@@ -309,11 +269,7 @@ void main() {
     addTearDown(shared.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: RecommendationsPage(
-          store: store,
-          catalog: catalog(),
-          shared: shared,
-        ),
+        home: RecommendationsPage(store: store, shared: shared),
       ),
     );
     await tester.pumpAndSettle(const Duration(seconds: 1));
@@ -343,7 +299,6 @@ void main() {
       MaterialApp(
         home: RecommendationEditor(
           store: store,
-          catalog: catalog(),
           shelf: shelf,
           book: shelf.books.single,
         ),
@@ -365,11 +320,7 @@ void main() {
     addTearDown(shared.dispose);
     await tester.pumpWidget(
       MaterialApp(
-        home: RecommendationsPage(
-          store: store,
-          catalog: catalog(),
-          shared: shared,
-        ),
+        home: RecommendationsPage(store: store, shared: shared),
       ),
     );
     await tester.pumpAndSettle(const Duration(seconds: 1));

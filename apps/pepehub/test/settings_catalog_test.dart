@@ -277,7 +277,7 @@ void main() {
         await tester.pageBack();
         await tester.pumpAndSettle();
         await open('files');
-        expect(find.text('Источники рекомендаций'), findsOneWidget);
+        expect(find.text('Источники рекомендаций'), findsNothing);
         expect(find.text('Словарь Anki'), findsNothing);
         expect(find.text('Цитаты и заметки'), findsNothing);
         await tester.pageBack();

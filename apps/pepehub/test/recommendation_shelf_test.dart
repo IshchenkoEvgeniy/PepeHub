@@ -4,7 +4,6 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
-import 'package:pepehub/recommendations/book_catalog.dart';
 import 'package:pepehub/recommendations/recommendation_genres.dart';
 import 'package:pepehub/recommendations/recommendation_groups.dart';
 import 'package:pepehub/recommendations/recommendation_progress.dart';
@@ -176,6 +175,35 @@ void main() {
       ]);
     });
 
+    test('a surname joins the full name; two people stay apart', () {
+      final people = RecommendationIndex(
+        RecommendationShelf(const [], [
+          entry('1', 'Амбер', authors: ['Роджер Желязны']),
+          entry('2', 'Желязны', kind: 'author'),
+          entry('3', 'А', authors: ['Аркадий Стругацкий']),
+          entry('4', 'Б', authors: ['Борис Стругацкий']),
+          entry('5', 'В', authors: ['Стругацкий']),
+          entry('6', 'Без имени'),
+        ]),
+      );
+      expect(
+        {
+          for (final g in people.group(
+            people.find(),
+            RecommendationGrouping.author,
+          ))
+            g.label: g.books.map((b) => b.id).toSet(),
+        },
+        {
+          'Роджер Желязны': {'1', '2'},
+          'Аркадий Стругацкий': {'3'},
+          'Борис Стругацкий': {'4'},
+          'Стругацкий': {'5'},
+          'Без автора': {'6'},
+        },
+      );
+    });
+
     test('files are matched by title and author', () {
       final files = fileLookup([
         (
@@ -224,7 +252,7 @@ void main() {
   test('an entry takes the catalog spelling after its books are chosen', () {
     final updated = chosenEntry(
       entry('a', 'Асприн', kind: 'author'),
-      const CatalogAuthor(id: 'wd:1', name: 'Роберт Линн Асприн'),
+      'Роберт Линн Асприн',
       {'МИФические приключения'},
     );
     expect(updated.catalog.title, 'Роберт Линн Асприн');

@@ -1,15 +1,15 @@
 import 'package:flutter/material.dart';
 
-import '../recommendations/ai_request.dart';
+import '../recommendations/book_sections.dart';
 import '../recommendations/recommendation_import.dart';
 import '../recommendations/recommendation_progress.dart';
 import '../recommendations/recommendation_store.dart';
 import 'app_theme.dart';
 import 'library_archive_page.dart' show ShelfBookCover;
+import 'recommendations_page.dart' show RecommendationCover;
 import 'shelf_components.dart';
 
-/// The books already written down, found by a catalog card or, for an answer
-/// of an assistant, which has no card, by the title and author.
+/// The books already written down, found by a card or by title and author.
 class ShelvedBooks {
   final _byCard = <String, RecommendedBook>{};
   final _byTitle = <String, List<RecommendedBook>>{};
@@ -25,20 +25,17 @@ class ShelvedBooks {
   }
 
   RecommendedBook? record(CatalogBook book) =>
-      _byCard['${book.source}:${book.sourceId}'] ??
-      (book.source != aiSource
+      (book.sourceId.isEmpty
           ? null
-          : _byTitle[normalizedTitle(book.title)]
-                ?.where(
-                  (b) =>
-                      b.catalog.authors.isEmpty ||
-                      book.authors.isEmpty ||
-                      sameAuthor(
-                        b.catalog.authors.join(' '),
-                        book.authors.join(' '),
-                      ),
-                )
-                .firstOrNull);
+          : _byCard['${book.source}:${book.sourceId}']) ??
+      _byTitle[normalizedTitle(book.title)]
+          ?.where(
+            (b) =>
+                b.catalog.authors.isEmpty ||
+                book.authors.isEmpty ||
+                sameAuthor(b.catalog.authors.join(' '), book.authors.join(' ')),
+          )
+          .firstOrNull;
 
   /// Where a book stands: read, started, in the library, or written down.
   ({String label, bool strong}) status(
@@ -62,344 +59,230 @@ class ShelvedBooks {
   }
 }
 
-enum PickLevel { author, cycle, subcycle, rest, flat }
+/// Rows of panels, one per cycle: its heading, then its books as covers in
+/// [columns] columns, or as lines when [tile] gets no width. Every row is
+/// built only when seen, so the caller puts them into a lazy list.
+List<WidgetBuilder> cyclePanelRows<T>({
+  required List<BookSection<T>> sections,
 
-/// A heading of the list with the books right under it; [all] also has the
-/// books of the headings inside it.
-class PickSection {
-  final String id, title;
-  final PickLevel level;
-  final List<CatalogBook> books, all;
-
-  /// The headings this one is inside of, the outermost first.
-  final List<String> inside;
-  const PickSection(
-    this.id,
-    this.title,
-    this.level,
-    this.books, {
-    List<CatalogBook>? all,
-    this.inside = const [],
-  }) : all = all ?? books;
-
-  bool get isFlat => level == PickLevel.flat;
-}
-
-/// A cycle and the cycles inside it, each in reading order.
-List<PickSection> cycleSections(
-  String id,
-  String title,
-  List<CatalogBook> books, {
-  List<String> inside = const [],
+  /// Width between the edges of the panels.
+  required double extent,
+  required bool grid,
+  required Set<String> collapsed,
+  required VoidCallback onChanged,
+  required Widget Function(BookSection<T> section, T item, double? width) tile,
+  Widget? Function(BookSection<T>)? leading,
+  Widget? Function(BookSection<T>)? trailing,
+  String Function(BookSection<T>)? caption,
 }) {
-  final parts = <String, List<CatalogBook>>{};
-  for (final b in books) {
-    (parts['${b.data['subseries'] ?? ''}'] ??= []).add(b);
-  }
-  return [
-    PickSection(
-      id,
-      title,
-      PickLevel.cycle,
-      parts.remove('') ?? const [],
-      all: books,
-      inside: inside,
-    ),
-    for (final e in parts.entries)
-      PickSection(
-        '$id/${normalizedTitle(e.key)}',
-        e.key,
-        PickLevel.subcycle,
-        e.value,
-        inside: [...inside, id],
-      ),
-  ];
-}
-
-/// An answer as headings to tick: authors, when there are several, their
-/// cycles and the cycles inside those. A few guesses at one book stay in
-/// the assistant's order, the likeliest first.
-List<PickSection> answerSections(AiAnswer answer) {
-  String cycle(CatalogBook b) => normalizedTitle('${b.data['series'] ?? ''}');
-  final sizes = <String, int>{};
-  for (final b in answer.books) {
-    if (cycle(b).isNotEmpty) {
-      sizes.update(cycle(b), (n) => n + 1, ifAbsent: () => 1);
+  const gap = 12.0;
+  final columns = grid ? ((extent - 24) / 128).floor().clamp(3, 10) : 1;
+  final width = grid ? (extent - 24 - gap * (columns - 1)) / columns : null;
+  // Books without a single cycle need no heading over them.
+  final plain =
+      sections.length == 1 && sections.single.level == SectionLevel.rest;
+  final rows = <WidgetBuilder>[];
+  for (var i = 0; i < sections.length; i++) {
+    final s = sections[i];
+    if (s.inside.any(collapsed.contains)) continue;
+    final open = !collapsed.contains(s.id);
+    Widget heading(BuildContext context) => _SectionHeading(
+      section: s,
+      open: open,
+      caption: caption?.call(s) ?? '',
+      leading: leading?.call(s),
+      trailing: trailing?.call(s),
+      onTap: () {
+        open ? collapsed.add(s.id) : collapsed.remove(s.id);
+        onChanged();
+      },
+    );
+    if (s.level == SectionLevel.author) {
+      rows.add(heading);
+      continue;
+    }
+    // A cycle and the cycles inside it share a panel.
+    final next = i + 1 < sections.length ? sections[i + 1] : null;
+    final goesOn =
+        next != null &&
+        next.level == SectionLevel.subcycle &&
+        !next.inside.any(collapsed.contains);
+    final parts = <WidgetBuilder>[
+      if (!plain) heading,
+      if (open)
+        for (var from = 0; from < s.books.length; from += columns)
+          (_) => Padding(
+            padding: EdgeInsets.only(bottom: grid ? 12 : 4),
+            child: width == null
+                ? tile(s, s.books[from], null)
+                : Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      for (
+                        var k = from;
+                        k < from + columns && k < s.books.length;
+                        k++
+                      ) ...[
+                        if (k > from) const SizedBox(width: gap),
+                        SizedBox(
+                          width: width,
+                          child: tile(s, s.books[k], width),
+                        ),
+                      ],
+                    ],
+                  ),
+          ),
+    ];
+    for (final (k, part) in parts.indexed) {
+      final first = k == 0 && s.level != SectionLevel.subcycle;
+      final last = k == parts.length - 1 && !goesOn;
+      rows.add(
+        (context) => Container(
+          margin: EdgeInsets.only(bottom: last ? 12 : 0),
+          padding: EdgeInsets.fromLTRB(
+            12,
+            first ? (plain ? 12 : 4) : 0,
+            12,
+            last ? 4 : 0,
+          ),
+          decoration: BoxDecoration(
+            color: ShelfPalette.of(context).panel,
+            borderRadius: BorderRadius.vertical(
+              top: Radius.circular(first ? 18 : 0),
+              bottom: Radius.circular(last ? 18 : 0),
+            ),
+          ),
+          // Ink of the tiles is drawn over the panel's colour.
+          child: Material(
+            type: MaterialType.transparency,
+            child: part(context),
+          ),
+        ),
+      );
     }
   }
-  if (sizes.values.every((n) => n < 2)) {
-    return [PickSection('found', 'Найдено', PickLevel.flat, answer.books)];
-  }
-  final authors = <String, List<CatalogBook>>{};
-  for (final b in answer.books) {
-    final words = authorWords(b.authors.join(' ')).toList()..sort();
-    (authors[words.join(' ')] ??= []).add(b);
-  }
-  return [
-    for (final e in authors.entries)
-      ...() {
-        final several = authors.length > 1, id = 'author:${e.key}';
-        final name = e.value.first.authors.join(', ');
-        final prefix = several ? '$id/' : '';
-        final inside = [if (several) id];
-        final works = aiBibliography(answer.withBooks(e.value), name);
-        return [
-          if (several)
-            PickSection(
-              id,
-              name.isEmpty ? 'Автор не указан' : name,
-              PickLevel.author,
-              const [],
-              all: e.value,
-            ),
-          for (final s in works.series)
-            ...cycleSections('$prefix${s.id}', s.name, s.books, inside: inside),
-          if (works.standalone.isNotEmpty)
-            PickSection(
-              '${prefix}standalone',
-              'Вне циклов',
-              PickLevel.rest,
-              works.standalone,
-              inside: inside,
-            ),
-        ];
-      }(),
-  ];
+  return rows;
 }
 
-/// Covers by cycle, as in the library: the box ticks a book or a whole
-/// cycle, a tap opens the book. Built lazily, an author may have hundreds.
-class SliverPickList extends StatelessWidget {
-  final List<PickSection> sections;
-
-  /// Ticked books and closed sections; changed here, then [onChanged].
-  final Set<String> selected, collapsed;
-  final String? highlighted;
-  final bool showAuthor;
-  final RecommendedBook? Function(CatalogBook) record;
-  final ({String label, bool strong}) Function(CatalogBook) status;
-  final VoidCallback onChanged;
-  final void Function(CatalogBook) onOpen;
-  const SliverPickList({
-    super.key,
-    required this.sections,
-    required this.selected,
-    required this.collapsed,
-    required this.record,
-    required this.status,
-    required this.onChanged,
-    required this.onOpen,
-    this.highlighted,
-    this.showAuthor = false,
+class _SectionHeading extends StatelessWidget {
+  final BookSection<Object?> section;
+  final bool open;
+  final String caption;
+  final Widget? leading, trailing;
+  final VoidCallback onTap;
+  const _SectionHeading({
+    required this.section,
+    required this.open,
+    required this.caption,
+    required this.onTap,
+    this.leading,
+    this.trailing,
   });
 
   @override
   Widget build(BuildContext context) {
     final palette = ShelfPalette.of(context);
-    // A cycle and the cycles inside it share a panel.
-    final panels = <List<PickSection>>[];
-    for (final s in sections) {
-      if (s.inside.any(collapsed.contains)) continue;
-      if (s.level == PickLevel.subcycle && panels.isNotEmpty) {
-        panels.last.add(s);
-      } else {
-        panels.add([s]);
-      }
-    }
-    return SliverMainAxisGroup(
-      slivers: [
-        for (final panel in panels)
-          if (panel.first.level == PickLevel.author)
-            SliverToBoxAdapter(child: _header(palette, panel.first))
-          else
-            SliverPadding(
-              padding: const EdgeInsets.only(bottom: 12),
-              sliver: DecoratedSliver(
-                decoration: BoxDecoration(
-                  color: palette.panel,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                sliver: SliverPadding(
-                  padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-                  sliver: SliverMainAxisGroup(
-                    slivers: [
-                      for (final s in panel) ...[
-                        SliverToBoxAdapter(child: _header(palette, s)),
-                        if (!collapsed.contains(s.id) && s.books.isNotEmpty)
-                          _covers(palette, s),
+    final line = [
+      ?switch (section.level) {
+        SectionLevel.author => 'Автор',
+        SectionLevel.cycle => 'Цикл',
+        SectionLevel.subcycle => 'Подцикл',
+        SectionLevel.rest => null,
+      },
+      if (caption.isNotEmpty) caption,
+    ].join(' · ');
+    return Row(
+      key: ValueKey('section:${section.id}'),
+      children: [
+        ?leading,
+        Expanded(
+          child: InkWell(
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 10),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (line.isNotEmpty)
+                          Text(
+                            line,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: palette.muted,
+                            ),
+                          ),
+                        Text(
+                          '${section.title} · ${section.all.length}',
+                          style: TextStyle(
+                            fontSize: switch (section.level) {
+                              SectionLevel.author => 19,
+                              SectionLevel.subcycle => 15,
+                              _ => 16.5,
+                            },
+                            fontWeight: FontWeight.w700,
+                            color: palette.text,
+                          ),
+                        ),
                       ],
-                    ],
+                    ),
                   ),
-                ),
+                  Icon(
+                    open ? Icons.expand_less : Icons.expand_more,
+                    color: palette.muted,
+                  ),
+                ],
               ),
             ),
+          ),
+        ),
+        ?trailing,
       ],
     );
   }
+}
 
-  static const _title = TextStyle(fontSize: 13, height: 1.25);
-  static const _small = TextStyle(fontSize: 11, height: 1.3);
+/// A book in a panel: its cover with the number in the cycle, the title and
+/// one or two small lines.
+class BookTile extends StatelessWidget {
+  final Widget cover;
+  final String title, line;
+  final String? badge;
+  final double width;
+  final bool ticked, faded, strong;
+  final Widget? corner;
+  final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  const BookTile({
+    super.key,
+    required this.cover,
+    required this.title,
+    required this.line,
+    required this.width,
+    required this.onTap,
+    this.badge,
+    this.corner,
+    this.onLongPress,
+    this.ticked = false,
+    this.faded = false,
+    this.strong = false,
+  });
 
-  Widget _covers(ShelfPalette palette, PickSection section) =>
-      SliverLayoutBuilder(
-        builder: (context, constraints) {
-          const gap = 12.0;
-          final available = constraints.crossAxisExtent;
-          final columns = (available / 128).floor().clamp(3, 8);
-          final width = (available - gap * (columns - 1)) / columns;
-          final scaler = MediaQuery.textScalerOf(context);
-          return SliverGrid.builder(
-            itemCount: section.books.length,
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: columns,
-              crossAxisSpacing: gap,
-              mainAxisSpacing: gap,
-              mainAxisExtent:
-                  width * 1.5 +
-                  8 +
-                  (scaler.scale(13) * 1.25 * 2 +
-                          scaler.scale(11) * 1.3 * (section.isFlat ? 2 : 1))
-                      .ceil(),
-            ),
-            itemBuilder: (context, i) =>
-                _tile(palette, section, section.books[i], width),
-          );
-        },
-      );
-
-  Widget _header(ShelfPalette palette, PickSection section) {
-    final free = [
-      for (final b in section.all)
-        if (record(b) == null) b.sourceId,
-    ];
-    final picked = free.where(selected.contains).length;
-    final open = !collapsed.contains(section.id);
-    final done = section.all.length - free.length;
-    final caption = [
-      ?switch (section.level) {
-        PickLevel.author => 'Автор',
-        PickLevel.cycle => 'Цикл',
-        PickLevel.subcycle => 'Подцикл',
-        PickLevel.rest || PickLevel.flat => null,
-      },
-      if (done > 0) 'записано $done',
-    ].join(' · ');
-    return Padding(
-      key: ValueKey('expand-section-${section.id}'),
-      padding: EdgeInsets.only(
-        top: section.level == PickLevel.subcycle ? 12 : 4,
-        bottom: 4,
-      ),
-      child: Row(
-        children: [
-          Checkbox(
-            tristate: true,
-            value: picked == 0
-                ? false
-                : picked == free.length
-                ? true
-                : null,
-            onChanged: free.isEmpty
-                ? null
-                : (_) {
-                    picked == free.length
-                        ? selected.removeAll(free)
-                        : selected.addAll(free);
-                    onChanged();
-                  },
-          ),
-          Expanded(
-            child: InkWell(
-              onTap: () {
-                open ? collapsed.add(section.id) : collapsed.remove(section.id);
-                onChanged();
-              },
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          if (caption.isNotEmpty)
-                            Text(
-                              caption,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: palette.muted,
-                              ),
-                            ),
-                          Text(
-                            '${section.title} · ${section.all.length}',
-                            style: TextStyle(
-                              fontSize: switch (section.level) {
-                                PickLevel.author => 19,
-                                PickLevel.subcycle => 15,
-                                _ => 16.5,
-                              },
-                              fontWeight: FontWeight.w700,
-                              color: section.id == highlighted
-                                  ? palette.accent
-                                  : palette.text,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    Icon(
-                      open ? Icons.expand_less : Icons.expand_more,
-                      color: palette.muted,
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _tile(
-    ShelfPalette palette,
-    PickSection section,
-    CatalogBook book,
-    double width,
-  ) {
-    final shelved = record(book) != null;
-    final ticked = selected.contains(book.sourceId);
-    final state = status(book);
-    final series = '${book.data['series'] ?? ''}';
-    final sub = '${book.data['subseries'] ?? ''}';
-    final index = book.data['seriesIndex'];
-    final year = book.data['publicationDate'];
-    void tick() {
-      if (shelved) return;
-      if (!selected.remove(book.sourceId)) selected.add(book.sourceId);
-      onChanged();
-    }
-
+  @override
+  Widget build(BuildContext context) {
+    final palette = ShelfPalette.of(context);
     return InkWell(
-      key: ValueKey('expand-book-${book.sourceId}'),
       borderRadius: BorderRadius.circular(6),
-      onTap: () => onOpen(book),
-      onLongPress: tick,
+      onTap: onTap,
+      onLongPress: onLongPress,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Stack(
             children: [
-              Opacity(
-                opacity: shelved ? .55 : 1,
-                child: ShelfBookCover(
-                  title: book.title,
-                  mediaType: 'book',
-                  cover: book.coverUrl,
-                  width: width,
-                  height: width * 1.5,
-                ),
-              ),
+              Opacity(opacity: faded ? .55 : 1, child: cover),
               if (ticked)
                 Positioned.fill(
                   child: IgnorePointer(
@@ -411,8 +294,7 @@ class SliverPickList extends StatelessWidget {
                     ),
                   ),
                 ),
-              // The place in the cycle, unless its name is said below.
-              if (index is num && !section.isFlat)
+              if (badge case final badge?)
                 Positioned(
                   left: 5,
                   top: 5,
@@ -426,61 +308,199 @@ class SliverPickList extends StatelessWidget {
                       borderRadius: BorderRadius.circular(6),
                     ),
                     child: Text(
-                      '$index',
+                      badge,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 11.5,
                         fontWeight: FontWeight.w800,
                         color: palette.text,
                       ),
                     ),
                   ),
                 ),
-              Positioned(
-                right: 3,
-                top: 3,
-                child: Material(
-                  color: palette.panel.withValues(alpha: .92),
-                  shape: const CircleBorder(),
-                  child: Checkbox(
-                    key: ValueKey('expand-tick-${book.sourceId}'),
+              if (corner case final corner?)
+                Positioned(
+                  right: 3,
+                  top: 3,
+                  child: Material(
+                    color: palette.panel.withValues(alpha: .92),
                     shape: const CircleBorder(),
-                    visualDensity: VisualDensity.compact,
-                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    value: shelved || ticked,
-                    onChanged: shelved ? null : (_) => tick(),
+                    clipBehavior: Clip.antiAlias,
+                    child: corner,
                   ),
                 ),
-              ),
             ],
           ),
           const SizedBox(height: 6),
           Text(
-            book.title,
+            title,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: _title.copyWith(color: palette.text),
+            style: TextStyle(fontSize: 13, height: 1.25, color: palette.text),
           ),
-          Text(
-            [
-              if (state.label.isNotEmpty) state.label,
-              if (book.data['confirmed'] == false) 'проверьте',
-              if (section.isFlat && series.isNotEmpty)
-                [
-                  sub.isEmpty ? series : '$series: $sub',
-                  if (index is num) '№ $index',
-                ].join(', '),
-              if (showAuthor && book.authors.isNotEmpty)
-                book.authors.join(', '),
-              if (year != null) '$year',
-            ].join(' · '),
-            maxLines: section.isFlat ? 2 : 1,
-            overflow: TextOverflow.ellipsis,
-            style: _small.copyWith(
-              color: state.strong ? palette.accent : palette.muted,
+          if (line.isNotEmpty)
+            Text(
+              line,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.3,
+                color: strong ? palette.accent : palette.muted,
+              ),
             ),
-          ),
         ],
       ),
+    );
+  }
+}
+
+/// A round box for the corner of a cover.
+Widget cornerCheckbox({
+  Key? key,
+  required bool value,
+  required ValueChanged<bool?>? onChanged,
+}) => Checkbox(
+  key: key,
+  shape: const CircleBorder(),
+  visualDensity: VisualDensity.compact,
+  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+  value: value,
+  onChanged: onChanged,
+);
+
+/// What tells a found book from the others in a list.
+String pickId(CatalogBook book) =>
+    book.sourceId.isEmpty ? 'title:${book.title}' : book.sourceId;
+
+/// Found books by author and cycle. With [selected] a book, a cycle or an
+/// author can be ticked; a tap opens the book.
+class SliverPickList extends StatelessWidget {
+  final List<CatalogBook> books;
+  final Set<String>? selected;
+  final Set<String> collapsed;
+  final RecommendedBook? Function(CatalogBook) record;
+  final ({String label, bool strong}) Function(CatalogBook) status;
+  final VoidCallback onChanged;
+  final void Function(CatalogBook) onOpen;
+
+  /// The books may be guesses at a single one, the likeliest first.
+  final bool guesses;
+  const SliverPickList({
+    super.key,
+    required this.books,
+    required this.selected,
+    required this.collapsed,
+    required this.record,
+    required this.status,
+    required this.onChanged,
+    required this.onOpen,
+    this.guesses = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    CatalogBook self(CatalogBook b) => b;
+    var sections = bookSections(books, card: self, byAuthor: true);
+    if (guesses && sections.every((s) => s.all.length < 2)) {
+      sections = bookSections(books, card: self, least: books.length + 1);
+    }
+    return SliverLayoutBuilder(
+      builder: (context, constraints) {
+        final rows = cyclePanelRows<CatalogBook>(
+          sections: sections,
+          extent: constraints.crossAxisExtent,
+          grid: true,
+          collapsed: collapsed,
+          onChanged: onChanged,
+          leading: selected == null ? null : _box,
+          caption: (s) {
+            final done = s.all.where((b) => record(b) != null).length;
+            return done == 0 ? '' : 'записано $done';
+          },
+          tile: (section, book, width) =>
+              _tile(section, book, width!, sections.length == 1),
+        );
+        return SliverList.builder(
+          itemCount: rows.length,
+          itemBuilder: (context, i) => rows[i](context),
+        );
+      },
+    );
+  }
+
+  Widget _box(BookSection<CatalogBook> section) {
+    final free = [
+      for (final b in section.all)
+        if (record(b) == null) pickId(b),
+    ];
+    final picked = free.where(selected!.contains).length;
+    return Checkbox(
+      tristate: true,
+      value: free.isEmpty || picked == free.length
+          ? true
+          : picked == 0
+          ? false
+          : null,
+      onChanged: free.isEmpty
+          ? null
+          : (_) {
+              picked == free.length
+                  ? selected!.removeAll(free)
+                  : selected!.addAll(free);
+              onChanged();
+            },
+    );
+  }
+
+  Widget _tile(
+    BookSection<CatalogBook> section,
+    CatalogBook book,
+    double width,
+    bool alone,
+  ) {
+    final mine = record(book), id = pickId(book);
+    final ticked = selected?.contains(id) ?? false;
+    final state = status(book);
+    final rest = section.level == SectionLevel.rest;
+    final number = cycleNumber(book), year = book.data['publicationDate'];
+    void tick() {
+      if (mine != null) return;
+      if (!selected!.remove(id)) selected!.add(id);
+      onChanged();
+    }
+
+    return BookTile(
+      key: ValueKey('book:$id'),
+      width: width,
+      title: book.title,
+      badge: rest || number == null ? null : '$number',
+      line: [
+        if (state.label.isNotEmpty) state.label,
+        if (rest && cycleLabel(book).isNotEmpty) cycleLabel(book),
+        if (rest && alone && book.authors.isNotEmpty) book.authors.join(', '),
+        if ('${year ?? ''}'.isNotEmpty) '$year',
+      ].join(' · '),
+      strong: state.strong,
+      ticked: ticked,
+      faded: mine != null && selected != null,
+      cover: mine == null
+          ? ShelfBookCover(
+              title: book.title,
+              mediaType: 'book',
+              cover: book.coverUrl,
+              width: width,
+              height: width * 1.5,
+            )
+          : RecommendationCover(mine, width: width, height: width * 1.5),
+      corner: selected == null
+          ? null
+          : cornerCheckbox(
+              key: ValueKey('tick:$id'),
+              value: mine != null || ticked,
+              onChanged: mine != null ? null : (_) => tick(),
+            ),
+      onTap: () => onOpen(book),
+      onLongPress: selected == null ? null : tick,
     );
   }
 }
@@ -491,9 +511,8 @@ enum BookPreviewAction { add, edit }
 /// returns to the list.
 Future<BookPreviewAction?> showBookPreview(
   BuildContext context,
-  CatalogBook book, {
-  bool canEdit = false,
-}) => showModalBottomSheet<BookPreviewAction>(
+  CatalogBook book,
+) => showModalBottomSheet<BookPreviewAction>(
   context: context,
   isScrollControlled: true,
   showDragHandle: true,
@@ -501,21 +520,14 @@ Future<BookPreviewAction?> showBookPreview(
   builder: (context) {
     final palette = ShelfPalette.of(context);
     final data = book.data;
-    final about = '${data['description'] ?? data['shortDescription'] ?? ''}';
-    final series = '${data['series'] ?? ''}';
+    final about = '${data['description'] ?? ''}';
     final lines = [
       if (book.authors.isNotEmpty) book.authors.join(', '),
-      if (series.isNotEmpty)
-        [
-          'Цикл «$series»',
-          if (data['subseries'] != null) 'подцикл «${data['subseries']}»',
-          if (data['seriesIndex'] is num) 'книга ${data['seriesIndex']}',
-        ].join(', '),
+      if (cycleLabel(book).isNotEmpty) 'Цикл: ${cycleLabel(book)}',
       if (data['originalTitle'] != null) '${data['originalTitle']}',
       if (data['publicationDate'] != null) '${data['publicationDate']}',
       if (strings(data['genres']).isNotEmpty)
         strings(data['genres']).join(', '),
-      if (data['confirmed'] == false) 'Нет в каталогах, проверьте',
     ];
     return SafeArea(
       child: SingleChildScrollView(
@@ -524,41 +536,15 @@ Future<BookPreviewAction?> showBookPreview(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ShelfBookCover(
-                  title: book.title,
-                  mediaType: 'book',
-                  cover: book.coverUrl,
-                  width: 104,
-                  height: 156,
+            Text(book.title, style: AppFonts.book(palette.text, size: 21)),
+            for (final line in lines)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: Text(
+                  line,
+                  style: TextStyle(fontSize: 13, color: palette.muted),
                 ),
-                const SizedBox(width: 16),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        book.title,
-                        style: AppFonts.book(palette.text, size: 20),
-                      ),
-                      for (final line in lines)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            line,
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: palette.muted,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
+              ),
             if (about.isNotEmpty) ...[
               const SizedBox(height: 14),
               Text(about, style: TextStyle(height: 1.4, color: palette.text)),
@@ -569,12 +555,11 @@ Future<BookPreviewAction?> showBookPreview(
               onPressed: () => Navigator.pop(context, BookPreviewAction.add),
               child: const Text('Записать'),
             ),
-            if (canEdit)
-              TextButton(
-                key: const ValueKey('preview-edit'),
-                onPressed: () => Navigator.pop(context, BookPreviewAction.edit),
-                child: const Text('Изменить перед записью'),
-              ),
+            TextButton(
+              key: const ValueKey('preview-edit'),
+              onPressed: () => Navigator.pop(context, BookPreviewAction.edit),
+              child: const Text('Изменить перед записью'),
+            ),
           ],
         ),
       ),

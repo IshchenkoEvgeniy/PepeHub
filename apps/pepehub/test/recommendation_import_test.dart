@@ -3,15 +3,11 @@ import 'dart:convert';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:http/http.dart' as http;
-import 'package:http/testing.dart';
 import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
-import 'package:pepehub/recommendations/book_catalog.dart';
-import 'package:pepehub/recommendations/recommendation_progress.dart';
 import 'package:pepehub/recommendations/recommendation_import.dart';
 import 'package:pepehub/recommendations/recommendation_store.dart';
-import 'package:pepehub/ui/recommendation_expand_page.dart';
+import 'package:pepehub/ui/recommendation_ai_panel.dart';
 import 'package:pepehub/ui/recommendations_page.dart';
 
 /// The list a reader actually pasted: surnames, «Автор (Серия)», a typo, a
@@ -74,78 +70,6 @@ const recognizedScreenshot = '''
 16 — НеМИФический класс // Роберт Асприн
 8.7/102 9/48 8.8/40
 ''';
-
-http.Response json(Object value) => http.Response.bytes(
-  utf8.encode(jsonEncode(value)),
-  200,
-  headers: {'content-type': 'application/json; charset=utf-8'},
-);
-
-/// Inventaire as it answers for Robert Asprin: two series, out of order,
-/// and one book outside any series.
-http.Client inventaire() => MockClient((request) async {
-  final q = request.url.queryParameters;
-  if (request.url.path == '/api/search' && q['types'] == 'humans') {
-    return json({
-      'results': [
-        {
-          'uri': 'wd:Q976059',
-          'label': 'Роберт Линн Асприн',
-          'description': 'американский писатель-фантаст',
-        },
-      ],
-    });
-  }
-  if (request.url.path == '/api/entities' && q['action'] == 'author-works') {
-    return json({
-      'series': [
-        {'uri': 'wd:Q17065971'},
-        {'uri': 'wd:Q6949110'},
-      ],
-      'works': [
-        {'uri': 'wd:Q4273418', 'date': '1982', 'serie': 'wd:Q6949110'},
-        {'uri': 'wd:Q4177635', 'date': '1978', 'serie': 'wd:Q6949110'},
-        {'uri': 'wd:Q7188315', 'date': '1990-07', 'serie': 'wd:Q17065971'},
-        {'uri': 'wd:Q5000001', 'date': '1980'},
-      ],
-      'articles': [],
-    });
-  }
-  if (request.url.path == '/api/entities/by-uris') {
-    final labels = {
-      'wd:Q6949110': 'МИФические приключения',
-      'wd:Q17065971': 'Шуттовская рота',
-      'wd:Q4177635': 'Ещё один великолепный МИФ',
-      'wd:Q4273418': 'МИФОуказания',
-      'wd:Q7188315': 'Шуттовская рота',
-      'wd:Q5000001': 'Холодная война',
-    };
-    final order = {'wd:Q4177635': '1', 'wd:Q4273418': '3'};
-    return json({
-      'entities': {
-        for (final uri in q['uris']!.split('|'))
-          if (labels.containsKey(uri))
-            uri: {
-              'uri': uri,
-              'labels': {'ru': labels[uri]},
-              'claims': {
-                if (order.containsKey(uri)) 'wdt:P1545': [order[uri]],
-              },
-              'image': uri == 'wd:Q4177635'
-                  ? {'url': '/img/entities/abc'}
-                  : <String, dynamic>{},
-            },
-      },
-    });
-  }
-  return http.Response('not found', 404);
-});
-
-/// The window waits for a choice between the assistant and the catalog.
-Future<void> fromCatalog(WidgetTester tester) async {
-  await tester.tap(find.byKey(const ValueKey('expand-catalog')));
-  await tester.pumpAndSettle();
-}
 
 void main() {
   group('reading a pasted list', () {
@@ -319,29 +243,6 @@ void main() {
     });
   });
 
-  test('an author\'s books come by series in reading order', () async {
-    final catalog = BookCatalog(inventaire(), interval: Duration.zero);
-    final author = (await catalog.findAuthors('Асприн')).single;
-    expect(author.name, 'Роберт Линн Асприн');
-    final works = await catalog.authorBibliography(author);
-    expect(works.count, 4);
-    final myth = works.series.firstWhere(
-      (s) => s.name == 'МИФические приключения',
-    );
-    expect(myth.books.map((b) => b.title), [
-      'Ещё один великолепный МИФ',
-      'МИФОуказания',
-    ]);
-    expect(myth.books.first.data['seriesIndex'], 1);
-    expect(myth.books.first.data['publicationDate'], '1978');
-    expect(myth.books.first.coverUrl, 'https://inventaire.io/img/entities/abc');
-    expect(myth.books.first.authors, ['Роберт Линн Асприн']);
-    expect(myth.books.first.data['series'], 'МИФические приключения');
-    expect(works.standalone.single.title, 'Холодная война');
-    // The older series first.
-    expect(works.series.first.name, 'МИФические приключения');
-  });
-
   group('screens', () {
     late AppDatabase db;
     late RecommendationStore store;
@@ -363,12 +264,7 @@ void main() {
       phone(tester);
       final folder = await store.saveCategory('Советы');
       await tester.pumpWidget(
-        MaterialApp(
-          home: RecommendationsPage(
-            store: store,
-            catalog: BookCatalog(inventaire(), interval: Duration.zero),
-          ),
-        ),
+        MaterialApp(home: RecommendationsPage(store: store)),
       );
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('recommendation-add')));
@@ -417,126 +313,6 @@ void main() {
       expect(find.text('3 записи'), findsWidgets);
     });
 
-    testWidgets('a series entry turns into its books in reading order', (
-      tester,
-    ) async {
-      phone(tester);
-      await store.load();
-      final entry = importedToRecommendation(
-        parseRecommendationList('Асприн (Мифическая серия)').single,
-        id: 'myth',
-        categories: const {},
-        createdAt: '2026-12-21T00:00:00Z',
-      );
-      // «Мифическая серия» is close enough to «МИФические приключения»:
-      // that series comes first; nothing is ticked without asking.
-      await store.addMany([entry]);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: RecommendationExpandPage(
-            store: store,
-            catalog: BookCatalog(inventaire(), interval: Duration.zero),
-            entry: entry,
-            library: libraryLookup([
-              (
-                title: 'Ещё один великолепный миф',
-                authors: 'Роберт Асприн',
-                status: 'Завершённая',
-              ),
-            ]),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      await fromCatalog(tester);
-      expect(find.text('Роберт Линн Асприн'), findsNothing);
-      expect(find.textContaining('МИФические приключения'), findsOneWidget);
-      expect(find.textContaining('в библиотеке: Завершённая'), findsOneWidget);
-      expect(find.text('Добавить 0'), findsOneWidget);
-      final seriesBox = find.descendant(
-        of: find.byKey(const ValueKey('expand-section-wd:Q6949110')),
-        matching: find.byType(Checkbox),
-      );
-      await tester.tap(seriesBox);
-      await tester.pump();
-      expect(find.text('Добавить 2'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('expand-add')));
-      await tester.pumpAndSettle();
-
-      final saved = await store.load();
-      final books = saved.books.where((b) => b.isBook).toList();
-      expect(books.map((b) => b.catalog.title), [
-        'Ещё один великолепный МИФ',
-        'МИФОуказания',
-      ]);
-      final updated = saved.books.singleWhere((b) => b.id == 'myth');
-      expect(updated.catalog.title, 'МИФические приключения');
-      expect(updated.catalog.data['importedAs'], 'Мифическая серия');
-      expect(updated.catalog.authors, ['Роберт Линн Асприн']);
-    });
-
-    testWidgets(
-      'the series window shows its series and what is read; the chip opens all the author\'s books',
-      (tester) async {
-        phone(tester);
-        await store.load();
-        final entry = importedToRecommendation(
-          parseRecommendationList('Асприн (Мифическая серия)').single,
-          id: 'myth',
-          categories: const {},
-          createdAt: '2026-12-21T00:00:00Z',
-        );
-        await store.addMany([entry]);
-        await tester.pumpWidget(
-          MaterialApp(
-            home: RecommendationExpandPage(
-              store: store,
-              catalog: BookCatalog(inventaire(), interval: Duration.zero),
-              entry: entry,
-              progress: progressLookup([
-                (
-                  title: 'МИФОуказания',
-                  authors: 'Роберт Асприн',
-                  status: 'finished',
-                ),
-              ]),
-            ),
-          ),
-        );
-        await tester.pumpAndSettle();
-        await fromCatalog(tester);
-        expect(find.textContaining('Серия · Асприн'), findsOneWidget);
-        expect(
-          find.byKey(const ValueKey('expand-section-wd:Q6949110')),
-          findsOneWidget,
-        );
-        expect(
-          find.byKey(const ValueKey('expand-section-wd:Q17065971')),
-          findsNothing,
-        );
-        expect(find.text('прочитано · 1982'), findsOneWidget);
-        expect(find.textContaining('прочитано 1'), findsOneWidget);
-
-        await tester.tap(find.byKey(const ValueKey('expand-all-books')));
-        await tester.pumpAndSettle();
-        expect(
-          find.byKey(const ValueKey('expand-section-wd:Q17065971')),
-          findsOneWidget,
-        );
-        await tester.scrollUntilVisible(
-          find.textContaining('Вне серий'),
-          200,
-          scrollable: find
-              .descendant(
-                of: find.byType(CustomScrollView),
-                matching: find.byType(Scrollable),
-              )
-              .first,
-        );
-        expect(tester.takeException(), isNull);
-      },
-    );
-
     testWidgets('an author is a record; the books are one tap further', (
       tester,
     ) async {
@@ -550,12 +326,7 @@ void main() {
         ),
       ]);
       await tester.pumpWidget(
-        MaterialApp(
-          home: RecommendationsPage(
-            store: store,
-            catalog: BookCatalog(inventaire(), interval: Duration.zero),
-          ),
-        ),
+        MaterialApp(home: RecommendationsPage(store: store)),
       );
       await tester.pumpAndSettle();
       await tester.tap(
@@ -567,12 +338,8 @@ void main() {
       expect(find.byType(RecommendationDetailPage), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('recommendation-works')));
       await tester.pumpAndSettle();
-      expect(find.byType(RecommendationExpandPage), findsOneWidget);
-      await fromCatalog(tester);
-      expect(
-        find.byKey(const ValueKey('expand-section-wd:Q17065971')),
-        findsOneWidget,
-      );
+      expect(find.byType(RecommendationBooksPage), findsOneWidget);
+      expect(find.byType(AiAskPanel), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
 
@@ -599,11 +366,7 @@ void main() {
       await store.addMany([book]);
       await tester.pumpWidget(
         MaterialApp(
-          home: RecommendationDetailPage(
-            store: store,
-            catalog: BookCatalog(inventaire(), interval: Duration.zero),
-            book: book,
-          ),
+          home: RecommendationDetailPage(store: store, book: book),
         ),
       );
       await tester.pumpAndSettle();
@@ -614,18 +377,25 @@ void main() {
         find.byKey(const ValueKey('recommendation-open-series')),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(RecommendationExpandPage), findsOneWidget);
-      await fromCatalog(tester);
-      // The book itself is on the shelf already: shown as written down.
-      expect(find.text('записана · 1978'), findsOneWidget);
-      expect(
-        find.byKey(const ValueKey('expand-section-wd:Q17065971')),
-        findsNothing,
+      expect(find.byType(RecommendationBooksPage), findsOneWidget);
+      // The book itself is on the shelf already: shown before any question.
+      expect(find.text('Ещё один великолепный МИФ'), findsOneWidget);
+      expect(find.byType(AiAskPanel), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('ai-again')));
+      await tester.pumpAndSettle();
+      AiInbox.deliver(
+        '{"author": "Роберт Линн Асприн", "books": ['
+        '{"title": "Ещё один великолепный миф", "series": "МИФические приключения", "number": 1},'
+        '{"title": "МИФОуказания", "series": "МИФические приключения", "number": 3}'
+        '], "complete": true}',
       );
-      await tester.tap(find.byKey(const ValueKey('expand-tick-wd:Q4273418')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('записано 1'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('tick:мифоуказания|асприн линн роберт')),
+      );
       await tester.pump();
-      expect(find.text('Добавить 1'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('expand-add')));
+      await tester.tap(find.text('Добавить 1'));
       await tester.pumpAndSettle();
       final saved = await store.load();
       // Only the new book is added, into the book's folder; no stray
@@ -636,19 +406,12 @@ void main() {
       ]);
       expect(saved.books.last.categories.keys, [cat]);
       expect(saved.books.every((b) => b.id.isNotEmpty && b.isBook), isTrue);
+      expect(find.textContaining('Добавлено: 1'), findsOneWidget);
 
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('recommendation-open-author')),
-      );
-      await tester.tap(
-        find.byKey(const ValueKey('recommendation-open-author')),
-      );
+      // The author's page knows both books without asking.
+      await tester.tap(find.byKey(const ValueKey('all-by-author')));
       await tester.pumpAndSettle();
-      await fromCatalog(tester);
-      expect(
-        find.byKey(const ValueKey('expand-section-wd:Q17065971')),
-        findsOneWidget,
-      );
+      expect(find.text('МИФические приключения · 2'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });

@@ -26,7 +26,6 @@ import 'package:pepehub/reader/reader_layout.dart';
 import 'package:pepehub/reader/reader_page.dart';
 import 'package:pepehub/reader/reading_library.dart';
 import 'package:pepehub/reader/reading_notes_page.dart';
-import 'package:pepehub/recommendations/book_catalog.dart';
 import 'package:pepehub/recommendations/recommendation_store.dart';
 import 'package:pepehub/ui/app_theme.dart';
 import 'package:pepehub/ui/audio_page.dart';
@@ -1006,7 +1005,6 @@ void main() {
           'recommendations',
           RecommendationsPage(
             store: RecommendationStore(repo),
-            catalog: BookCatalog(client, interval: Duration.zero),
             navigation: nav(PepeSection.recommendations),
           ),
           prepare: () async {
