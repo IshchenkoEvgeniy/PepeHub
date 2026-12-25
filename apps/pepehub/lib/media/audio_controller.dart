@@ -286,8 +286,27 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
     _attachPlayer();
     _checkpointTimer = this.periodic(
       const Duration(seconds: 10),
-      (_) => unawaited(_persist()),
+      (_) => _checkpoint(),
     );
+  }
+
+  Object? _checkpointed;
+
+  /// The regular save. A book standing on pause is saved once: writing the
+  /// same place again and again would keep it the one listened to last.
+  void _checkpoint() {
+    final mark = (current?.id, position, speed, _clock?.milliseconds);
+    if (mark == _checkpointed &&
+        !playing &&
+        error.isEmpty &&
+        sidecarError.isEmpty &&
+        _pendingWrites.isEmpty &&
+        _journalPending.isEmpty &&
+        sampler.pending.isEmpty) {
+      return;
+    }
+    _checkpointed = mark;
+    unawaited(_persist());
   }
 
   void _attachPlayer() {

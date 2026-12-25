@@ -225,9 +225,17 @@ class VideoPlaybackSession extends BaseAudioHandler
 
   void refresh() => _changed();
 
+  /// Time since the interface, and since the system player, last heard of the
+  /// position. Subtitles and repeats follow the decoder itself.
+  final _sinceShown = Stopwatch()..start(),
+      _sincePublished = Stopwatch()..start();
+
   void _changed() {
     if (_disposed) return;
     final player = controller;
+    final tick = player?.positionTick == true;
+    if (tick && _sinceShown.elapsedMilliseconds < 200) return;
+    _sinceShown.reset();
     if (player != null) {
       final lesson = player.current;
       final key = lesson == null
@@ -270,51 +278,55 @@ class VideoPlaybackSession extends BaseAudioHandler
             ),
         ]);
       }
-      playbackState.add(
-        PlaybackState(
-          controls: [
-            player.current?.isAudio == true
-                ? MediaControl.skipToPrevious
-                : MediaControl.rewind,
-            player.state.playing ? MediaControl.pause : MediaControl.play,
-            player.current?.isAudio == true
-                ? MediaControl.skipToNext
-                : MediaControl.fastForward,
-            MediaControl.stop,
-          ],
-          systemActions: const {
-            MediaAction.seek,
-            MediaAction.seekForward,
-            MediaAction.seekBackward,
-            MediaAction.skipToPrevious,
-            MediaAction.skipToNext,
-            MediaAction.setShuffleMode,
-            MediaAction.setRepeatMode,
-          },
-          androidCompactActionIndices: const [0, 1, 2],
-          processingState: player.loading
-              ? AudioProcessingState.loading
-              : player.state.buffering
-              ? AudioProcessingState.buffering
-              : player.state.completed
-              ? AudioProcessingState.completed
-              : AudioProcessingState.ready,
-          playing: player.state.playing,
-          updatePosition: Duration(milliseconds: player.positionMs),
-          speed: player.state.speed,
-          queueIndex: player.queueIndex,
-          shuffleMode: player.shuffleEnabled
-              ? AudioServiceShuffleMode.all
-              : AudioServiceShuffleMode.none,
-          repeatMode: switch (player.current?.isAudio == true
-              ? player.repeatMode
-              : MusicRepeat.off) {
-            MusicRepeat.off => AudioServiceRepeatMode.none,
-            MusicRepeat.one => AudioServiceRepeatMode.one,
-            MusicRepeat.all => AudioServiceRepeatMode.all,
-          },
-        ),
-      );
+      // The system player counts the position on by itself between these.
+      if (!tick || _sincePublished.elapsed >= const Duration(seconds: 5)) {
+        _sincePublished.reset();
+        playbackState.add(
+          PlaybackState(
+            controls: [
+              player.current?.isAudio == true
+                  ? MediaControl.skipToPrevious
+                  : MediaControl.rewind,
+              player.state.playing ? MediaControl.pause : MediaControl.play,
+              player.current?.isAudio == true
+                  ? MediaControl.skipToNext
+                  : MediaControl.fastForward,
+              MediaControl.stop,
+            ],
+            systemActions: const {
+              MediaAction.seek,
+              MediaAction.seekForward,
+              MediaAction.seekBackward,
+              MediaAction.skipToPrevious,
+              MediaAction.skipToNext,
+              MediaAction.setShuffleMode,
+              MediaAction.setRepeatMode,
+            },
+            androidCompactActionIndices: const [0, 1, 2],
+            processingState: player.loading
+                ? AudioProcessingState.loading
+                : player.state.buffering
+                ? AudioProcessingState.buffering
+                : player.state.completed
+                ? AudioProcessingState.completed
+                : AudioProcessingState.ready,
+            playing: player.state.playing,
+            updatePosition: Duration(milliseconds: player.positionMs),
+            speed: player.state.speed,
+            queueIndex: player.queueIndex,
+            shuffleMode: player.shuffleEnabled
+                ? AudioServiceShuffleMode.all
+                : AudioServiceShuffleMode.none,
+            repeatMode: switch (player.current?.isAudio == true
+                ? player.repeatMode
+                : MusicRepeat.off) {
+              MusicRepeat.off => AudioServiceRepeatMode.none,
+              MusicRepeat.one => AudioServiceRepeatMode.one,
+              MusicRepeat.all => AudioServiceRepeatMode.all,
+            },
+          ),
+        );
+      }
       final nativePlaying =
           player.state.playing && !player.state.completed && !player.loading;
       final pipState =
@@ -338,7 +350,11 @@ class VideoPlaybackSession extends BaseAudioHandler
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     _backgroundTimer?.cancel();
-    _foreground = state == AppLifecycleState.resumed;
+    // Inactive is a visible window without focus: another window on the PC, a
+    // split screen or a system dialog on Android. The video goes on there.
+    _foreground =
+        state == AppLifecycleState.resumed ||
+        state == AppLifecycleState.inactive;
     final player = controller;
     if (player == null) return;
     // Exclude hidden visual time immediately; allow native PiP entry to report

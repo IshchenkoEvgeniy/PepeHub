@@ -273,6 +273,28 @@ class VideoPlaybackController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  /// True while listeners are told only that playback moved on a little: the
+  /// decoder reports that for every frame, and most of them can skip some.
+  bool get positionTick => _positionTick;
+  bool _positionTick = false;
+  VideoEngineState? _seenState;
+
+  bool _isPositionTick() {
+    final before = _seenState, now = _seenState = state;
+    if (before == null || _transition || loading) return false;
+    final moved = now.positionMs - before.positionMs;
+    return moved > 0 &&
+        moved < 1000 &&
+        now.playing &&
+        before.playing &&
+        now.durationMs == before.durationMs &&
+        now.buffering == before.buffering &&
+        now.completed == before.completed &&
+        now.speed == before.speed &&
+        now.volume == before.volume &&
+        now.error == before.error;
+  }
+
   void _sample() {
     final lesson = current;
     if (lesson == null || _closed) return;
@@ -340,6 +362,7 @@ class VideoPlaybackController extends ChangeNotifier {
 
   void _engineChanged() {
     if (_closed || _disposed) return;
+    final tick = _isPositionTick();
     if (!_transition) _sample();
     // Not even its length could be read: the lists stop offering the file.
     if (state.error != null &&
@@ -349,6 +372,18 @@ class VideoPlaybackController extends ChangeNotifier {
       final failed = lessons[index];
       if (_unplayable.add('${failed.id}:${failed.mediaVersion}')) {
         unawaited(repository.markUnplayable(failed).catchError((Object _) {}));
+      }
+    }
+    // It plays after all: an early decoder message was not the end of it.
+    if (_unplayable.isNotEmpty &&
+        state.error == null &&
+        state.playing &&
+        state.durationMs > 0) {
+      if (current case final lesson?
+          when _unplayable.remove('${lesson.id}:${lesson.mediaVersion}')) {
+        unawaited(
+          repository.clearUnplayable([lesson.id]).catchError((Object _) {}),
+        );
       }
     }
     final repeat = loop;
@@ -423,7 +458,12 @@ class VideoPlaybackController extends ChangeNotifier {
       );
     }
     _lastCompleted = state.completed;
-    _notify();
+    _positionTick = tick;
+    try {
+      _notify();
+    } finally {
+      _positionTick = false;
+    }
   }
 
   /// After the end of a file: save, sleep timer, the next file.
@@ -433,7 +473,7 @@ class VideoPlaybackController extends ChangeNotifier {
     DateTime at,
     String session,
   ) async {
-    await _persist();
+    await _persistLeaving();
     final sleepAtEnd = _sleepEndLesson == '${lesson.id}:${lesson.mediaVersion}';
     if (sleepAtEnd) {
       _cancelSleep();
@@ -621,8 +661,19 @@ class VideoPlaybackController extends ChangeNotifier {
     );
   }
 
+  /// What the saved queue was made from: its lists are never edited in place.
+  Object? _savedQueue;
+
   Future<void> _saveQueue() async {
     if (current?.isAudio != true || lessons.isEmpty) return;
+    final queue = (
+      current!.id,
+      _shuffleEnabled,
+      repeatMode,
+      _originalOrder,
+      playbackOrder,
+    );
+    if (queue == _savedQueue) return;
     await repository.saveMusicQueue(queueKey ?? lessons.first.itemId, {
       'version': 1,
       'shuffle': _shuffleEnabled,
@@ -632,6 +683,7 @@ class VideoPlaybackController extends ChangeNotifier {
       'base': [for (final i in _originalOrder) lessons[i].id],
       'order': [for (final i in playbackOrder) lessons[i].id],
     });
+    _savedQueue = queue;
   }
 
   /// Saves how music sounds and applies it to the track playing now.
@@ -679,7 +731,7 @@ class VideoPlaybackController extends ChangeNotifier {
       final carriedSpeed = current != null ? state.speed : null;
       if (current != null) {
         await engine.pause();
-        await _persist();
+        await _persistLeaving();
       }
       final lesson = lessons[nextIndex];
       final saved = await repository.progress(lesson);
@@ -1174,10 +1226,39 @@ class VideoPlaybackController extends ChangeNotifier {
     _notify();
   });
 
+  /// The position last written: standing on pause writes nothing more, so the
+  /// file does not keep looking like the one watched most recently.
+  Object? _savedProgress;
+
+  /// Saves before leaving a file. One deleted meanwhile has nowhere to save
+  /// to; that must not lock the player on it. Returns whether it was saved.
+  Future<bool> _persistLeaving() async {
+    try {
+      await _persist();
+      return true;
+    } on VideoLessonGoneError {
+      final id = current?.id;
+      _unwritten.removeWhere((_, interval) => interval.lessonId == id);
+      return false;
+    }
+  }
+
   Future<void> _persist() async {
     final lesson = current;
     if (lesson == null) return;
     final pending = _unwritten.values.toList();
+    final progress = (
+      lesson.id,
+      lesson.mediaVersion,
+      positionMs,
+      state.speed,
+      state.durationMs,
+    );
+    if (pending.isEmpty && progress == _savedProgress) {
+      await _saveQueue();
+      storageError = null;
+      return;
+    }
     await repository.checkpoint(
       lesson: lesson,
       progress: VideoProgress(
@@ -1190,6 +1271,7 @@ class VideoPlaybackController extends ChangeNotifier {
       intervals: pending,
       durationMs: state.durationMs > 0 ? state.durationMs : null,
     );
+    _savedProgress = progress;
     await _saveQueue();
     for (final interval in pending) {
       if (identical(_unwritten[interval.id], interval)) {
@@ -1213,15 +1295,15 @@ class VideoPlaybackController extends ChangeNotifier {
     _clearUpNext();
     _cancelSleep();
     _stopLoop(clear: true);
-    _checkpointTimer?.cancel();
     final operation = _enqueue(() async {
       _boundary();
       _transition = true;
       await engine.pause();
-      await _persist();
-      if (current != null) {
+      if (await _persistLeaving() && current != null) {
         await _event(current!, 'close', positionMs);
       }
+      // Kept running until here: after a failed close watching may go on.
+      _checkpointTimer?.cancel();
       engine.removeListener(_engineChanged);
       await engine.close();
       _closed = true;

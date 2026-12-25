@@ -204,9 +204,7 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
         libraryDate(a.value('endDate')),
         libraryDate(b.value('endDate')),
       ),
-      'title' => mediaDisplayTitle(
-        a,
-      ).toLowerCase().compareTo(mediaDisplayTitle(b).toLowerCase()),
+      'title' => facts.title(a).compareTo(facts.title(b)),
       'rating' => (libraryRating(b) ?? -1).compareTo(libraryRating(a) ?? -1),
       'score' => (facts.facts(b).score ?? -1).compareTo(
         facts.facts(a).score ?? -1,
@@ -219,9 +217,7 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     };
     return order != 0
         ? (reversed ? -order : order)
-        : mediaDisplayTitle(a)
-              .toLowerCase()
-              .compareTo(mediaDisplayTitle(b).toLowerCase());
+        : facts.title(a).compareTo(facts.title(b));
   }
 
   /// «2021-09-15», or the year alone: a sortable release date.
@@ -240,7 +236,53 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     if (chosen != null && mounted) setState(() => filter = chosen);
   }
 
+  List<LibraryEntry>? _rowsSource, _countsSource;
+  Object? _rowsKey;
+  List<_MediaRow> _madeRows = const [];
+  Map<String, int> _counts = const {};
+  int _all = 0;
+
+  /// Rows of [source], kept until the cards or the choice above them change:
+  /// ticking a row must not filter and sort thousands of cards again.
   List<_MediaRow> _rows(List<LibraryEntry> source) {
+    final key = (type, filter, query, sort, reversed);
+    if (!identical(source, _rowsSource) || key != _rowsKey) {
+      _madeRows = _makeRows(source);
+      _rowsSource = source;
+      _rowsKey = key;
+    }
+    return _madeRows;
+  }
+
+  /// A series counts once, however many seasons it has: as many as rows the
+  /// list shows.
+  void _count(List<LibraryEntry> source) {
+    if (identical(source, _countsSource)) return;
+    _countsSource = source;
+    final counts = <String, int>{};
+    var all = 0;
+    void add(LibraryItem item, int size) {
+      counts[item.mediaType] = (counts[item.mediaType] ?? 0) + size;
+      all += size;
+    }
+
+    if (widget.planned) {
+      for (final e in source) {
+        add(e.item, 1);
+      }
+    } else {
+      for (final group in groupLibrarySeries(source)) {
+        add(
+          group.entries.first.item,
+          group.isSeries ? 1 : group.entries.length,
+        );
+      }
+    }
+    _counts = counts;
+    _all = all;
+  }
+
+  List<_MediaRow> _makeRows(List<LibraryEntry> source) {
     final sorted = [
       for (final entry in source)
         if (_matches(entry.item)) entry,
@@ -612,22 +654,8 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
       final source = widget.planned
           ? widget.library.planned
           : widget.library.archive;
-      // A series counts once, however many seasons it has: as many as
-      // rows the list shows.
-      final counts = <String, int>{};
-      var all = 0;
-      for (final group
-          in widget.planned
-              ? [
-                  for (final e in source)
-                    LibrarySeriesGroup('', e.item.id, [e]),
-                ]
-              : groupLibrarySeries(source)) {
-        final size = group.isSeries ? 1 : group.entries.length;
-        final type = group.entries.first.item.mediaType;
-        counts[type] = (counts[type] ?? 0) + size;
-        all += size;
-      }
+      _count(source);
+      final counts = _counts, all = _all;
       final rows = _rows(source);
       final trash = widget.library.trash.length;
       final list = CustomScrollView(

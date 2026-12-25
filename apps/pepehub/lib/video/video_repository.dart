@@ -200,6 +200,12 @@ class VideoLocalSource {
 }
 
 /// Local-only video records.
+/// The file being watched was deleted or replaced: there is nothing left to
+/// save its position to.
+class VideoLessonGoneError extends StateError {
+  VideoLessonGoneError() : super('Урок удалён или источник был заменён');
+}
+
 class VideoRepository {
   final Repository repository;
   VideoRepository(this.repository);
@@ -1754,7 +1760,7 @@ class VideoRepository {
           currentLesson.deleted ||
           currentLesson.type != 'video_lesson' ||
           currentLesson.payload?['mediaVersion'] != lesson.mediaVersion) {
-        throw StateError('Урок удалён или источник был заменён');
+        throw VideoLessonGoneError();
       }
       for (final interval in intervals) {
         if (interval.lessonId != lesson.id ||

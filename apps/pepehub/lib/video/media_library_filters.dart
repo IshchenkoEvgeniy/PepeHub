@@ -73,14 +73,17 @@ class MediaFacts {
 /// Facts of each card, read once per card version: lists of thousands of
 /// works filter and sort on every keystroke.
 class MediaFactsCache {
-  final _cache = <String, (int, MediaFacts, String)>{};
+  final _cache = <String, (int, MediaFacts, String, String)>{};
 
   MediaFacts facts(LibraryItem item) => _entry(item).$2;
 
   /// Everything the search box looks in, lower-cased.
   String haystack(LibraryItem item) => _entry(item).$3;
 
-  (int, MediaFacts, String) _entry(LibraryItem item) {
+  /// The name rows are ordered by, lower-cased.
+  String title(LibraryItem item) => _entry(item).$4;
+
+  (int, MediaFacts, String, String) _entry(LibraryItem item) {
     final cached = _cache[item.id];
     if (cached != null && cached.$1 == item.modifiedAt) return cached;
     final facts = MediaFacts.of(item);
@@ -97,7 +100,12 @@ class MediaFactsCache {
       '${facts.year ?? ''}',
       '${item.values['description'] ?? ''}',
     ].join('\n').toLowerCase();
-    return _cache[item.id] = (item.modifiedAt, facts, text);
+    return _cache[item.id] = (
+      item.modifiedAt,
+      facts,
+      text,
+      mediaDisplayTitle(item).toLowerCase(),
+    );
   }
 }
 

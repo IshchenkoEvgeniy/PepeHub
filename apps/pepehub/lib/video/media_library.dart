@@ -263,19 +263,14 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
   List<LibraryEntry> get entries => _entries;
   LibraryEntry? byId(String id) => _byId[id];
 
-  /// Outcomes and unwatched seasons: the library tab.
-  List<LibraryEntry> get archive => [
-    for (final e in _entries)
-      if (isMediaArchived(e.item) || isMediaUnwatchedPart(e.item)) e,
-  ];
-  List<LibraryEntry> get planned => [
-    for (final e in _entries)
-      if (isMediaPlanned(e.item)) e,
-  ];
-  List<LibraryEntry> get trash => [
-    for (final e in _entries)
-      if (isLibraryDeleted(e.item)) e,
-  ];
+  List<LibraryEntry> _archive = const [], _planned = const [];
+  List<LibraryEntry> _trash = const [];
+
+  /// Outcomes and unwatched seasons: the library tab. The same list until
+  /// the cards change, so that screens can keep what they made from it.
+  List<LibraryEntry> get archive => _archive;
+  List<LibraryEntry> get planned => _planned;
+  List<LibraryEntry> get trash => _trash;
 
   String? error;
   bool _disposed = false;
@@ -290,14 +285,23 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
     if (_disposed) return;
     final values = await repository.entries();
     if (_disposed) return;
-    _entries = List.unmodifiable(
-      values.values.toList()..sort(
-        (a, b) =>
-            mediaDisplayTitle(a.item)
-                .toLowerCase()
-                .compareTo(mediaDisplayTitle(b.item).toLowerCase()),
-      ),
-    );
+    final titled = [
+      for (final e in values.values)
+        (mediaDisplayTitle(e.item).toLowerCase(), e),
+    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    _entries = List.unmodifiable([for (final (_, e) in titled) e]);
+    _archive = List.unmodifiable([
+      for (final e in _entries)
+        if (isMediaArchived(e.item) || isMediaUnwatchedPart(e.item)) e,
+    ]);
+    _planned = List.unmodifiable([
+      for (final e in _entries)
+        if (isMediaPlanned(e.item)) e,
+    ]);
+    _trash = List.unmodifiable([
+      for (final e in _entries)
+        if (isLibraryDeleted(e.item)) e,
+    ]);
     _byId = Map.unmodifiable(values);
     _notify();
   }

@@ -328,6 +328,23 @@ void main() {
     h = Harness();
     await h.open();
   });
+
+  test('a book standing on pause is not saved again and again', () async {
+    Future<String> stamp() async =>
+        (await h.db
+                .customSelect('SELECT updated_at AS at FROM audio_progress')
+                .getSingle())
+            .read<String>('at');
+    // The first timer of the controller is the regular save.
+    final checkpoint = h.timers.first;
+    checkpoint.fire();
+    await pumpEventQueue(times: 200);
+    final saved = await stamp();
+    await Future<void>.delayed(const Duration(milliseconds: 5));
+    checkpoint.fire();
+    await pumpEventQueue(times: 200);
+    expect(await stamp(), saved);
+  });
   tearDown(() async => h.close());
   test(
     'cross-track rewind with an unknown duration never pauses the main decoder',

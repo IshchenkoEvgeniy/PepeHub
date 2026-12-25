@@ -48,6 +48,28 @@ class VideoEngineState {
   });
 }
 
+/// Tells a passing decoder error from a file that does not play: the message
+/// goes once playback has moved on by a second with sound and picture.
+class PlaybackErrorRecovery {
+  int? _from;
+  void failed(int positionMs) => _from = positionMs;
+  bool recovered(
+    int positionMs, {
+    required bool playing,
+    required bool decoding,
+  }) {
+    final from = _from;
+    if (from == null || !playing || !decoding) return false;
+    if (positionMs < from) {
+      _from = positionMs;
+      return false;
+    }
+    if (positionMs - from < 1000) return false;
+    _from = null;
+    return true;
+  }
+}
+
 /// A narrow adapter keeps the journal independent of the native decoder.
 abstract class VideoPlaybackEngine extends ChangeNotifier {
   VideoEngineState get state;
@@ -101,6 +123,7 @@ class NativeVideoEngine extends VideoPlaybackEngine {
   final VideoController? surface;
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   String? _error;
+  final _recovery = PlaybackErrorRecovery();
   String? _externalAssKey;
   @override
   final bool rendersNativeSubtitles;
@@ -112,7 +135,6 @@ class NativeVideoEngine extends VideoPlaybackEngine {
     this.rendersNativeSubtitles = false,
   }) : surface = attachSurface ? VideoController(player) : null {
     for (final stream in <Stream<dynamic>>[
-      player.stream.position,
       player.stream.duration,
       player.stream.playing,
       player.stream.buffering,
@@ -126,11 +148,37 @@ class NativeVideoEngine extends VideoPlaybackEngine {
       _subscriptions.add(stream.listen((_) => notifyListeners()));
     }
     _subscriptions.add(
-      player.stream.error.listen((message) {
-        _error = message;
+      player.stream.position.listen((position) {
+        if (_error != null &&
+            _recovery.recovered(
+              position.inMilliseconds,
+              playing: player.state.playing,
+              decoding: _decoding,
+            )) {
+          _error = null;
+        }
         notifyListeners();
       }),
     );
+    _subscriptions.add(
+      player.stream.error.listen((message) {
+        _error = message;
+        _recovery.failed(player.state.position.inMilliseconds);
+        notifyListeners();
+      }),
+    );
+  }
+
+  /// Every kind of track the file has, and that is not turned off, decodes.
+  bool get _decoding {
+    final state = player.state;
+    bool real(String id) => id != 'auto' && id != 'no';
+    return (state.track.video.id == 'no' ||
+            !state.tracks.video.any((t) => real(t.id)) ||
+            state.videoParams.aspect != null) &&
+        (state.track.audio.id == 'no' ||
+            !state.tracks.audio.any((t) => real(t.id)) ||
+            state.audioParams.format != null);
   }
 
   factory NativeVideoEngine.create() {
