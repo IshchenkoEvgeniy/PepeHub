@@ -171,7 +171,7 @@ VideoSubtitleDocument parseVideoSubtitles(VideoSubtitleParseRequest request) {
   }
   final cues = <VideoSubtitleCue>[];
   final timing = RegExp(
-    r'^((?:\d{2,8}:)?\d{2}:\d{2}[.,]\d{3})[ \t]+-->[ \t]+((?:\d{2,8}:)?\d{2}:\d{2}[.,]\d{3})(?:[ \t].*)?$',
+    r'^((?:\d{1,8}:)?\d{2}:\d{2}[.,]\d{3})[ \t]+-->[ \t]+((?:\d{1,8}:)?\d{2}:\d{2}[.,]\d{3})(?:[ \t].*)?$',
   );
   int clock(String value) {
     final parts = value.replaceAll(',', '.').split(':');
@@ -188,6 +188,7 @@ VideoSubtitleDocument parseVideoSubtitles(VideoSubtitleParseRequest request) {
   }
 
   var ordinal = 0;
+  final timed = <({int start, int end, List<String> lines})>[];
   for (final block in text.split(RegExp(r'\n[ \t]*\n'))) {
     final lines = block.trim().split('\n');
     if (lines.first.isEmpty) continue;
@@ -198,17 +199,35 @@ VideoSubtitleDocument parseVideoSubtitles(VideoSubtitleParseRequest request) {
     }
     final index = lines.indexWhere((line) => line.contains('-->'));
     if (index < 0) {
-      throw const FormatException('Блок субтитров без временного диапазона');
+      // An empty line inside a cue, as many files have; in WebVTT it is no
+      // text of the cue. The number of the next cue is not text either.
+      if (request.format == VideoSubtitleFormat.srt &&
+          timed.isNotEmpty &&
+          block.trim() != '${timed.length + 1}') {
+        timed.last.lines.addAll(lines);
+      }
+      continue;
     }
     final match = timing.firstMatch(lines[index].trim());
     if (match == null) {
-      throw FormatException('Некорректное время в блоке ${ordinal + 1}');
+      throw FormatException('Некорректное время в блоке ${timed.length + 1}');
     }
-    final start = clock(match[1]!), end = clock(match[2]!);
-    if (end <= start) {
-      throw const FormatException('Конец реплики должен быть позже начала');
+    timed.add((
+      start: clock(match[1]!),
+      end: clock(match[2]!),
+      lines: lines.skip(index + 1).toList(),
+    ));
+    if (timed.length > maxVideoSubtitleCues) {
+      throw const FormatException('Больше 50000 реплик в одном файле');
     }
-    final payload = lines.skip(index + 1).join('\n');
+  }
+  if (timed.isEmpty) {
+    throw const FormatException('Блок субтитров без временного диапазона');
+  }
+  for (final (:start, :end, :lines) in timed) {
+    // Never on the screen: nothing to lose.
+    if (end <= start) continue;
+    final payload = lines.join('\n');
     if (payload.length > 20000) {
       throw const FormatException('Реплика больше 20000 знаков');
     }
@@ -228,9 +247,6 @@ VideoSubtitleDocument parseVideoSubtitles(VideoSubtitleParseRequest request) {
           clean,
         ),
       );
-    }
-    if (cues.length > maxVideoSubtitleCues) {
-      throw const FormatException('Больше 50000 реплик в одном файле');
     }
   }
   if (cues.isEmpty) throw const FormatException('В файле нет текстовых реплик');

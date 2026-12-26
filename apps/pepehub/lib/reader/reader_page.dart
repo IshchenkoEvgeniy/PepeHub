@@ -354,11 +354,11 @@ class _ReaderPageState extends State<ReaderPage>
           asset.hash,
           parsed,
           () => load(legacy: true, layout: 2),
-          previous: const ['fb2', 'txt'].contains(format)
+          previous: const ['fb2', 'txt', 'rtf'].contains(format)
               ? () => load(layout: 2)
               : null,
           prior: format == 'txt' ? () => load(layout: 3) : null,
-          sourceLayout: format == 'txt'
+          sourceLayout: const ['txt', 'rtf'].contains(format)
               ? (layout) => load(layout: layout)
               : null,
         );

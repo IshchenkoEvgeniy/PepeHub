@@ -104,7 +104,15 @@ String? bookResourcePath(String base, String href) {
       uri.path.startsWith('/')) {
     return null;
   }
-  final decoded = Uri.decodeComponent(uri.path);
+  final String decoded;
+  try {
+    decoded = Uri.decodeComponent(uri.path);
+  } on ArgumentError {
+    return null;
+  } on FormatException {
+    // «%F0%E8%F1.jpg»: a name in an old encoding is a missing resource.
+    return null;
+  }
   if (decoded.contains('\\') || decoded.contains('\u0000')) return null;
   final result = decoded.isEmpty
       ? base
@@ -218,15 +226,19 @@ EpubBook parseEpub(Uint8List bytes, {bool legacyProjection = false}) {
     }
     files[name] = entry;
   }
+  // The limit is for text, each file once: styles and notes are read again
+  // for every chapter, and pictures have a limit of their own.
   var decoded = 0;
-  Uint8List readBytes(String name) {
+  final counted = <String>{};
+  Uint8List readBytes(String name, {bool picture = false}) {
     final entry = files[name];
     if (entry == null || entry.file == null) {
       throw FormatException('В EPUB отсутствует $name');
     }
     const limit = 4 * 1024 * 1024;
+    final counts = !picture && !counted.contains(name);
     if (entry.uncompressedSize > limit ||
-        decoded + entry.uncompressedSize > 32 * 1024 * 1024) {
+        counts && decoded + entry.uncompressedSize > 32 * 1024 * 1024) {
       throw const FormatException('Раздел EPUB превышает 4 МБ');
     }
     final output = _LimitedBytes(limit);
@@ -242,7 +254,10 @@ EpubBook parseEpub(Uint8List bytes, {bool legacyProjection = false}) {
       output.add(raw.toUint8List());
     }
     final content = output.builder.takeBytes();
-    decoded += content.length;
+    if (counts) {
+      counted.add(name);
+      decoded += content.length;
+    }
     if (decoded > 32 * 1024 * 1024 ||
         content.length != entry.uncompressedSize ||
         getCrc32(content) != entry.crc32) {
@@ -402,14 +417,18 @@ EpubBook parseEpub(Uint8List bytes, {bool legacyProjection = false}) {
   final chapters = <EpubChapter>[];
   final footnoteTargets = <String, dom.Document>{};
   final pendingImages = <BookIllustration>[];
+  final styleCache = <String, String>{};
   final resourceCache = <String, Uint8List>{};
   var resourceBytes = 0;
   Uint8List? artwork(String path) {
     if (resourceCache.containsKey(path)) return resourceCache[path];
-    if (resourceBytes >= 12 * 1024 * 1024) return null;
+    // Asked before unpacking: what is not shown costs nothing.
+    if (resourceBytes + (files[path]?.uncompressedSize ?? 0) >
+        12 * 1024 * 1024) {
+      return null;
+    }
     try {
-      final bytes = readBytes(path);
-      if (resourceBytes + bytes.length > 12 * 1024 * 1024) return null;
+      final bytes = readBytes(path, picture: true);
       resourceBytes += bytes.length;
       return resourceCache[path] = bytes;
     } on FormatException {
@@ -458,7 +477,7 @@ EpubBook parseEpub(Uint8List bytes, {bool legacyProjection = false}) {
       final target = bookResourcePath(path, link.attributes['href'] ?? '');
       if (target == null || !files.containsKey(target)) continue;
       try {
-        styles.add(read(target));
+        styles.add(styleCache[target] ??= read(target));
       } on FormatException {
         /* Optional stylesheet. */
       }
@@ -739,7 +758,10 @@ EpubBook parseEpub(Uint8List bytes, {bool legacyProjection = false}) {
   Uint8List? cover;
   if (coverItem != null) {
     try {
-      cover = readBytes(resolve(coverItem.getAttribute('href') ?? ''));
+      cover = readBytes(
+        resolve(coverItem.getAttribute('href') ?? ''),
+        picture: true,
+      );
     } on FormatException {
       /* Optional artwork must not prevent reading. */
     }

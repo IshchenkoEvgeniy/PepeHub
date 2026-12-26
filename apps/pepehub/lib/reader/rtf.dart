@@ -10,6 +10,9 @@ bool _rtfLetter(int code) =>
 String rtfText(
   Uint8List bytes, {
   void Function(int start, int end, bool bold, bool italic)? onStyle,
+
+  /// «\» at the end of a line ends a paragraph, the way TextEdit writes it.
+  bool lineBreaks = true,
 }) {
   final source = latin1.decode(bytes);
   if (!source.startsWith(r'{\rtf1')) throw const FormatException('Это не RTF');
@@ -105,6 +108,10 @@ String rtfText(
     }
     if (!_rtfLetter(symbol.codeUnitAt(0))) {
       i++;
+      if (lineBreaks && (symbol == '\n' || symbol == '\r')) {
+        fallback = 0;
+        if (!skip) output.write('\n\n');
+      }
       if (symbol == '*') skip = true;
       if (symbol == '~') emit(' ');
       if (symbol == '_') emit('-');

@@ -173,6 +173,63 @@ class ReaderLinearRebase implements ReaderAnchorMap {
   }
 }
 
+/// The same text with other gaps between paragraphs (RTF line ends): a place
+/// is the count of characters before it, spaces aside.
+class ReaderSpacingRebase implements ReaderAnchorMap {
+  @override
+  final ReaderDocument before, after;
+  late final List<int> _before = _ink(before.texts.join()),
+      _after = _ink(after.texts.join());
+  ReaderSpacingRebase(this.before, this.after) {
+    final a = before.texts.join(), b = after.texts.join();
+    var same = _before.length == _after.length;
+    for (var i = 0; same && i < _before.length; i++) {
+      same = a.codeUnitAt(_before[i]) == b.codeUnitAt(_after[i]);
+    }
+    if (!same) throw StateError('Текст книги изменился');
+  }
+
+  /// Offsets of the characters that are not spaces.
+  static List<int> _ink(String text) => [
+    for (var i = 0; i < text.length; i++)
+      if (!_space(text.codeUnitAt(i))) i,
+  ];
+  static bool _space(int c) =>
+      c <= 0x20 ||
+      c == 0x85 ||
+      c == 0xA0 ||
+      c >= 0x2000 && c <= 0x200A ||
+      c == 0x2028 ||
+      c == 0x2029 ||
+      c == 0x202F ||
+      c == 0x205F ||
+      c == 0x3000 ||
+      c == 0xFEFF;
+
+  @override
+  ({int chapter, int offset}) at(int chapter, int offset) {
+    chapter = chapter.clamp(0, before.texts.length - 1);
+    final absolute =
+        before.starts[chapter] + offset.clamp(0, before.texts[chapter].length);
+    var low = 0, high = _before.length;
+    while (low < high) {
+      final middle = (low + high) >> 1;
+      if (_before[middle] < absolute) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    final place = low < _after.length
+        ? _after[low]
+        : after.starts.last + after.texts.last.length;
+    final next = after.starts
+        .lastIndexWhere((s) => s <= place)
+        .clamp(0, after.starts.length - 1);
+    return (chapter: next, offset: place - after.starts[next]);
+  }
+}
+
 class _ChainedRebase implements ReaderAnchorMap {
   final ReaderAnchorMap first, second;
   _ChainedRebase(this.first, this.second);
@@ -231,9 +288,15 @@ Future<void> migrateReaderLayout(
         : (previous == null ? next : await previous());
     if (!identical(layout2, next)) {
       try {
-        split = layout2.texts.join() == next.texts.join()
-            ? ReaderLinearRebase(layout2, next)
-            : ReaderParagraphRebase(layout2, next);
+        if (layout2.texts.join() == next.texts.join()) {
+          split = ReaderLinearRebase(layout2, next);
+        } else {
+          try {
+            split = ReaderParagraphRebase(layout2, next);
+          } on StateError {
+            split = ReaderSpacingRebase(layout2, next);
+          }
+        }
       } on StateError {
         // Unexpected text difference: keep anchors as they are rather than
         // blocking the book. Notes verify their quote before jumping.

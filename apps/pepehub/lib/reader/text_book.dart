@@ -24,7 +24,8 @@ import 'rtf.dart';
 /// 5: TXT headings require paragraph boundaries; restore paragraphs and styling.
 /// 6: single-line TXT paragraphs keep their original separator and exact text.
 /// 7: require indentation to distinguish single-line paragraphs from hard wraps.
-const currentBookLayout = 7;
+/// 8: RTF paragraphs ended by a backslash at the end of a line.
+const currentBookLayout = 8;
 
 Future<EpubBook> loadTextBook(
   String path,
@@ -993,6 +994,7 @@ EpubBook parseTextBook(
     final source = format == 'rtf'
         ? rtfText(
             bytes,
+            lineBreaks: layout >= 8,
             onStyle: (start, end, bold, italic) {
               if (styles.isNotEmpty &&
                   styles.last.end == start &&
