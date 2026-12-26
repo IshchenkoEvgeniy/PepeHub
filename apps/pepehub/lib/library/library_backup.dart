@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, visibleForTesting;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -99,6 +99,15 @@ class LibraryBackup {
   LibraryService get library => _service!;
   String get _trashRetention => profile.trashRetentionKey;
 
+  /// Limits of a copy. Every cover is a small picture; thousands of them
+  /// still make a large archive.
+  static const maxArchive = 512 * 1024 * 1024;
+  static const _maxFiles = 50001, _maxJson = 256 * 1024 * 1024;
+
+  /// Covers beyond this are left out: the cards matter more.
+  @visibleForTesting
+  int maxCovers = 384 * 1024 * 1024;
+
   Future<Directory> directory() async {
     final root = assets?.directory ?? await getApplicationSupportDirectory();
     return Directory(p.join(root.path, folder)).create(recursive: true);
@@ -136,8 +145,18 @@ class LibraryBackup {
         );
         continue;
       }
+      if (size + bytes.length > maxCovers || savedCovers.length >= _maxFiles) {
+        missingCovers.add(hash);
+        ErrorLog.record(
+          'Часть обложек не вошла в копию: они занимают больше '
+          '${maxCovers ~/ 1048576} МиБ',
+          null,
+          context: 'Резервная копия',
+          once: 'backup-covers-limit:$format',
+        );
+        continue;
+      }
       size += bytes.length;
-      if (size > 134217728) throw StateError('Обложки занимают больше 128 МиБ');
       archive.addFile(ArchiveFile('covers/$hash.png', bytes.length, bytes));
     }
     Map<String, dynamic> portable(Map<String, dynamic> state) => {
@@ -171,13 +190,13 @@ class LibraryBackup {
           ),
       }),
     );
-    if (json.length > 16777216) {
-      throw StateError('Данные библиотеки превышают 16 МиБ');
+    if (json.length > _maxJson) {
+      throw StateError('Данные библиотеки превышают 256 МиБ');
     }
     archive.addFile(ArchiveFile('library.json', json.length, json));
     // Covers make the archive large: packed off the screen's thread.
     final encoded = await compute(zipArchive, archive);
-    if (encoded.length > 134217728 || archive.files.length > 10001) {
+    if (encoded.length > maxArchive || archive.files.length > _maxFiles) {
       throw StateError('Библиотека превышает поддерживаемый размер копии');
     }
     return encoded;
@@ -204,11 +223,11 @@ class LibraryBackup {
   }
 
   LibraryBackupPreview inspect(Uint8List bytes) {
-    if (bytes.length > 134217728) {
-      throw const FormatException('Архив больше 128 МиБ');
+    if (bytes.length > maxArchive) {
+      throw const FormatException('Архив больше 512 МиБ');
     }
     final archive = ZipDecoder().decodeBytes(bytes, verify: true);
-    if (archive.files.length > 10001) {
+    if (archive.files.length > _maxFiles) {
       throw const FormatException('Слишком много файлов');
     }
     final covers = <String, Uint8List>{};
@@ -218,7 +237,7 @@ class LibraryBackup {
     for (final file in archive.files) {
       if (!file.isFile ||
           !names.add(file.name) ||
-          file.size > 16777216 ||
+          file.size > (file.name == 'library.json' ? _maxJson : 16777216) ||
           (file.name != 'library.json' &&
               !RegExp(r'^covers/[a-f0-9]{64}\.png$').hasMatch(file.name))) {
         throw const FormatException(
@@ -226,7 +245,7 @@ class LibraryBackup {
         );
       }
       size += file.size;
-      if (size > 150994944) {
+      if (size > maxArchive + _maxJson) {
         throw const FormatException('Распакованные данные слишком велики');
       }
       final content = Uint8List.fromList(file.content);

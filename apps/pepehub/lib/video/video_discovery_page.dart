@@ -325,19 +325,25 @@ class _VideoDiscoveryPageState extends State<VideoDiscoveryPage> {
     ];
     final target = await showDialog<VideoGroupProposal>(
       context: context,
-      builder: (context) => SimpleDialog(
+      builder: (context) => AlertDialog(
         title: Text('Объединить «${source.title}» с…'),
-        children: [
-          for (final group in targets)
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, group),
-              child: ListTile(
-                leading: Icon(videoGroupIcon(group.kind)),
-                title: Text(group.title),
-                subtitle: Text('${group.kind.label} · ${group.files.length}'),
+        contentPadding: const EdgeInsets.fromLTRB(0, 12, 0, 16),
+        content: SizedBox(
+          width: 420,
+          child: ListView.builder(
+            shrinkWrap: true,
+            itemCount: targets.length,
+            itemBuilder: (context, i) => ListTile(
+              contentPadding: const EdgeInsets.symmetric(horizontal: 24),
+              leading: Icon(videoGroupIcon(targets[i].kind)),
+              title: Text(targets[i].title),
+              subtitle: Text(
+                '${targets[i].kind.label} · ${targets[i].files.length}',
               ),
+              onTap: () => Navigator.pop(context, targets[i]),
             ),
-        ],
+          ),
+        ),
       ),
     );
     if (target == null || !mounted) return;

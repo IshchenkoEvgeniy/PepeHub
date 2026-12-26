@@ -371,6 +371,26 @@ class _MediaUpcomingPageState extends State<MediaUpcomingPage> {
           ),
           onTap: () => _open(e.item),
         );
+        Widget film((LibraryItem, DateTime) row) {
+          final (item, date) = row;
+          return ListTile(
+            key: ValueKey('media-upcoming-film:${item.id}'),
+            contentPadding: EdgeInsets.zero,
+            leading: MediaPoster(
+              path: widget.library.coverPath(item),
+              type: item.mediaType,
+              width: 36,
+            ),
+            title: Text(mediaDisplayTitle(item)),
+            trailing: Text(
+              _dayLabel(date, today),
+              style: TextStyle(color: palette.muted),
+            ),
+            onTap: () => _open(item),
+          );
+        }
+
+        final coming = upcoming.coming.take(200).toList();
         return Scaffold(
           appBar: AppBar(
             title: const Text('Скоро выйдет'),
@@ -383,84 +403,93 @@ class _MediaUpcomingPageState extends State<MediaUpcomingPage> {
               ),
             ],
           ),
-          body: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
-            children: [
-              if (progress != null) ...[
-                const LinearProgressIndicator(),
-                const SizedBox(height: 6),
-                Text(progress!, style: TextStyle(color: palette.muted)),
-              ],
-              SwitchListTile(
-                key: const ValueKey('media-upcoming-auto'),
-                contentPadding: EdgeInsets.zero,
-                value: auto,
-                title: const Text('Обновлять раз в день'),
-                subtitle: const Text(
-                  'При открытии «Медиа» данные выходящих сериалов и фильмов '
-                  'обновляются из интернета не чаще раза в сутки',
+          body: CustomScrollView(
+            slivers: [
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
+                sliver: SliverMainAxisGroup(
+                  slivers: [
+                    SliverList.list(
+                      children: [
+                        if (progress != null) ...[
+                          const LinearProgressIndicator(),
+                          const SizedBox(height: 6),
+                          Text(
+                            progress!,
+                            style: TextStyle(color: palette.muted),
+                          ),
+                        ],
+                        SwitchListTile(
+                          key: const ValueKey('media-upcoming-auto'),
+                          contentPadding: EdgeInsets.zero,
+                          value: auto,
+                          title: const Text('Обновлять раз в день'),
+                          subtitle: const Text(
+                            'При открытии «Медиа» данные выходящих сериалов и фильмов '
+                            'обновляются из интернета не чаще раза в сутки',
+                          ),
+                          onChanged: alerts
+                              ? null
+                              : (on) {
+                                  setState(() => auto = on);
+                                  widget.library.local.setMeta(
+                                    mediaUpcomingAutoKey,
+                                    on ? '1' : '0',
+                                  );
+                                },
+                        ),
+                        if (mediaEpisodeAlertsSupported)
+                          SwitchListTile(
+                            key: const ValueKey('media-upcoming-alerts'),
+                            contentPadding: EdgeInsets.zero,
+                            value: alerts,
+                            title: const Text('Уведомлять о новых сериях'),
+                            subtitle: const Text(
+                              'В день выхода серии сериала из библиотеки, кроме '
+                              'брошенных. Даты обновляются раз в день при открытии '
+                              '«Медиа»',
+                            ),
+                            onChanged: _setAlerts,
+                          ),
+                        if (upcoming.isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 32),
+                            child: Text(
+                              'Здесь появятся новые и будущие серии сериалов, '
+                              'заполненных из интернета. Нажмите «Обновить», чтобы '
+                              'подтянуть свежее расписание.',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(color: palette.muted),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (upcoming.fresh.isNotEmpty) ...[
+                      SliverToBoxAdapter(
+                        child: header('Вышло, ещё не смотрели'),
+                      ),
+                      SliverList.builder(
+                        itemCount: upcoming.fresh.length,
+                        itemBuilder: (_, i) => episode(upcoming.fresh[i]),
+                      ),
+                    ],
+                    if (coming.isNotEmpty) ...[
+                      SliverToBoxAdapter(child: header('Скоро')),
+                      SliverList.builder(
+                        itemCount: coming.length,
+                        itemBuilder: (_, i) => episode(coming[i]),
+                      ),
+                    ],
+                    if (upcoming.films.isNotEmpty) ...[
+                      SliverToBoxAdapter(child: header('Фильмы')),
+                      SliverList.builder(
+                        itemCount: upcoming.films.length,
+                        itemBuilder: (_, i) => film(upcoming.films[i]),
+                      ),
+                    ],
+                  ],
                 ),
-                onChanged: alerts
-                    ? null
-                    : (on) {
-                        setState(() => auto = on);
-                        widget.library.local.setMeta(
-                          mediaUpcomingAutoKey,
-                          on ? '1' : '0',
-                        );
-                      },
               ),
-              if (mediaEpisodeAlertsSupported)
-                SwitchListTile(
-                  key: const ValueKey('media-upcoming-alerts'),
-                  contentPadding: EdgeInsets.zero,
-                  value: alerts,
-                  title: const Text('Уведомлять о новых сериях'),
-                  subtitle: const Text(
-                    'В день выхода серии сериала из библиотеки, кроме '
-                    'брошенных. Даты обновляются раз в день при открытии '
-                    '«Медиа»',
-                  ),
-                  onChanged: _setAlerts,
-                ),
-              if (upcoming.isEmpty)
-                Padding(
-                  padding: const EdgeInsets.only(top: 32),
-                  child: Text(
-                    'Здесь появятся новые и будущие серии сериалов, '
-                    'заполненных из интернета. Нажмите «Обновить», чтобы '
-                    'подтянуть свежее расписание.',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: palette.muted),
-                  ),
-                ),
-              if (upcoming.fresh.isNotEmpty) ...[
-                header('Вышло, ещё не смотрели'),
-                for (final e in upcoming.fresh) episode(e),
-              ],
-              if (upcoming.coming.isNotEmpty) ...[
-                header('Скоро'),
-                for (final e in upcoming.coming.take(200)) episode(e),
-              ],
-              if (upcoming.films.isNotEmpty) ...[
-                header('Фильмы'),
-                for (final (item, date) in upcoming.films)
-                  ListTile(
-                    key: ValueKey('media-upcoming-film:${item.id}'),
-                    contentPadding: EdgeInsets.zero,
-                    leading: MediaPoster(
-                      path: widget.library.coverPath(item),
-                      type: item.mediaType,
-                      width: 36,
-                    ),
-                    title: Text(mediaDisplayTitle(item)),
-                    trailing: Text(
-                      _dayLabel(date, today),
-                      style: TextStyle(color: palette.muted),
-                    ),
-                    onTap: () => _open(item),
-                  ),
-              ],
             ],
           ),
         );

@@ -147,47 +147,58 @@ class _FranchiseEditDialogState extends State<_FranchiseEditDialog> {
       title: Text(current == null ? 'Во франшизу' : 'Франшиза'),
       content: SizedBox(
         width: 520,
-        child: ListView(
+        child: CustomScrollView(
           shrinkWrap: true,
-          children: [
-            Text(
-              'Франшиза объединяет несколько сериалов и фильмов одной строкой '
-              'библиотеки. Оценки, сезоны и даты у них остаются свои.',
-              style: TextStyle(color: palette.muted),
-            ),
-            const SizedBox(height: 12),
-            TextField(
-              key: const ValueKey('media-franchise-name'),
-              controller: name,
-              decoration: const InputDecoration(labelText: 'Название франшизы'),
-              onChanged: (_) => setState(() {}),
-            ),
-            if (current == null && existing.isNotEmpty) ...[
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 6,
-                runSpacing: 6,
-                children: [
-                  for (final e in existing.entries)
-                    ChoiceChip(
-                      label: Text(e.value),
-                      selected: id == e.key,
-                      onSelected: (_) => setState(() {
-                        id = e.key;
-                        name.text = e.value;
-                      }),
-                    ),
+          slivers: [
+            SliverList.list(
+              children: [
+                Text(
+                  'Франшиза объединяет несколько сериалов и фильмов одной строкой '
+                  'библиотеки. Оценки, сезоны и даты у них остаются свои.',
+                  style: TextStyle(color: palette.muted),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('media-franchise-name'),
+                  controller: name,
+                  decoration: const InputDecoration(
+                    labelText: 'Название франшизы',
+                  ),
+                  onChanged: (_) => setState(() {}),
+                ),
+                if (current == null && existing.isNotEmpty) ...[
+                  const SizedBox(height: 8),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (final e in existing.entries)
+                        ChoiceChip(
+                          label: Text(e.value),
+                          selected: id == e.key,
+                          onSelected: (_) => setState(() {
+                            id = e.key;
+                            name.text = e.value;
+                          }),
+                        ),
+                    ],
+                  ),
                 ],
-              ),
-            ],
-            if (others.isNotEmpty) ...[
-              const SizedBox(height: 12),
-              Text(
-                alike > 0 ? 'Добавить вместе' : 'Добавить другие',
-                style: Theme.of(context).textTheme.titleSmall,
-              ),
-              for (final m in shown)
-                CheckboxListTile(
+                if (others.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Text(
+                    alike > 0 ? 'Добавить вместе' : 'Добавить другие',
+                    style: Theme.of(context).textTheme.titleSmall,
+                  ),
+                ],
+              ],
+            ),
+            // The whole library may be listed here.
+            SliverList.builder(
+              itemCount: shown.length,
+              itemBuilder: (context, i) {
+                final m = shown[i];
+                return CheckboxListTile(
                   key: ValueKey('media-franchise-member:${m.first.id}'),
                   contentPadding: EdgeInsets.zero,
                   dense: true,
@@ -204,13 +215,16 @@ class _FranchiseEditDialogState extends State<_FranchiseEditDialog> {
                         'франшиза «${mediaFranchiseName(m.first)}»',
                     ].join(' · '),
                   ),
-                ),
-              if (!showAll && others.length > shown.length)
-                TextButton(
+                );
+              },
+            ),
+            if (!showAll && others.length > shown.length)
+              SliverToBoxAdapter(
+                child: TextButton(
                   onPressed: () => setState(() => showAll = true),
                   child: Text('Показать всю библиотеку: ${others.length}'),
                 ),
-            ],
+              ),
           ],
         ),
       ),
@@ -297,41 +311,42 @@ class MediaFranchisePage extends StatelessWidget {
             ),
           ],
         ),
-        body: ListView(
+        body: ListView.builder(
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-          children: [
-            for (final m in members)
-              MediaLibraryRow(
-                library: library,
-                item: m.first,
-                title: m.name,
-                subtitle: m.cycle
-                    ? [
-                        mediaLibraryTypes[m.first.mediaType] ?? '',
-                        'сезонов: ${m.entries.length}',
-                        'просмотрено ${m.entries.where((e) => mediaStatus(e.item) == 'finished').length}',
-                      ].join(' · ')
-                    : null,
-                showRating: !m.cycle,
-                trailing: const Icon(Icons.chevron_right),
-                onTap: () => Navigator.push<void>(
-                  context,
-                  MaterialPageRoute(
-                    builder: (_) => m.cycle
-                        ? MediaCyclePage(
-                            library: library,
-                            cycleKey: librarySeriesKey(m.first),
-                            openFiles: openFiles,
-                          )
-                        : MediaWorkPage(
-                            library: library,
-                            id: m.first.id,
-                            openFiles: openFiles,
-                          ),
-                  ),
+          itemCount: members.length,
+          itemBuilder: (context, i) {
+            final m = members[i];
+            return MediaLibraryRow(
+              library: library,
+              item: m.first,
+              title: m.name,
+              subtitle: m.cycle
+                  ? [
+                      mediaLibraryTypes[m.first.mediaType] ?? '',
+                      'сезонов: ${m.entries.length}',
+                      'просмотрено ${m.entries.where((e) => mediaStatus(e.item) == 'finished').length}',
+                    ].join(' · ')
+                  : null,
+              showRating: !m.cycle,
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () => Navigator.push<void>(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => m.cycle
+                      ? MediaCyclePage(
+                          library: library,
+                          cycleKey: librarySeriesKey(m.first),
+                          openFiles: openFiles,
+                        )
+                      : MediaWorkPage(
+                          library: library,
+                          id: m.first.id,
+                          openFiles: openFiles,
+                        ),
                 ),
               ),
-          ],
+            );
+          },
         ),
       );
     },

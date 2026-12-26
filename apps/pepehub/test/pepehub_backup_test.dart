@@ -18,6 +18,7 @@ import 'package:pepehub/recommendations/recommendation_store.dart';
 import 'package:pepehub/statistics/statistics_exchange.dart';
 import 'package:pepehub/video/media_library.dart';
 import 'package:pepehub/video/models.dart';
+import 'package:pepehub/video/video_covers.dart';
 import 'package:pepehub/video/video_repository.dart';
 import 'package:pepehub/vocabulary/vocabulary_repository.dart';
 
@@ -202,6 +203,63 @@ void main() {
     final restored = (await VideoRepository(pc.local).intervals()).single;
     expect(restored.id, interval.id);
     expect(restored.toJson(), interval.toJson());
+  });
+
+  test('playlists, watched marks and own folder covers come back', () async {
+    final root = await Directory.systemTemp.createTemp('pepehub-backup-');
+    addTearDown(() => root.delete(recursive: true));
+    final phone = _Device(Directory('${root.path}/phone'));
+    addTearDown(phone.close);
+    final videos = VideoRepository(phone.local);
+    Future<VideoItem> show(VideoRepository to) => to.addSources(
+      title: 'Сериал',
+      discoveryKey: 'series:show',
+      sources: const [
+        VideoSourceDraft('C:/s/1.mp4', '1'),
+        VideoSourceDraft('C:/s/2.mp4', '2'),
+      ],
+    );
+    final item = await show(videos);
+    final lesson = (await videos.lessons()).first;
+    await videos.setLearningState(lesson, manualComplete: true);
+    await videos.createPlaylist(
+      'Вечер',
+      section: 'video',
+      entries: [lesson.id],
+    );
+    final png = await File(
+      'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png',
+    ).readAsBytes();
+    final phoneCovers = VideoCovers(directory: Directory('${root.path}/c1'));
+    await videos.setCover(item.id, await phoneCovers.saveRaw(png));
+    final bytes = await PepeHubBackup(
+      phone.local,
+      assets: phone.assets,
+      videoCovers: phoneCovers,
+    ).create(device: 'Телефон');
+
+    final pc = _Device(Directory('${root.path}/pc'));
+    addTearDown(pc.close);
+    // The same folder, found anew on this device.
+    final there = VideoRepository(pc.local);
+    await show(there);
+    final covers = VideoCovers(directory: Directory('${root.path}/c2'));
+    final backup = PepeHubBackup(
+      pc.local,
+      assets: pc.assets,
+      videoCovers: covers,
+    );
+    await backup.restore(
+      backup.inspect(bytes),
+      sections: PepeHubBackupSection.values.toSet(),
+    );
+    expect((await there.playlists()).single.entries, [lesson.id]);
+    expect(
+      (await there.allLearningStates()).values.single.manualCompletedAt,
+      isNotNull,
+    );
+    final restored = covers.file((await there.items()).single.cover)!;
+    expect(await restored.readAsBytes(), png);
   });
 
   test('a long history does not stop the backup', () async {

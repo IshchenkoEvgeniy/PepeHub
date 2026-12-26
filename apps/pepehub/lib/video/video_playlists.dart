@@ -126,30 +126,33 @@ class _PlaylistChoiceDialog extends StatelessWidget {
     title: const Text('Добавить в плейлист'),
     content: SizedBox(
       width: 420,
-      child: ListView(
+      child: ListView.builder(
         shrinkWrap: true,
-        children: [
-          ListTile(
-            leading: const Icon(Icons.add),
-            title: const Text('Новый плейлист…'),
-            onTap: () async {
-              final title = await askPlaylistTitle(context);
-              if (title != null && context.mounted) {
-                Navigator.pop(context, (id: null, title: title));
-              }
-            },
-          ),
-          for (final playlist in playlists)
-            ListTile(
-              leading: const Icon(Icons.playlist_play),
-              title: Text(playlist.title),
-              subtitle: Text('Файлов: ${playlist.entries.length}'),
-              onTap: () => Navigator.pop(context, (
-                id: playlist.id,
-                title: playlist.title,
-              )),
-            ),
-        ],
+        itemCount: playlists.length + 1,
+        itemBuilder: (context, i) {
+          if (i == 0) {
+            return ListTile(
+              leading: const Icon(Icons.add),
+              title: const Text('Новый плейлист…'),
+              onTap: () async {
+                final title = await askPlaylistTitle(context);
+                if (title != null && context.mounted) {
+                  Navigator.pop(context, (id: null, title: title));
+                }
+              },
+            );
+          }
+          final playlist = playlists[i - 1];
+          return ListTile(
+            leading: const Icon(Icons.playlist_play),
+            title: Text(playlist.title),
+            subtitle: Text('Файлов: ${playlist.entries.length}'),
+            onTap: () => Navigator.pop(context, (
+              id: playlist.id,
+              title: playlist.title,
+            )),
+          );
+        },
       ),
     ),
     actions: [

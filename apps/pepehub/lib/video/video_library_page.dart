@@ -188,8 +188,22 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
     );
   }
 
+  Timer? _searchDelay;
+
+  /// A large list is rebuilt when the typing pauses, not on every letter.
+  void _search(String value) {
+    _searchDelay?.cancel();
+    void apply() {
+      if (mounted) setState(() => query = value.trim());
+    }
+
+    if (lessons.length < 1000) return apply();
+    _searchDelay = Timer(const Duration(milliseconds: 200), apply);
+  }
+
   @override
   void dispose() {
+    _searchDelay?.cancel();
     _brokenReload?.cancel();
     if (widget.thumbnails?.onUnreadable == _unreadable) {
       widget.thumbnails?.onUnreadable = null;
@@ -1715,8 +1729,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                                   ? 'Песня, исполнитель или альбом'
                                   : 'Поиск в медиа',
                             ),
-                            onChanged: (value) =>
-                                setState(() => query = value.trim()),
+                            onChanged: _search,
                           ),
                           if (continueEntries.isNotEmpty)
                             _continueShelf(context, continueEntries),

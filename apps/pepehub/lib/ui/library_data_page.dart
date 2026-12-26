@@ -330,8 +330,8 @@ class _LibraryDataPageState extends State<LibraryDataPage> {
   }
 
   Future<String?> _restore(File file) async {
-    if (await file.length() > 134217728) {
-      throw StateError('Архив больше 128 МиБ');
+    if (await file.length() > LibraryBackup.maxArchive) {
+      throw StateError('Архив больше 512 МиБ');
     }
     final preview = storage.inspect(await file.readAsBytes());
     final existing = (await widget.library.repository.entries()).keys.toSet();

@@ -75,6 +75,46 @@ void main() {
     expect(await cover.readAsBytes(), image);
   });
 
+  test('a library with long reviews still fits the copy', () async {
+    final review = 'я' * 900000;
+    for (var i = 0; i < 11; i++) {
+      await library.add(
+        personalLibraryItem(uuid.v4(), 'book', {
+          'title': 'Книга $i',
+          'status': 'finished',
+          'review': review,
+        }),
+        '',
+      );
+    }
+    final backup = LibraryBackup(library);
+    final preview = backup.inspect(await backup.create());
+    expect(preview.cards, hasLength(11));
+    expect(preview.cards.values.first.item.values['review'], review);
+  });
+
+  test('covers over the limit are left out, the cards are saved', () async {
+    final image = await File(
+      'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png',
+    ).readAsBytes();
+    final hash = sha256.convert(image).toString();
+    final cover = File(library.covers!.path(hash));
+    await cover.parent.create(recursive: true);
+    await cover.writeAsBytes(image);
+    await library.add(
+      personalLibraryItem(uuid.v4(), 'book', {
+        'title': 'С обложкой',
+        'status': 'finished',
+        'cover': 'pepehub-cover:$hash',
+      }),
+      '',
+    );
+    final backup = LibraryBackup(library)..maxCovers = image.length - 1;
+    final preview = backup.inspect(await backup.create());
+    expect(preview.cards, hasLength(1));
+    expect(preview.covers, isEmpty);
+  });
+
   test('a damaged cover is left out, the rest is saved', () async {
     final hash = 'b' * 64;
     final cover = File(library.covers!.path(hash));

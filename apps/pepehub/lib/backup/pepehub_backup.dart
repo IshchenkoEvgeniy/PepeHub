@@ -10,16 +10,19 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
 import '../data/repository.dart';
+import '../library/cover_sync.dart';
 import '../library/library_backup.dart';
 import '../media/asset_store.dart';
 import '../statistics/statistics_exchange.dart';
+import '../video/video_covers.dart';
+import '../video/video_repository.dart';
 
 /// The parts of a full backup, in the order they are listed.
 enum PepeHubBackupSection {
   library('Библиотека книг', 'library.zip'),
   media('Медиатека', 'media.zip'),
   recommendations('Рекомендации', 'recommendations.zip'),
-  notes('Словарь и заметки', 'notes.json'),
+  notes('Словарь, заметки и плейлисты', 'notes.json'),
   statistics('Статистика', 'statistics.json'),
   settings('Настройки', 'settings.json');
 
@@ -27,13 +30,16 @@ enum PepeHubBackupSection {
   const PepeHubBackupSection(this.label, this.file);
 }
 
-/// Records of the «Словарь и заметки» part: vocabulary cards, notes and
-/// bookmarks of audiobooks, notes on videos.
+/// Records of the «Словарь, заметки и плейлисты» part: vocabulary cards, notes and
+/// bookmarks of audiobooks, notes on videos, playlists and the marks
+/// «Просмотрено» and «Понято» of files.
 const backupNoteRecordTypes = [
   'vocabulary_card',
   'audio_note',
   'audio_bookmark',
   'video_annotation',
+  'video_playlist',
+  'video_learning',
 ];
 
 /// Notes, highlights and bookmarks made in the reader; bookmarks belong to
@@ -85,7 +91,8 @@ const backupSettingKeys = {
 };
 
 const _format = 'pepehub-backup';
-const _maxArchive = 512 * 1024 * 1024;
+// Three catalogs, each up to its own limit in practice far below it.
+const _maxArchive = 1024 * 1024 * 1024;
 const _maxPart = 512 * 1024 * 1024;
 
 /// What a full backup holds, read without changing anything.
@@ -112,13 +119,15 @@ class PepeHubBackup {
   final Repository repository;
   final LibraryBackup? library, media, recommendations;
   final AssetStore? assets;
+  final VideoCovers videoCovers;
   PepeHubBackup(
     this.repository, {
     this.library,
     this.media,
     this.recommendations,
     this.assets,
-  });
+    VideoCovers? videoCovers,
+  }) : videoCovers = videoCovers ?? VideoCovers.instance;
 
   static const fileStem = 'PepeHub-backup';
   static const _beforeRestore = 'перед восстановлением';
@@ -220,7 +229,7 @@ class PepeHubBackup {
     // Packing takes seconds on a large library: off the screen's thread.
     final encoded = await compute(zipArchive, archive);
     if (encoded.length > _maxArchive) {
-      throw StateError('Резервная копия больше 512 МиБ');
+      throw StateError('Резервная копия больше 1 ГиБ');
     }
     return encoded;
   }
@@ -249,14 +258,74 @@ class PepeHubBackup {
       'version': 1,
       'records': records,
       'metadata': await repository.metadataPrefixes(backupNoteMetaPrefixes),
+      'videoCovers': await _videoCovers(),
     };
+  }
+
+  static const _maxVideoCovers = 64 * 1024 * 1024;
+
+  /// Pictures the user chose for folders and videos, by item. The key finds
+  /// the same folder again when it was added anew.
+  Future<List<Map<String, dynamic>>> _videoCovers() async {
+    final covers = <Map<String, dynamic>>[];
+    var size = 0;
+    for (final row
+        in await repository.db
+            .customSelect(
+              "SELECT id,json_extract(payload,'\$.cover') AS cover,"
+              "json_extract(payload,'\$.discoveryKey') AS key FROM records "
+              "WHERE type='video_item' AND deleted=0 AND json_valid(payload) "
+              "AND json_extract(payload,'\$.cover') IS NOT NULL ORDER BY id",
+            )
+            .get()) {
+      await videoCovers.ready();
+      final file = videoCovers.file(row.readNullable<String>('cover'));
+      if (file == null || !await file.exists()) continue;
+      size += await file.length();
+      if (size > _maxVideoCovers) break;
+      covers.add({
+        'item': row.read<String>('id'),
+        'key': ?row.readNullable<String>('key'),
+        'png': base64Encode(await file.readAsBytes()),
+      });
+    }
+    return covers;
+  }
+
+  /// Own covers come back to folders that have none now.
+  Future<void> _restoreVideoCovers(Object? saved) async {
+    if (saved is! List || saved.isEmpty) return;
+    final videos = VideoRepository(repository);
+    final items = await videos.items();
+    for (final raw in saved) {
+      if (raw is! Map || raw['png'] is! String) continue;
+      final item =
+          items.where((item) => item.id == raw['item']).firstOrNull ??
+          items
+              .where(
+                (item) => raw['key'] != null && item.discoveryKey == raw['key'],
+              )
+              .firstOrNull;
+      if (item == null) continue;
+      await videoCovers.ready();
+      final current = videoCovers.file(item.cover);
+      if (current != null && await current.exists()) continue;
+      final Uint8List png;
+      try {
+        png = base64Decode(raw['png'] as String);
+      } on FormatException {
+        continue;
+      }
+      if (!CoverSync.validPng(png)) continue;
+      await videos.setCover(item.id, await videoCovers.saveRaw(png));
+    }
   }
 
   /// Reads [bytes] and checks every part, so a damaged copy is refused
   /// before anything is changed.
   PepeHubBackupPreview inspect(Uint8List bytes) {
     if (bytes.length > _maxArchive) {
-      throw const FormatException('Архив больше 512 МиБ');
+      throw const FormatException('Архив больше 1 ГиБ');
     }
     final archive = ZipDecoder().decodeBytes(bytes, verify: true);
     final known = {for (final s in PepeHubBackupSection.values) s.file: s};
@@ -360,7 +429,9 @@ class PepeHubBackup {
       );
     }
     if (chosen.contains(PepeHubBackupSection.notes)) {
-      await _restoreNotes(_json(preview, PepeHubBackupSection.notes));
+      final notes = _json(preview, PepeHubBackupSection.notes);
+      await _restoreNotes(notes);
+      await _restoreVideoCovers(notes['videoCovers']);
     }
     if (chosen.contains(PepeHubBackupSection.statistics)) {
       final exchange = StatisticsExchange(repository, limited: false);
