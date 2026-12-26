@@ -34,6 +34,7 @@ Future<void> saveAudioSidecar(AssetStore assets, AudioFolder root) async {
   );
   final ids = (catalog['bookIds'] as List).cast<String>().toSet();
   final books = <Map<String, dynamic>>[];
+  final covers = <(Map<String, dynamic>, File, int)>[];
   for (final id in ids) {
     final record = await repository.record(id);
     final tracks = await assets.audioTracks(id);
@@ -45,11 +46,7 @@ Future<void> saveAudioSidecar(AssetStore assets, AudioFolder root) async {
         .get();
     final cover = await repository.meta('audio-cover:$id');
     final coverFile = cover == null ? null : File(cover);
-    books.add({
-      if (coverFile != null &&
-          await coverFile.exists() &&
-          await coverFile.length() <= 2 * 1024 * 1024)
-        'cover': base64Encode(await coverFile.readAsBytes()),
+    final book = <String, dynamic>{
       'bookmarks': [
         for (final b in await AudioJournal(
           repository,
@@ -69,11 +66,16 @@ Future<void> saveAudioSidecar(AssetStore assets, AudioFolder root) async {
           {'id': t.id, 'name': t.filename, 'bytes': t.bytes},
       ],
       'progress': progress.map((r) => r.data).toList(),
-    });
+    };
+    books.add(book);
+    if (coverFile != null && await coverFile.exists()) {
+      final size = await coverFile.length();
+      if (size <= 2 * 1024 * 1024) covers.add((book, coverFile, size));
+    }
   }
   final sessions = (await repository.records('session'))
       .where((s) => ids.contains(s.payload?['bookId']));
-  final json = jsonEncode({
+  String encode() => jsonEncode({
     'format': 'pepehub-library-snapshot',
     'version': 1,
     'createdAt': DateTime.now().toUtc().toIso8601String(),
@@ -83,9 +85,21 @@ Future<void> saveAudioSidecar(AssetStore assets, AudioFolder root) async {
       for (final s in sessions) {'id': s.id, 'data': s.payload},
     ],
   });
-  if (utf8.encode(json).length > 16 * 1024 * 1024) {
+  const limit = 16 * 1024 * 1024;
+  var json = encode();
+  var size = utf8.encode(json).length;
+  if (size > limit) {
     throw StateError('Снимок превышает 16 МиБ; данные остаются в приложении');
   }
+  // Covers take the room that is left: places and notes matter more.
+  covers.sort((a, b) => a.$3.compareTo(b.$3));
+  for (final (book, file, _) in covers) {
+    final cover = base64Encode(await file.readAsBytes());
+    size += cover.length + '"cover":"",'.length;
+    if (size > limit) break;
+    book['cover'] = cover;
+  }
+  if (covers.isNotEmpty) json = encode();
   if (root.root!.startsWith('content://')) {
     await audioFolderChannel.invokeMethod<void>('snapshot', {
       'root': root.root,

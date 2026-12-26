@@ -902,8 +902,9 @@ class VideoPlaybackController extends ChangeNotifier {
       await engine.pause();
       _inactiveSince ??= nowMonotonic();
       await afterPaused?.call();
-      await _persist();
-      if (current != null) {
+      // Also asked by an audiobook that takes the sound: a file replaced
+      // meanwhile must not keep it from starting.
+      if (await _persistLeaving() && current != null) {
         await _event(current!, 'pause', positionMs);
       }
     } finally {

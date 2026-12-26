@@ -57,8 +57,8 @@ class MusicTags {
 }
 
 /// Tags of [lesson]'s file: Android's own reader for a document URI, the
-/// file's own frames for a local path. Null for a stream or a failure:
-/// tags are optional.
+/// file's own frames for a local path. Null for a stream or a file without
+/// tags; throws when the file could not be read.
 Future<MusicTags?> readLessonTags(VideoLesson lesson) async {
   if (lesson.isRemote) return null;
   try {
@@ -81,6 +81,10 @@ Future<MusicTags?> readLessonTags(VideoLesson lesson) async {
         ? File.fromUri(Uri.parse(lesson.source)).path
         : lesson.source;
     return await readMusicTagsFile(path);
+  } on FileSystemException {
+    rethrow;
+  } on PlatformException {
+    rethrow;
   } catch (_) {
     return null;
   }

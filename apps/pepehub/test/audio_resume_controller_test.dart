@@ -522,6 +522,38 @@ void main() {
       expect(h.controller.position.inMilliseconds, 40000);
     },
   );
+  test('a book that does not open is not mixed with the one before', () async {
+    await h.controller.play();
+    await h.repo.put('book', 'other', {'title': 'Other', 'format': 'audio'});
+    for (final (sql, values) in [
+      ('INSERT INTO audio_editions VALUES(?,?,1)', ['edition-b', 'other']),
+      (
+        'INSERT INTO local_assets VALUES(?,?,?,?,?,?)',
+        ['track-b', 'other', 'b.mp3', '${h.root.path}/b.mp3', 'hash-b', 4],
+      ),
+      (
+        'INSERT INTO audio_resources VALUES(?,?,?)',
+        ['hash-b', '${h.root.path}/b.mp3', 4],
+      ),
+      (
+        'INSERT INTO audio_tracks VALUES(?,?,?,?,?,?)',
+        ['track-b', 'edition-b', 'hash-b', 0, 'B', 100000],
+      ),
+    ]) {
+      await h.db.customStatement(sql, values);
+    }
+    final asset = (await h.assets.audioTracks('other')).single;
+    await h.controller.open(asset, 'Other');
+    expect(h.controller.error, contains('Источник недоступен'));
+    expect(h.controller.current!.bookId, 'other');
+    expect(h.controller.title, 'Other');
+    expect(h.controller.progressEditionId, 'edition-b');
+    expect((await h.progress()).locator.trackId, 'track1');
+    await File('${h.root.path}/b.mp3').writeAsBytes([73, 68, 51, 0]);
+    await h.controller.open(asset, 'Other');
+    expect(h.controller.error, isEmpty);
+    expect(h.controller.canPlay, isTrue);
+  });
   test('missing preceding source keeps the original checkpoint and pending return for retry', () async {
     await h.controller.play();
     h.controller.setSleepTimer(1);

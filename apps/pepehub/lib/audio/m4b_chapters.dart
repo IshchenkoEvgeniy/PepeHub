@@ -133,8 +133,23 @@ Future<List<BookChapter>> parseChapterMovie(
       );
       offset += length;
     }
-    return _ordered(chapters);
+    final short = _ordered(chapters);
+    // One byte holds the count: a longer book has the rest in the track.
+    if (count < 255) return short;
+    try {
+      final full = await _trackChapters(moov, read);
+      return full.length > short.length ? full : short;
+    } catch (_) {
+      return short;
+    }
   }
+  return _trackChapters(moov, read);
+}
+
+Future<List<BookChapter>> _trackChapters(
+  Uint8List moov,
+  Future<Uint8List> Function(int, int) read,
+) async {
   // QuickTime chapter track referenced by tref/chap, not an arbitrary subtitle track.
   final tracks = _boxes(moov)
       .where((b) => b.type == 'trak')

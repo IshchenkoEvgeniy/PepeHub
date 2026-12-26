@@ -194,8 +194,11 @@ class MusicTagCache {
     }
     return {
       for (final lesson in lessons)
+        // A row without tags or the mark is of an older version, which saved
+        // a failure to read the same way.
         if (stored[lesson.id] case final row?
-            when row['v'] == lesson.mediaVersion)
+            when row['v'] == lesson.mediaVersion &&
+                (row['x'] is Map || row['none'] == true))
           lesson.id: row['x'] is Map
               ? MusicTags.fromJson(row['x'] as Map)
               : null,
@@ -217,7 +220,10 @@ class MusicTagCache {
       for (final MapEntry(key: lesson, value: tags) in read.entries)
         lesson.id: {
           'v': lesson.mediaVersion,
-          if (tags != null && !tags.isEmpty) 'x': tags.toJson(),
+          if (tags != null && !tags.isEmpty)
+            'x': tags.toJson()
+          else
+            'none': true,
         },
     };
     await repository.setMeta('$prefix$itemId', jsonEncode(next));
@@ -234,6 +240,10 @@ class MusicTagScanner {
   final progress = ValueNotifier<(int, int)?>(null);
   Future<bool>? _running;
   bool _cancelled = false, _disposed = false;
+
+  /// Files that could not be read: asked again by the next scanner, not on
+  /// every update of the list.
+  final _failed = <(String, String)>{};
 
   /// Reads [lessons] missing from [known]; calls [onBatch] after each saved
   /// batch. True when something new was read.
@@ -256,12 +266,13 @@ class MusicTagScanner {
         if (lesson.isAudio &&
             lesson.available &&
             !lesson.isRemote &&
-            !known.containsKey(lesson.id))
+            !known.containsKey(lesson.id) &&
+            !_failed.contains((lesson.id, lesson.mediaVersion)))
           lesson,
     ];
     if (missing.isEmpty) return false;
     _cancelled = false;
-    var done = 0;
+    var done = 0, found = false;
     final batch = <String, Map<VideoLesson, MusicTags?>>{};
     Future<void> flush() async {
       final read = <String, MusicTags?>{};
@@ -279,13 +290,13 @@ class MusicTagScanner {
     progress.value = (0, missing.length);
     for (final lesson in missing) {
       if (_cancelled) break;
-      MusicTags? tags;
       try {
-        tags = await read(lesson);
+        final tags = await read(lesson);
+        (batch[lesson.itemId] ??= {})[lesson] = tags;
+        found = true;
       } catch (_) {
-        tags = null;
+        _failed.add((lesson.id, lesson.mediaVersion));
       }
-      (batch[lesson.itemId] ??= {})[lesson] = tags;
       done++;
       if (_disposed) break;
       progress.value = (done, missing.length);
@@ -296,7 +307,7 @@ class MusicTagScanner {
       }
     }
     await flush();
-    return done > 0;
+    return found;
   }
 
   void cancel() => _cancelled = true;

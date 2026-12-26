@@ -812,17 +812,23 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
       await _stop();
       _loadingSource = true;
       _ready = false;
-      title = bookTitle;
-      artwork = null;
       final saved = await audioLibrary.progressForTrack(asset.id);
-      _tracks = await assets.audioTracks(
+      final tracks = await assets.audioTracks(
         asset.bookId,
         editionId: saved.locator.editionId,
       );
+      final durations = await audioLibrary.durations(saved.locator.editionId);
+      // All at once: a book that fails to open below must not keep the place
+      // of the one before.
+      title = bookTitle;
+      artwork = null;
+      _tracks = tracks;
       _durations
         ..clear()
-        ..addAll(await audioLibrary.durations(saved.locator.editionId));
+        ..addAll(durations);
       _activeIndex = _tracks.indexWhere((t) => t.id == saved.locator.trackId);
+      _locator = _activeIndex < 0 ? null : saved.locator;
+      _commandCheckpoint = _activeIndex < 0 ? null : saved;
       if (_activeIndex < 0) {
         throw StateError('Сохранённый трек отсутствует в составе книги');
       }
@@ -831,8 +837,6 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
           'Источник недоступен. Подключите папку повторно в карточке книги.',
         );
       }
-      _locator = saved.locator;
-      _commandCheckpoint = saved;
       artwork = await ArtworkStore(assets).load(asset.bookId);
       final items = _tracks
           .map(
