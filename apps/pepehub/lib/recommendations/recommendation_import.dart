@@ -57,11 +57,15 @@ class ImportedRecommendation {
 
   /// A key that is equal for the same author, series or book written in a
   /// different case, with ё, or with the name and surname swapped.
-  String get key => switch (kind) {
-    'author' => 'author:${(authorWords(author).toList()..sort()).join(' ')}',
-    _ =>
-      '$kind:${normalizedTitle(title)}:${(authorWords(author).toList()..sort()).join(' ')}',
-  };
+  String get key {
+    final words = (authorWords(author).toList()..sort()).join(' ');
+    // A name of signs alone («???») is compared as written: nothing left of
+    // it must not make it equal to every other such name.
+    final name = words.isEmpty ? author.trim().toLowerCase() : words;
+    if (kind == 'author') return 'author:$name';
+    final plain = normalizedTitle(title);
+    return '$kind:${plain.isEmpty ? title.trim().toLowerCase() : plain}:$name';
+  }
 }
 
 const _remarks = {
@@ -100,10 +104,7 @@ List<ImportedRecommendation> parseRecommendationList(String text) {
         .where((l) => l.isNotEmpty)
         .toList(),
   );
-  // «26 Нортон Андре» is numbered only when the list as a whole is: then a
-  // number followed by a space is a position, not part of «451 градус…».
-  final numbered =
-      lines.where((l) => _leadingNumber.hasMatch(l)).length * 2 >= lines.length;
+  final numbered = _isNumbered(lines);
   final result = <ImportedRecommendation>[];
   for (final original in lines) {
     var line = original;
@@ -117,6 +118,24 @@ List<ImportedRecommendation> parseRecommendationList(String text) {
   return result;
 }
 
+int? _numberOf(String line) => _leadingNumber.hasMatch(line)
+    ? int.parse(RegExp(r'\d+').firstMatch(line)![0]!)
+    : null;
+
+/// «26 Нортон Андре» is numbered only when the list as a whole is: then a
+/// number followed by a space is a position, not part of «451 градус…».
+/// Positions go up one by one, or nearly so when lines are missing.
+bool _isNumbered(List<String> lines) {
+  final numbers = [for (final line in lines) ?_numberOf(line)];
+  if (numbers.length < 2 || numbers.length * 2 < lines.length) return false;
+  var steps = 0;
+  for (var i = 1; i < numbers.length; i++) {
+    final step = numbers[i] - numbers[i - 1];
+    if (step >= 1 && step <= 3) steps++;
+  }
+  return steps * 2 >= numbers.length - 1;
+}
+
 /// Undoes the usual misreadings of a recognised screenshot: «З —» for
 /// «3 —» at the start of a numbered line, and «Н» or «П» for the «//» that
 /// the other lines of the same list have.
@@ -125,11 +144,17 @@ List<String> _repairRecognized(List<String> lines) {
   final slashes = lines.where((l) => l.contains('//')).length >= 2;
   final misread = RegExp(r'\s(?:Н|П|И|/|\||II|ll|11|\\\\)\s');
   return [
-    for (var line in lines)
+    for (final (i, original) in lines.indexed)
       () {
+        var line = original;
         final number = RegExp(r'^([ЗзбОOl])(?=\s*[-–—.)])').firstMatch(line);
         if (number != null) {
-          line = digits[number.group(1)]! + line.substring(1);
+          final digit = digits[number.group(1)]!, value = int.parse(digit);
+          // Only where that number is due: «О. Генри» is a name.
+          if (i > 0 && _numberOf(lines[i - 1]) == value - 1 ||
+              i + 1 < lines.length && _numberOf(lines[i + 1]) == value + 1) {
+            line = digit + line.substring(1);
+          }
         }
         if (slashes && !line.contains('//')) {
           final match = misread.allMatches(line).lastOrNull;
@@ -261,8 +286,9 @@ Set<String> authorWords(String name) => {
       in name
           .toLowerCase()
           .replaceAll('ё', 'е')
-          .split(RegExp(r'[^a-zа-яіїєґ]+')))
-    if (w.length > 1 &&
+          .split(RegExp(r'[^\p{L}\p{M}]+', unicode: true)))
+    // One letter is an initial, except in scripts where it is a word.
+    if ((w.length > 1 || RegExp(r'^\p{Lo}$', unicode: true).hasMatch(w)) &&
         !const {'де', 'ле', 'ла', 'дю', 'фон', 'ван', 'дер'}.contains(w))
       w,
 };
@@ -276,10 +302,11 @@ bool sameAuthor(String a, String b) {
   return x.length <= y.length ? y.containsAll(x) : x.containsAll(y);
 }
 
+/// Letters and digits of any script, in lower case and without ё.
 String normalizedTitle(String title) => title
     .toLowerCase()
     .replaceAll('ё', 'е')
-    .replaceAll(RegExp(r'[^a-zа-яіїєґ\d]+'), ' ')
+    .replaceAll(RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true), ' ')
     .trim();
 
 /// How well [label] answers [wanted]: the share of [wanted]'s significant

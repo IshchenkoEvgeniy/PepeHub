@@ -645,11 +645,12 @@ class RecommendationStore {
 
   /// Adds many recommendations in one write: an imported list, or the books
   /// chosen for an author. A card already on the shelf (the same source card)
-  /// is skipped, so repeating an import adds nothing twice. [replace] swaps
-  /// existing entries in the same write. Returns how many were added.
+  /// is skipped, so repeating an import adds nothing twice. [update] changes
+  /// existing entries in the same write, by ID, each as it is now. Returns
+  /// how many were added.
   Future<int> addMany(
     List<RecommendedBook> incoming, {
-    Map<String, RecommendedBook> replace = const {},
+    Map<String, RecommendedBook Function(RecommendedBook)> update = const {},
   }) => _change((shelf) async {
     final valid = shelf.categories.map((c) => c.id).toSet();
     final known = {
@@ -669,10 +670,13 @@ class RecommendationStore {
         ),
       );
     }
-    if (added.isEmpty && replace.isEmpty) return 0;
+    if (added.isEmpty && update.isEmpty) return 0;
     await _write(
       shelf.copyWith(
-        books: [for (final b in shelf.books) replace[b.id] ?? b, ...added],
+        books: [
+          for (final b in shelf.books) update[b.id]?.call(b) ?? b,
+          ...added,
+        ],
       ),
     );
     return added.length;

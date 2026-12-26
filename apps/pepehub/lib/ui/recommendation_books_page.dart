@@ -207,12 +207,11 @@ class _RecommendationBooksPageState extends State<RecommendationBooksPage> {
     try {
       final ids = books.map(pickId).toSet();
       final full = answer?.author ?? '';
-      final updated = entry == null || full.isEmpty
-          ? entry
-          : chosenEntry(entry, full, {
-              for (final b in books)
-                if (cycleOf(b).isNotEmpty) cycleOf(b),
-            });
+      RecommendedBook named(RecommendedBook b) => chosenEntry(b, full, {
+        for (final b in books)
+          if (cycleOf(b).isNotEmpty) cycleOf(b),
+      });
+      var updated = entry == null || full.isEmpty ? entry : named(entry);
       final added = await widget.store.addMany(
         [
           for (final b in books)
@@ -227,9 +226,10 @@ class _RecommendationBooksPageState extends State<RecommendationBooksPage> {
             ),
         ],
         // Opened from a book there is no record to rename.
-        replace: entry == null || entry.id.isEmpty
+        update: entry == null || entry.id.isEmpty || full.isEmpty
             ? const {}
-            : {entry.id: updated!},
+            // The record as it is now: it may have changed meanwhile.
+            : {entry.id: (live) => updated = named(live)},
       );
       this.entry = updated;
       if (entry != null && answer != null) {

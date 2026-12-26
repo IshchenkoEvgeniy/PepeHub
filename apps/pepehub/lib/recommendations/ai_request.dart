@@ -200,12 +200,12 @@ class AiAnswer {
 }
 
 CatalogBook _card(Map<String, dynamic> data) {
-  final original = '${data['originalTitle'] ?? ''}';
+  final original = normalizedTitle('${data['originalTitle'] ?? ''}');
   return CatalogBook(
     source: aiSource,
     // The same book named twice, in two answers, is one card.
     sourceId:
-        '${normalizedTitle(original.isEmpty ? '${data['title']}' : original)}'
+        '${original.isEmpty ? normalizedTitle('${data['title']}') : original}'
         '|${(authorWords(strings(data['authors']).firstOrNull ?? '').toList()..sort()).join(' ')}',
     sourceUrl: '',
     data: data,
@@ -284,7 +284,8 @@ AiAnswer? _parse(String text) {
   final books = [
     for (final row in rows)
       if (_book(row, author, original) case final book?)
-        if (seen.add(book.sourceId)) book,
+        // Two numbered lines may be the same title: a cycle and its book.
+        if (seen.add('${book.data['line'] ?? ''}|${book.sourceId}')) book,
   ];
   if (books.isEmpty) return null;
   return AiAnswer(
