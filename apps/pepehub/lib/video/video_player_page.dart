@@ -464,12 +464,17 @@ class _VideoPlayerPageState extends State<VideoPlayerPage>
       await controller?.pause();
       if (_fullscreen) await _setFullscreen(false);
       if (!mounted) return;
+      final playing = controller?.lessons ?? const <VideoLesson>[];
       await Navigator.push<void>(
         context,
         MaterialPageRoute(
           builder: (_) => VideoStatisticsPage(
             repository: widget.repository,
             item: widget.item,
+            // A playlist has files of several folders.
+            lessonIds: playing.any((l) => l.itemId != widget.item.id)
+                ? {for (final lesson in playing) lesson.id}
+                : null,
           ),
         ),
       );

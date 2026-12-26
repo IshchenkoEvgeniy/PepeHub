@@ -24,11 +24,15 @@ class VideoStatisticsPage extends StatefulWidget {
 
   /// Opens scoped to this folder or course; the picker changes it.
   final VideoItem? item;
+
+  /// The files of [item] when it is not a folder itself: a playlist.
+  final Set<String>? lessonIds;
   final DateTime Function() now;
   const VideoStatisticsPage({
     super.key,
     required this.repository,
     this.item,
+    this.lessonIds,
     this.now = DateTime.now,
   });
   @override
@@ -93,7 +97,10 @@ class _VideoStatisticsPageState extends State<VideoStatisticsPage> {
           ? all
           : [
               for (final lesson in all)
-                if (lesson.itemId == chosen.id) lesson,
+                if (widget.lessonIds != null && identical(chosen, widget.item)
+                    ? widget.lessonIds!.contains(lesson.id)
+                    : lesson.itemId == chosen.id)
+                  lesson,
             ];
       final ids = chosen == null ? null : scoped.map((l) => l.id).toSet();
       final window = _window;

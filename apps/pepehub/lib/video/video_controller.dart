@@ -12,6 +12,7 @@ import 'video_repository.dart';
 import 'video_tools.dart';
 import '../music/music_effects.dart';
 import '../music/music_metadata.dart';
+import '../music/music_tags.dart';
 import '../diagnostics/user_message.dart';
 
 class VideoPlaybackController extends ChangeNotifier {
@@ -131,7 +132,12 @@ class VideoPlaybackController extends ChangeNotifier {
   int? _neighbour(int step) {
     final order = playbackOrder;
     if (order.isEmpty) return null;
-    final audio = current?.isAudio == true;
+    // A song that failed to open is not the current one.
+    final audio =
+        (current ??
+                (index >= 0 && index < lessons.length ? lessons[index] : null))
+            ?.isAudio ==
+        true;
     final wrap = step > 0 && audio && repeatMode == MusicRepeat.all;
     var position = queueIndex;
     for (var k = 0; k < order.length; k++) {
@@ -359,6 +365,20 @@ class VideoPlaybackController extends ChangeNotifier {
 
   /// Files already reported as not opening, so each is reported once.
   final _unplayable = <String>{};
+  Future<void> _marks = Future.value();
+  void _mark(Future<void> Function() write) =>
+      _marks = _marks.then((_) => write()).catchError((Object _) {});
+
+  /// Counts the files opened; the last one a failure was handled for.
+  int _opened = 0, _passedOver = 0;
+
+  /// Songs passed over since one last played.
+  int _brokenInRow = 0;
+
+  /// The file before was over: a song that fails to open gives way to the
+  /// next one. A song chosen by hand shows its error instead.
+  bool _advancing = false;
+  bool get _failedToOpen => state.error != null && state.durationMs <= 0;
 
   void _engineChanged() {
     if (_closed || _disposed) return;
@@ -371,8 +391,24 @@ class VideoPlaybackController extends ChangeNotifier {
         index < lessons.length) {
       final failed = lessons[index];
       if (_unplayable.add('${failed.id}:${failed.mediaVersion}')) {
-        unawaited(repository.markUnplayable(failed).catchError((Object _) {}));
+        _mark(() => repository.markUnplayable(failed));
       }
+      // mpv reports it after the file was opened.
+      if (!_transition &&
+          _advancing &&
+          _playAllowed &&
+          failed.isAudio &&
+          _passedOver != _opened) {
+        final opened = _passedOver = _opened;
+        unawaited(
+          _command(() async {
+            if (_opened != opened || !_failedToOpen) return;
+            await _passOver();
+          }).catchError((Object _) {}),
+        );
+      }
+    } else if (state.playing && state.durationMs > 0) {
+      _brokenInRow = 0;
     }
     // It plays after all: an early decoder message was not the end of it.
     if (_unplayable.isNotEmpty &&
@@ -381,9 +417,7 @@ class VideoPlaybackController extends ChangeNotifier {
         state.durationMs > 0) {
       if (current case final lesson?
           when _unplayable.remove('${lesson.id}:${lesson.mediaVersion}')) {
-        unawaited(
-          repository.clearUnplayable([lesson.id]).catchError((Object _) {}),
-        );
+        _mark(() => repository.clearUnplayable([lesson.id]));
       }
     }
     final repeat = loop;
@@ -466,6 +500,31 @@ class VideoPlaybackController extends ChangeNotifier {
     }
   }
 
+  /// Plays song [target] of the queue, or the first after it that opens.
+  Future<void> _advance(int target) async {
+    _advancing = true;
+    try {
+      await _load(target, advancing: true);
+    } catch (_) {
+      // The error of the last one is shown.
+      if (!await _passOver()) rethrow;
+      return;
+    }
+    if (_failedToOpen && _passedOver != _opened) {
+      _passedOver = _opened;
+      await _passOver();
+    }
+  }
+
+  /// On from a song that did not open; false when there is nowhere to go or
+  /// the whole queue has failed.
+  Future<bool> _passOver() async {
+    final next = _nextIndex;
+    if (next == null || ++_brokenInRow >= playbackOrder.length) return false;
+    await _advance(next);
+    return true;
+  }
+
   /// After the end of a file: save, sleep timer, the next file.
   Future<void> _finish(
     VideoLesson lesson,
@@ -497,7 +556,7 @@ class VideoPlaybackController extends ChangeNotifier {
         nextIndex != null &&
         lessons[nextIndex].isAudio &&
         lessons[nextIndex].available) {
-      await _load(nextIndex);
+      await _advance(nextIndex);
     } else if (!sleepAtEnd &&
         !lesson.isAudio &&
         _playAllowed &&
@@ -679,7 +738,12 @@ class VideoPlaybackController extends ChangeNotifier {
       'shuffle': _shuffleEnabled,
       'repeat': repeatMode.name,
       'current': current!.id,
-      'known': [for (final lesson in lessons) lesson.id],
+      // A song that is unavailable now was not removed from the queue: left
+      // out here, it joins the queue again when it is back.
+      'known': [
+        for (final (i, lesson) in lessons.indexed)
+          if (lesson.available || _originalOrder.contains(i)) lesson.id,
+      ],
       'base': [for (final i in _originalOrder) lessons[i].id],
       'order': [for (final i in playbackOrder) lessons[i].id],
     });
@@ -708,7 +772,13 @@ class VideoPlaybackController extends ChangeNotifier {
     lessons[index] = current = updated;
     _notify();
   });
-  Future<void> _load(int nextIndex, {bool play = true}) async {
+  Future<void> _load(
+    int nextIndex, {
+    bool play = true,
+    bool advancing = false,
+  }) async {
+    _advancing = advancing;
+    _opened++;
     _clearFocusInterruption();
     if (nextIndex < 0 || nextIndex >= lessons.length) return;
     if (!lessons[nextIndex].available) {
@@ -803,9 +873,23 @@ class VideoPlaybackController extends ChangeNotifier {
       }
       if (lesson.isAudio) {
         try {
-          final tags = await engine.readMusicMetadata(lesson);
-          if (tags != null) {
+          final decoded = await engine.readMusicMetadata(lesson);
+          if (decoded != null) {
             final existing = lesson.music;
+            // The decoder does not know Windows-1251: what the file's own
+            // tags say, as the list shows them, goes first.
+            final own = await readLessonTags(lesson)
+                .catchError((Object _) => null);
+            String first(String? a, String b) => a?.isNotEmpty == true ? a! : b;
+            final tags = (
+              first(own?.title, decoded.$1),
+              MusicMetadata(
+                artist: first(own?.artist, decoded.$2.artist),
+                album: first(own?.album, decoded.$2.album),
+                trackNumber: own?.trackNumber ?? decoded.$2.trackNumber,
+                coverPath: decoded.$2.coverPath,
+              ),
+            );
             final merged = MusicMetadata(
               artist: existing?.artist.isNotEmpty == true
                   ? existing!.artist

@@ -153,8 +153,26 @@ int _le(List<int> b) => b.reversed.fold(0, (v, n) => (v << 8) | n);
 int _sync(List<int> b) => b.fold(0, (v, n) => (v << 7) | (n & 127));
 
 /// Latin-1 text that is really Windows-1251, as Russian tags often are.
+/// A Russian word is made of high bytes alone; «Beyoncé» has one among
+/// Latin letters.
 String _latin(List<int> bytes) {
   if (bytes.every((b) => b < 0x80)) return String.fromCharCodes(bytes);
+  var russian = 0, accented = 0, plain = 0, marked = 0;
+  for (final b in [...bytes, 0x20]) {
+    if (b >= 0x80) {
+      marked++;
+    } else if (b >= 0x41 && b <= 0x5A || b >= 0x61 && b <= 0x7A) {
+      plain++;
+    } else {
+      if (plain == 0) {
+        russian += marked;
+      } else {
+        accented += marked;
+      }
+      plain = marked = 0;
+    }
+  }
+  if (accented > russian) return latin1.decode(bytes);
   final high = bytes.where((b) => b >= 0x80).toList();
   final cyrillic = high.where((b) => b >= 0xC0 || b == 0xA8 || b == 0xB8);
   if (cyrillic.length >= high.length * .8) {

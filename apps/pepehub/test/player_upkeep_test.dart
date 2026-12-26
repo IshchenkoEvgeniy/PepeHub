@@ -47,7 +47,7 @@ void main() {
   setUp(() async {
     at = DateTime.utc(2026, 12, 25);
     db = AppDatabase(NativeDatabase.memory());
-    videos = VideoRepository(Repository(db));
+    videos = VideoRepository(Repository(db))..fileReadable = (_) async => true;
     item = await videos.addSources(
       title: 'Course',
       sources: const [

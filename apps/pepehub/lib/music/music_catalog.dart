@@ -195,15 +195,22 @@ class MusicTagCache {
     return {
       for (final lesson in lessons)
         // A row without tags or the mark is of an older version, which saved
-        // a failure to read the same way.
+        // a failure to read the same way. Names it mixed two alphabets in
+        // («Beyoncй») are read again too.
         if (stored[lesson.id] case final row?
             when row['v'] == lesson.mediaVersion &&
+                (row['l'] == 1 || !_mixed(row['x'])) &&
                 (row['x'] is Map || row['none'] == true))
           lesson.id: row['x'] is Map
               ? MusicTags.fromJson(row['x'] as Map)
               : null,
     };
   }
+
+  static final _mixedWord = RegExp('[A-Za-z][А-Яа-яЁё]|[А-Яа-яЁё][A-Za-z]');
+  static bool _mixed(Object? tags) =>
+      tags is Map &&
+      tags.values.any((v) => v is String && _mixedWord.hasMatch(v));
 
   /// Saves what was read for the files of one folder.
   Future<void> save(String itemId, Map<VideoLesson, MusicTags?> read) async {
@@ -220,6 +227,7 @@ class MusicTagCache {
       for (final MapEntry(key: lesson, value: tags) in read.entries)
         lesson.id: {
           'v': lesson.mediaVersion,
+          'l': 1,
           if (tags != null && !tags.isEmpty)
             'x': tags.toJson()
           else

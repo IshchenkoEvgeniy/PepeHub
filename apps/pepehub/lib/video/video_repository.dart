@@ -1,8 +1,10 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/drift.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show MethodChannel;
 
 import '../data/database_schema.dart';
 import '../data/repository.dart';
@@ -613,6 +615,30 @@ class VideoRepository {
   /// Drops the «Новое» marks of an item.
   static const _unplayablePrefix = 'video-unplayable:';
 
+  /// Whether the file of a lesson can be read at all; replaced in tests.
+  Future<bool> Function(VideoLesson) fileReadable = _fileReadable;
+
+  static Future<bool> _fileReadable(VideoLesson lesson) async {
+    try {
+      if (lesson.source.startsWith('content:')) {
+        return await const MethodChannel('app.pepehub/audio_folder')
+                .invokeMethod<bool>('exists', {'uri': lesson.source}) ??
+            false;
+      }
+      final file = lesson.source.startsWith('file:')
+          ? File.fromUri(Uri.parse(lesson.source))
+          : File(lesson.source);
+      final opened = await file.open();
+      try {
+        return (await opened.read(1)).isNotEmpty;
+      } finally {
+        await opened.close();
+      }
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// Files that would not open, by lesson ID, with the version that failed.
   /// Lists hide them; a changed file (a new version) shows again.
   Future<Set<String>> unplayable(Iterable<VideoLesson> lessons) async {
@@ -627,8 +653,11 @@ class VideoRepository {
 
   /// Hides [lesson] from the lists: the player or the preview could not
   /// read it at all. Local files only: a link may come back.
+  /// A file that cannot be read now (its drive is disconnected, another
+  /// program holds it) is not a broken one.
   Future<void> markUnplayable(VideoLesson lesson) async {
     if (lesson.isRemote || lesson.isAudio) return;
+    if (!await fileReadable(lesson)) return;
     await repository.setMeta(
       '$_unplayablePrefix${lesson.id}',
       lesson.mediaVersion,
@@ -1268,7 +1297,18 @@ class VideoRepository {
       throw StateError('Курс удалён');
     }
     final currentItem = VideoItem.fromJson(item.id, row.payload!);
-    final current = await lessons(itemId: item.id);
+    final all = await lessons(itemId: item.id);
+    // The editor of a folder with music beside its videos orders the videos.
+    final audio = {
+      for (final lesson in all)
+        if (lesson.isAudio) lesson.id,
+    };
+    final current = ordered.any((edit) => audio.contains(edit.id))
+        ? all
+        : [
+            for (final lesson in all)
+              if (!lesson.isAudio) lesson,
+          ];
     if (structureToken(currentItem, current) != token) {
       throw StateError('Порядок файлов изменился. Откройте редактор заново');
     }

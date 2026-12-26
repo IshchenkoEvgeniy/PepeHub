@@ -40,9 +40,28 @@ class OpenSubtitlesDialog extends StatefulWidget {
   State<OpenSubtitlesDialog> createState() => _OpenSubtitlesDialogState();
 }
 
+/// The name the subtitles of [lesson] are looked up by.
+String openSubtitlesFileName(VideoLesson lesson) {
+  final source = lesson.source;
+  String name;
+  if (RegExp(
+    r'^(https?|content|file):',
+    caseSensitive: false,
+  ).hasMatch(source)) {
+    // A document ID keeps its folders inside one encoded segment, decoded
+    // here already.
+    final last = Uri.tryParse(source)?.pathSegments.lastOrNull ?? '';
+    name = last.split('/').last.split(':').last;
+  } else {
+    name = p.basename(source);
+  }
+  // A file name tells season and episode better than a lesson title.
+  return name.contains('.') ? name : lesson.title;
+}
+
 class _OpenSubtitlesDialogState extends State<OpenSubtitlesDialog> {
   late final OpenSubtitlesQuery guess = OpenSubtitlesQuery.guess(
-    _fileName(widget.lesson),
+    openSubtitlesFileName(widget.lesson),
   );
   late final query = TextEditingController(text: guess.text);
   late final season = TextEditingController(
@@ -57,23 +76,6 @@ class _OpenSubtitlesDialogState extends State<OpenSubtitlesDialog> {
   bool busy = false, ready = false;
   int? downloading;
   String? error, hash;
-
-  static String _fileName(VideoLesson lesson) {
-    final source = lesson.source;
-    String name;
-    if (RegExp(
-      r'^(https?|content|file):',
-      caseSensitive: false,
-    ).hasMatch(source)) {
-      final last = Uri.tryParse(source)?.pathSegments.lastOrNull ?? '';
-      // A document ID keeps its folders inside one encoded segment.
-      name = Uri.decodeComponent(last).split('/').last.split(':').last;
-    } else {
-      name = p.basename(source);
-    }
-    // A file name tells season and episode better than a lesson title.
-    return name.contains('.') ? name : lesson.title;
-  }
 
   @override
   void initState() {

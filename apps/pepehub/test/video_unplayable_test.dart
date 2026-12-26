@@ -17,7 +17,8 @@ void main() {
       addTearDown(tester.view.resetDevicePixelRatio);
       final db = AppDatabase(NativeDatabase.memory());
       addTearDown(db.close);
-      final videos = VideoRepository(Repository(db));
+      final videos = VideoRepository(Repository(db))
+        ..fileReadable = (_) async => true;
       final item = await videos.addSources(
         title: 'Gold Rush',
         sources: const [
