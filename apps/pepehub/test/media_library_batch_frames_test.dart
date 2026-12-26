@@ -300,6 +300,18 @@ void main() {
         media.archive.map((e) => e.item.value('endDate')),
         everyElement(isNotNull),
       );
+      // Rated right away: not a part of the mark that is taken back.
+      await media.setRating([idOf('Дюна')], 9);
+      await tester.tap(find.text('Вернуть'));
+      await settle(tester);
+      expect(media.planned, hasLength(2));
+      for (final field in ['endDate', 'startDate']) {
+        expect(
+          media.planned.map((e) => e.item.value(field)),
+          everyElement(isNull),
+        );
+      }
+      expect(media.byId(idOf('Дюна'))!.item.value('rating'), 9);
       await tester.pumpWidget(const SizedBox());
     });
 

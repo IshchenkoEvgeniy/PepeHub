@@ -99,9 +99,14 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
   String? error;
   late MediaLibraryLink? _link = widget.link;
 
+  /// The saved card as it was when the editor opened. [MediaEditorPage.item]
+  /// may already differ from it: «Просмотрено» opens it with a new outcome.
+  LibraryItem? _base;
+
   @override
   void initState() {
     super.initState();
+    _base = widget.library.byId(widget.item.id)?.item;
     if (_link == null && !widget.isNew) {
       widget.library.link(widget.item.id).then((link) {
         if (mounted && link != null) setState(() => _link = link);
@@ -249,6 +254,7 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
     try {
       final saved = await widget.library.save(
         personalLibraryItem(widget.item.id, type, values),
+        base: _base,
       );
       final parts = name == _franchiseName
           ? _franchiseParts

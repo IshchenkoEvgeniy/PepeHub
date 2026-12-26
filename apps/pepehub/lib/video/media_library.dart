@@ -324,7 +324,10 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
     await loadCached();
   }
 
-  Future<LibraryItem> save(LibraryItem item) async {
+  /// With [base], the card as its editor was opened, only what differs from
+  /// it is written: the card may have changed meanwhile, here or in the
+  /// library folder.
+  Future<LibraryItem> save(LibraryItem item, {LibraryItem? base}) async {
     final values = {
       ...item.values,
       'pepehub_added_at':
@@ -332,12 +335,30 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
           DateTime.now().toUtc().toIso8601String(),
     };
     _check(item.mediaType, values);
-    final saved = personalLibraryItem(item.id, item.mediaType, values);
+    var saved = personalLibraryItem(item.id, item.mediaType, values);
     await repository.mutate((cards) async {
+      final live = cards[item.id]?.item;
+      if (base != null && live != null) {
+        saved = personalLibraryItem(item.id, item.mediaType, {
+          ...live.values,
+          for (final e in values.entries)
+            if (!_sameField(e.key, e.value, base.values[e.key])) e.key: e.value,
+        });
+      }
       cards[item.id] = LibraryEntry(saved);
     });
     await loadCached();
     return saved;
+  }
+
+  /// An editor turns an absent value into an empty one: that is no change.
+  static bool _sameField(String key, Object? a, Object? b) {
+    bool blank(Object? v) =>
+        v == null ||
+        v is String && v.trim().isEmpty ||
+        v is Iterable && v.isEmpty ||
+        key == 'rereadCount' && v == 0;
+    return blank(a) && blank(b) || sameMetadataValue(a, b);
   }
 
   /// Several cards in one write, for the seasons of a folder.
@@ -393,27 +414,49 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
     await loadCached();
   }
 
+  /// Writes [change] of card [id] as it is now; nothing when it is gone.
+  Future<LibraryItem?> edit(
+    String id,
+    Map<String, dynamic> Function(LibraryItem) change,
+  ) async {
+    await _update([id], change);
+    return byId(id)?.item;
+  }
+
   /// A finished work gets today as its end date unless it has one; watching
-  /// a finished work again is counted by [rewatch].
-  Future<void> setStatus(Iterable<String> ids, String status) =>
-      _update(ids, (item) {
-        final today = _today();
-        return {
-          'status': status,
-          if (status == 'finished' &&
-              '${item.value('endDate') ?? ''}'.trim().isEmpty)
-            'endDate': today,
-          // Watched: every episode of it.
-          if (status == 'finished' && item.mediaType != 'movie')
-            if (num.tryParse('${item.value('total') ?? ''}') case final total?
-                when total > 0)
-              'progress': total,
-          if (status != mediaPlannedStatus &&
-              status != mediaUnwatchedStatus &&
-              '${item.value('startDate') ?? ''}'.trim().isEmpty)
-            'startDate': item.value('endDate') ?? today,
-        };
-      });
+  /// a finished work again is counted by [rewatch]. Returns the values the
+  /// cards had, for [undoStatus].
+  Future<Map<String, Map<String, dynamic>>> setStatus(
+    Iterable<String> ids,
+    String status,
+  ) async {
+    final before = <String, Map<String, dynamic>>{};
+    await _update(ids, (item) {
+      final today = _today();
+      final changes = {
+        'status': status,
+        if (status == 'finished' &&
+            '${item.value('endDate') ?? ''}'.trim().isEmpty)
+          'endDate': today,
+        // Watched: every episode of it.
+        if (status == 'finished' && item.mediaType != 'movie')
+          if (num.tryParse('${item.value('total') ?? ''}') case final total?
+              when total > 0)
+            'progress': total,
+        if (status != mediaPlannedStatus &&
+            status != mediaUnwatchedStatus &&
+            '${item.value('startDate') ?? ''}'.trim().isEmpty)
+          'startDate': item.value('endDate') ?? today,
+      };
+      before[item.id] = {for (final key in changes.keys) key: item.values[key]};
+      return changes;
+    });
+    return before;
+  }
+
+  /// Takes back [setStatus]; what was changed after it stays.
+  Future<void> undoStatus(Map<String, Map<String, dynamic>> before) =>
+      _update(before.keys, (item) => before[item.id]!);
 
   /// Watched once more: the counter grows and the latest date moves.
   Future<void> rewatch(String id) => _update([id], (item) {

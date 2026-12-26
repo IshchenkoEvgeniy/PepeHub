@@ -424,12 +424,17 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
             tooltip: 'Просмотрено — в библиотеку',
             onPressed: none
                 ? null
-                : () => _batch(
-                    'В библиотеку: ${_cards(cards.length)}',
-                    (ids) => widget.library.setStatus(ids, 'finished'),
-                    undo: (ids) =>
-                        widget.library.setStatus(ids, mediaPlannedStatus),
-                  ),
+                : () {
+                    var before = const <String, Map<String, dynamic>>{};
+                    _batch(
+                      'В библиотеку: ${_cards(cards.length)}',
+                      (ids) async => before = await widget.library.setStatus(
+                        ids,
+                        'finished',
+                      ),
+                      undo: (_) => widget.library.undoStatus(before),
+                    );
+                  },
             icon: const Icon(Icons.check_circle_outline),
           )
         else ...[

@@ -154,10 +154,13 @@ Future<int> refreshMediaUpcoming(
   } finally {
     client.close();
   }
-  await library.local.setMeta(
-    mediaUpcomingLastKey,
-    DateTime.now().toUtc().toIso8601String(),
-  );
+  // Nothing answered (no connection): not done for the day yet.
+  if (refreshed > 0 || items.isEmpty) {
+    await library.local.setMeta(
+      mediaUpcomingLastKey,
+      DateTime.now().toUtc().toIso8601String(),
+    );
+  }
   return refreshed;
 }
 

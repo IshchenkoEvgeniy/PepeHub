@@ -969,18 +969,19 @@ Future<LibraryItem> refreshMediaOnline(
     bool empty(Object? value) =>
         value == null ||
         (value is List ? value.isEmpty : '$value'.trim().isEmpty);
-    final values = <String, dynamic>{...item.values};
-    for (final entry in fresh.entries) {
-      // New episodes change the count; anything else the user wrote stays.
-      if (mediaOnlineOnlyKeys.contains(entry.key) ||
-          entry.key == 'total' ||
-          empty(values[entry.key])) {
-        values[entry.key] = entry.value;
-      }
-    }
-    return await library.save(
-      personalLibraryItem(item.id, item.mediaType, values),
+    // Asking takes seconds: only the news go into the card as it is by now.
+    final saved = await library.edit(
+      item.id,
+      (live) => {
+        for (final entry in fresh.entries)
+          // New episodes change the count; anything else the user wrote stays.
+          if (mediaOnlineOnlyKeys.contains(entry.key) ||
+              entry.key == 'total' ||
+              empty(live.values[entry.key]))
+            entry.key: entry.value,
+      },
     );
+    return saved ?? item;
   } finally {
     if (client == null) own.close();
   }
