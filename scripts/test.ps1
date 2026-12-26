@@ -162,6 +162,18 @@ try {
         if ($AnalyzeOnly) {
             Write-Note 'Пропущено (-AnalyzeOnly).' Yellow
         } else {
+            # Тесты PDF и звука работают с библиотеками готовой Windows-сборки;
+            # без сборки они пропускаются.
+            $testLibraries = Join-Path $testApp 'build\windows\x64\runner\Release'
+            foreach ($library in @(@('PEPEHUB_PDFIUM', 'pdfium.dll'), @('PEPEHUB_TEST_LIBMPV', 'libmpv-2.dll'))) {
+                $libraryPath = Join-Path $testLibraries $library[1]
+                if ([Environment]::GetEnvironmentVariable($library[0])) { continue }
+                if (Test-Path -LiteralPath $libraryPath -PathType Leaf) {
+                    [Environment]::SetEnvironmentVariable($library[0], $libraryPath)
+                } else {
+                    Write-Note "Нет $($library[1]) из сборки Windows: часть тестов будет пропущена." Yellow
+                }
+            }
             $flutterArgs = @('test', '--no-pub')
             if ($Tests -and $Tests.Count -gt 0) {
                 Write-Note "Только: $($Tests -join ', ')"
