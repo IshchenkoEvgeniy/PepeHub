@@ -58,7 +58,7 @@ void main() {
     );
     await exportAudioJournal(assets, root);
     daily = File(
-      '${directory.path}/.pepehub/logs/2026-09-17/events-2026-09-17.json',
+      '${directory.path}/.pepehub/logs/2026-09-17/${await audioJournalFileName(assets.repository, '2026-09-17')}',
     );
   });
 

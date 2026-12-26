@@ -37,7 +37,8 @@ class AudioMerge {
     }
     AudioProgress? furthest;
     final library = AudioLibraryRepository(repository.db);
-    for (final id in oldIds) {
+    // The joined book's own place counts too: it must not move back.
+    for (final id in [targetId, ...oldIds]) {
       final row = await repository.db
           .customSelect(
             'SELECT p.track_id,p.position_ms,p.speed FROM audio_progress p JOIN audio_editions e ON e.id=p.edition_id WHERE e.book_id=? ORDER BY p.updated_at DESC LIMIT 1',
@@ -45,7 +46,8 @@ class AudioMerge {
           )
           .getSingleOrNull();
       if (row == null) continue;
-      final mapped = trackIds[row.read<String>('track_id')];
+      final own = row.read<String>('track_id');
+      final mapped = id == targetId ? own : trackIds[own];
       if (mapped == null) continue;
       final parent = await library.edition(
         (await library.track(mapped))!.editionId,
@@ -68,7 +70,8 @@ class AudioMerge {
       }
     }
     await _moveRecords(oldIds.toSet(), targetId, trackIds);
-    if (furthest != null) await library.saveProgress(furthest);
+    if (furthest != null) await library.saveForeignProgress(furthest);
+    await _carrySettings([targetId, ...oldIds], targetId);
     for (final id in oldIds) {
       await repository.setMeta('audio-library-hidden:$id', '1');
     }
@@ -220,6 +223,7 @@ class AudioMerge {
         await AudioLibraryRepository(repository.db).saveProgress(furthest);
       }
       await _moveRecords(bookIds.toSet(), newId, oldToNew);
+      await _carrySettings(bookIds, newId);
       for (final id in bookIds) {
         await repository.setMeta('audio-library-hidden:$id', '1');
       }
@@ -238,7 +242,7 @@ class AudioMerge {
           root.key,
           jsonEncode({
             ...root.data,
-            'mode': 'parts',
+            'joinedFolders': {...root.joinedFolders, parent}.toList(),
             'bookIds': [
               for (final id in root.bookIds)
                 if (!bookIds.contains(id)) id,
@@ -249,6 +253,58 @@ class AudioMerge {
       }
     });
     return newId;
+  }
+
+  /// Status, favourite mark, shelf groups and the chosen cover of [from]
+  /// for the book they became.
+  Future<void> _carrySettings(List<String> from, String to) async {
+    Map<String, dynamic> prefs = {};
+    final groups = <Object?>{};
+    var favorite = false;
+    final statuses = <String?>[];
+    for (final id in from) {
+      final raw = await repository.meta('audio-book:$id');
+      if (raw != null) {
+        final data = jsonDecode(raw) as Map<String, dynamic>;
+        prefs = {...data, ...prefs};
+        favorite = favorite || data['favorite'] == true;
+        groups.addAll(data['collections'] as List? ?? const []);
+      }
+      if (id != to) {
+        statuses.add(
+          await repository.meta('audio-status-override:$id') ??
+              (await repository.record(id))?.payload?['status'] as String?,
+        );
+      }
+      final cover = await repository.meta('audio-cover:$id');
+      if (cover != null && await repository.meta('audio-cover:$to') == null) {
+        await repository.setMeta('audio-cover:$to', cover);
+        if (await repository.meta('audio-cover-hidden:$id')
+            case final hidden?) {
+          await repository.setMeta('audio-cover-hidden:$to', hidden);
+        }
+      }
+    }
+    if (prefs.isNotEmpty) {
+      await repository.setMeta(
+        'audio-book:$to',
+        jsonEncode({
+          ...prefs,
+          if (favorite) 'favorite': true,
+          if (groups.isNotEmpty) 'collections': groups.toList(),
+        }),
+      );
+    }
+    if (await repository.meta('audio-status-override:$to') == null) {
+      final status = statuses.every((s) => s == 'finished')
+          ? 'finished'
+          : statuses.any((s) => s == 'active' || s == 'finished')
+          ? 'active'
+          : statuses.whereType<String>().firstOrNull;
+      if (status != null && status != 'planned') {
+        await repository.setMeta('audio-status-override:$to', status);
+      }
+    }
   }
 
   Future<void> _moveRecords(

@@ -237,6 +237,27 @@ class AudioLibraryRepository {
     }
   }
 
+  /// Like [saveProgress], for a position from another device or another
+  /// card of the same files: their length may differ by milliseconds.
+  Future<void> saveForeignProgress(AudioProgress progress) async {
+    final locator = progress.locator;
+    final length = (await track(locator.trackId))?.durationMs;
+    await saveProgress(
+      length == null || locator.positionMs <= length
+          ? progress
+          : AudioProgress(
+              AudioLocator(
+                bookId: locator.bookId,
+                editionId: locator.editionId,
+                trackId: locator.trackId,
+                manifestRevision: locator.manifestRevision,
+                positionMs: length,
+              ),
+              progress.speed,
+            ),
+    );
+  }
+
   Future<void> saveProgress(AudioProgress progress) => db.transaction(() async {
     final locator = progress.locator;
     final selected = await track(locator.trackId);

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io' show FileSystemException;
 
 import '../data/database_schema.dart';
 import '../data/repository.dart';
@@ -10,8 +11,11 @@ import 'asset_store.dart';
 import 'support_files.dart';
 import '../diagnostics/user_message.dart';
 
-Future<void> recoverAudioRoot(AssetStore assets, AudioRoot root) async {
-  final failures = <String>[];
+/// Merges the folder's snapshots and journals. Returns the files that cannot
+/// be read: a damaged one stays where it is and does not stop new ones from
+/// being saved beside it.
+Future<List<String>> recoverAudioRoot(AssetStore assets, AudioRoot root) async {
+  final failures = <String>[], damaged = <String>[];
   await assets.repository.setMeta(
     'recovery-error:${root.key}',
     'Восстановление не завершено',
@@ -57,12 +61,36 @@ Future<void> recoverAudioRoot(AssetStore assets, AudioRoot root) async {
         .compareTo(a.name.replaceFirst(RegExp(r'\.bak$'), ''));
     return base != 0 ? base : a.name.compareTo(b.name);
   });
+  final known = await AudioRootFiles.load(assets, root.bookIds);
   for (final file in files) {
     if (!file.name.contains('library-') && !file.name.contains('events-')) {
       continue;
     }
+    final Map<String, dynamic> snapshot;
     try {
-      final snapshot = parseAudioSnapshot(await file.read());
+      final String text;
+      try {
+        text = await file.read();
+      } on FileSystemException catch (e) {
+        // Broken text is damage; a file that cannot be opened now is not.
+        if (e.osError != null) rethrow;
+        damaged.add(file.name);
+        continue;
+      } on FormatException {
+        damaged.add(file.name);
+        continue;
+      }
+      try {
+        snapshot = parseAudioSnapshot(text);
+      } catch (_) {
+        damaged.add(file.name);
+        continue;
+      }
+    } catch (e) {
+      failures.add('${file.name}: ${describeError(e)}');
+      continue;
+    }
+    try {
       await restoreAudioSnapshot(
         assets,
         root,
@@ -71,6 +99,7 @@ Future<void> recoverAudioRoot(AssetStore assets, AudioRoot root) async {
         merge: true,
         preserveProgressBookIds: protectedPositions,
         preserveEventIds: protectedEvents,
+        files: known,
       );
     } catch (e) {
       failures.add('${file.name}: ${describeError(e)}');
@@ -85,6 +114,7 @@ Future<void> recoverAudioRoot(AssetStore assets, AudioRoot root) async {
       'Часть истории не восстановлена. Исходные журналы сохранены. ${failures.first}',
     );
   }
+  return damaged;
 }
 
 /// Restores what a reading log carries beyond the position: PDF page and

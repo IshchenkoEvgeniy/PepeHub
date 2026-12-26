@@ -78,7 +78,7 @@ void main() {
       );
       await exportAudioJournal(assets, root);
       final daily = File(
-        '${dir.path}/.pepehub/logs/2026-09-17/events-2026-09-17.json',
+        '${dir.path}/.pepehub/logs/2026-09-17/${await audioJournalFileName(repo, '2026-09-17')}',
       );
       final old = parseAudioSnapshot(await daily.readAsString());
       await journal.appendListening(

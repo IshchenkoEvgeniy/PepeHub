@@ -3,7 +3,10 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show Variable;
 
+import 'package:path/path.dart' as p;
+
 import '../reader/reading_book_actions.dart';
+import 'audio_roots.dart';
 
 /// File operations are scoped to one selected book, never its parent folder.
 /// Track IDs, durations, locators, artwork and journal records stay intact.
@@ -30,6 +33,19 @@ class AudioBookActions extends ReadingBookActions {
       }
     });
     assets.repository.notifyExternalChange();
+  }
+
+  /// A missing file was deleted only when its folder is still there; a
+  /// disconnected drive says nothing about it.
+  Future<void> _checkDrive(String path) async {
+    var folder = p.rootPrefix(path);
+    for (final root in await AudioRoots(assets).list()) {
+      if (p.isWithin(root.path, path)) folder = root.path;
+    }
+    if (folder.isEmpty || await Directory(folder).exists()) return;
+    throw StateError(
+      'Папка «$folder» недоступна, файлы не удалены. Подключите диск или уберите книгу только из PepeHub.',
+    );
   }
 
   @override
@@ -81,7 +97,10 @@ class AudioBookActions extends ReadingBookActions {
             track.path,
             followLinks: false,
           );
-          if (type == FileSystemEntityType.notFound) continue;
+          if (type == FileSystemEntityType.notFound) {
+            await _checkDrive(track.path);
+            continue;
+          }
           if (type != FileSystemEntityType.file ||
               (track.bytes > 0 && await file.length() != track.bytes)) {
             throw StateError('Файл изменился. Обновите папку аудиокниг.');

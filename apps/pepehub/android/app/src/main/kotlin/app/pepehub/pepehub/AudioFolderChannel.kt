@@ -344,7 +344,7 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                                     }
                                     directory = child ?: Docs.createDocument(context.contentResolver, directory, Docs.Document.MIME_TYPE_DIR, name) ?: error("Не удалось создать каталог журнала")
                                 }
-                                check(if (call.method == "readingJournal") finalName == "reading-$day.json" else Regex("^events-([a-f0-9]{64}|[0-9]{4}-[0-9]{2}-[0-9]{2})[.]json$").matches(finalName)) { "Некорректное имя журнала" }
+                                check(if (call.method == "readingJournal") finalName == "reading-$day.json" else Regex("^events-([a-f0-9]{64}|[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-f0-9]{8})?)[.]json$").matches(finalName)) { "Некорректное имя журнала" }
                                 var found = false
                                 context.contentResolver.query(Docs.buildChildDocumentsUriUsingTree(directory, Docs.getDocumentId(directory)), arrayOf(Docs.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { while (it.moveToNext()) if (it.getString(0) == finalName) found = true }
                                 if (found && !replace) return@work null

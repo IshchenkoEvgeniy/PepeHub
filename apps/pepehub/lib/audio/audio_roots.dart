@@ -24,6 +24,8 @@ class AudioRoot {
   String get path => data['root'] as String;
   String get title => data['title'] as String;
   String get mode => data['mode'] as String? ?? 'folders';
+  Set<String> get joinedFolders =>
+      (data['joinedFolders'] as List? ?? const []).cast<String>().toSet();
   List<String> get bookIds => (data['bookIds'] as List).cast<String>();
 }
 
@@ -138,7 +140,11 @@ class AudioRoots {
       };
       var best = 0;
       for (final candidateMode in ['folders', 'files', 'single']) {
-        final candidates = groupAudioCatalog(scan, mode: candidateMode);
+        final candidates = groupAudioCatalog(
+          scan,
+          mode: candidateMode,
+          joined: root.joinedFolders,
+        );
         final score = candidates
             .where(
               (d) => known.contains(
@@ -156,7 +162,11 @@ class AudioRoots {
         }
       }
     }
-    final drafts = groupAudioCatalog(scan, mode: mode);
+    final drafts = groupAudioCatalog(
+      scan,
+      mode: mode,
+      joined: root.joinedFolders,
+    );
     var added = 0, updated = 0, errors = 0;
     final ids = {...root.bookIds}, seen = <String>{}, warnings = <String>[];
     final repo = assets.repository;
@@ -279,13 +289,19 @@ class AudioRoots {
       }
     });
     try {
-      await recoverAudioRoot(
+      final damaged = await recoverAudioRoot(
         assets,
         AudioRoot(
           newKey,
           jsonDecode((await repo.meta(newKey))!) as Map<String, dynamic>,
         ),
       );
+      if (damaged.isNotEmpty) {
+        warnings.add(
+          'Повреждённые файлы истории пропущены (${damaged.length}): '
+          '${damaged.take(3).join(', ')}',
+        );
+      }
     } finally {
       repo.notifyExternalChange();
     }

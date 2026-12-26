@@ -220,7 +220,10 @@ Map<String, dynamic> parseAudioSnapshot(String text) {
   if (utf8.encode(text).length > 16 * 1024 * 1024) {
     throw StateError('Снимок больше 16 МиБ');
   }
-  final data = jsonDecode(text);
+  return _checkedSnapshot(jsonDecode(text));
+}
+
+Map<String, dynamic> _checkedSnapshot(Object? data) {
   if (data is! Map<String, dynamic> ||
       data['format'] != 'pepehub-library-snapshot' ||
       !(data['version'] == 1 ||
@@ -246,6 +249,62 @@ Map<String, dynamic> parseAudioSnapshot(String text) {
   return data;
 }
 
+/// The files of a folder's books, read once for all the snapshots and
+/// journals restored into it.
+class AudioRootFiles {
+  final Map<String, List<LocalAsset>> tracks;
+  final _exact = <String, List<String>>{};
+  final _byFile = <String, Set<String>>{};
+  AudioRootFiles._(this.tracks) {
+    for (final MapEntry(key: id, value: files) in tracks.entries) {
+      final keys = [for (final t in files) _key(t.filename, t.bytes)];
+      (_exact[_signature(keys)] ??= []).add(id);
+      for (final key in keys) {
+        (_byFile[key] ??= {}).add(id);
+      }
+    }
+  }
+
+  static Future<AudioRootFiles> load(
+    AssetStore assets,
+    List<String> bookIds,
+  ) async {
+    final tracks = <String, List<LocalAsset>>{};
+    for (final row
+        in await assets.repository.db
+            .customSelect(
+              'SELECT t.id,e.book_id,t.title AS filename,r.path,r.sha256,r.bytes '
+              'FROM audio_tracks t JOIN audio_editions e ON e.id=t.edition_id '
+              'JOIN audio_resources r ON r.sha256=t.asset_hash '
+              'WHERE e.book_id IN (SELECT value FROM json_each(?)) '
+              'ORDER BY e.book_id,e.id,t.ordinal',
+              variables: [Variable(jsonEncode(bookIds))],
+            )
+            .get()) {
+      final asset = LocalAsset.fromRow(row);
+      (tracks[asset.bookId] ??= []).add(asset);
+    }
+    return AudioRootFiles._(tracks);
+  }
+
+  static String _key(Object? name, Object? bytes) => '$bytes|$name';
+  static String _signature(List<String> keys) => ([...keys]..sort()).join('\n');
+
+  /// Books made of exactly these files; otherwise books that have them all
+  /// among others: chapters may have been added since.
+  List<String> matching(List<Map> old) {
+    final keys = [for (final t in old) _key(t['name'], t['bytes'])];
+    final unique = keys.toSet();
+    if (unique.length != keys.length) return const [];
+    final exact = _exact[_signature(keys)];
+    if (exact != null) return exact;
+    return [
+      for (final id in _byFile[keys.first] ?? const <String>{})
+        if (unique.every((key) => _byFile[key]?.contains(id) ?? false)) id,
+    ];
+  }
+}
+
 Future<int> restoreAudioSnapshot(
   AssetStore assets,
   AudioRoot root,
@@ -254,9 +313,11 @@ Future<int> restoreAudioSnapshot(
   bool merge = false,
   Set<String>? preserveProgressBookIds,
   Set<String>? preserveEventIds,
+  AudioRootFiles? files,
 }) async {
   // Revalidate even when called without the UI preview.
-  parseAudioSnapshot(jsonEncode(snapshot));
+  _checkedSnapshot(snapshot);
+  final known = files ?? await AudioRootFiles.load(assets, root.bookIds);
   final library = AudioLibraryRepository(assets.repository.db);
   final matches = <String, String>{};
   final trackMaps = <String, Map<String, String>>{};
@@ -264,23 +325,7 @@ Future<int> restoreAudioSnapshot(
     final book = raw as Map;
     final oldTracks = (book['tracks'] as List).cast<Map>();
     if (oldTracks.isEmpty) continue;
-    final candidates = <String>[];
-    for (final id in root.bookIds) {
-      final tracks = await assets.audioTracks(id);
-      if (tracks.length == oldTracks.length &&
-          oldTracks.every(
-            (old) =>
-                tracks
-                    .where(
-                      (t) =>
-                          t.filename == old['name'] && t.bytes == old['bytes'],
-                    )
-                    .length ==
-                1,
-          )) {
-        candidates.add(id);
-      }
-    }
+    final candidates = known.matching(oldTracks);
     final oldId = book['id'] as String;
     final id = candidates.contains(oldId)
         ? oldId
@@ -294,14 +339,14 @@ Future<int> restoreAudioSnapshot(
       );
     }
     matches[oldId] = id;
-    final tracks = await assets.audioTracks(id);
+    final byFile = {
+      for (final t in known.tracks[id]!)
+        AudioRootFiles._key(t.filename, t.bytes): t.id,
+    };
     trackMaps[oldId] = {
       for (final old in oldTracks)
-        old['id'] as String: tracks
-            .singleWhere(
-              (t) => t.filename == old['name'] && t.bytes == old['bytes'],
-            )
-            .id,
+        old['id'] as String:
+            byFile[AudioRootFiles._key(old['name'], old['bytes'])]!,
     };
   }
   if (matches.isEmpty) {
@@ -315,7 +360,18 @@ Future<int> restoreAudioSnapshot(
       AudioFolder(root.title, [], root: root.path),
     );
   }
+  final goneBooks = <Object?, bool>{};
+  // A book deleted for good and connected again has a new ID: what was kept
+  // of the old one belongs to it.
+  Future<bool> gone(Object? bookId) async => goneBooks[bookId] ??=
+      bookId is! String ||
+      ((await assets.repository.record(bookId))?.deleted ?? true);
   await assets.repository.db.transaction(() async {
+    Future<bool> orphan(LibraryRecord existing, String type, String id) async =>
+        existing.type == type &&
+        !existing.deleted &&
+        existing.payload?['bookId'] != id &&
+        await gone(existing.payload?['bookId']);
     for (final raw in snapshot['books'] as List) {
       final book = raw as Map;
       final id = matches[book['id']];
@@ -338,7 +394,7 @@ Future<int> restoreAudioSnapshot(
             continue;
           }
         }
-        await library.saveProgress(
+        await library.saveForeignProgress(
           AudioProgress(
             AudioLocator(
               bookId: id,
@@ -371,7 +427,11 @@ Future<int> restoreAudioSnapshot(
         final existing = await assets.repository.record(
           rawBookmark['id'] as String,
         );
-        if (merge && existing != null) continue;
+        if (merge &&
+            existing != null &&
+            !await orphan(existing, 'audio_bookmark', id)) {
+          continue;
+        }
         if (existing != null && existing.type != 'audio_bookmark') {
           throw StateError('Конфликт закладки');
         }
@@ -394,8 +454,11 @@ Future<int> restoreAudioSnapshot(
         final existing = await assets.repository.record(
           rawNote['id'] as String,
         );
-        if (merge && existing != null) continue;
+        final moved =
+            existing != null && await orphan(existing, 'audio_note', id);
+        if (merge && existing != null && !moved) continue;
         if (existing != null &&
+            !moved &&
             (existing.type != 'audio_note' ||
                 existing.payload?['bookId'] != id)) {
           throw StateError('Конфликт заметки');
@@ -444,9 +507,21 @@ Future<int> restoreAudioSnapshot(
         throw StateError('Некорректный интервал');
       }
       final existing = await assets.repository.record(event['id'] as String);
+      if (existing != null && await orphan(existing, 'audio_event', id)) {
+        // The local record stays as it is, with its corrections.
+        await AudioJournal(assets.repository).put('audio_event', existing.id, {
+          ...existing.payload!,
+          'bookId': id,
+          for (final field in ['trackId', 'fromTrackId'])
+            if (data[field] != null) field: data[field],
+        });
+        continue;
+      }
       if (existing != null &&
           (existing.type != 'audio_event' ||
               existing.payload?['bookId'] != id)) {
+        // Parts joined since then keep their history in the joined book.
+        if (merge) continue;
         throw StateError('Конфликт события');
       }
       // Automatic reconnect never replaces events that existed before recovery,
@@ -503,8 +578,14 @@ Future<int> restoreAudioSnapshot(
       if (id == null) throw StateError('Сессия относится к неизвестной книге');
       data['bookId'] = id;
       final existing = await assets.repository.record(session['id'] as String);
-      if (merge && existing != null) continue;
+      final moved = existing != null && await orphan(existing, 'session', id);
+      if (merge && existing != null && !moved) continue;
+      // Deleted in the statistics: a snapshot does not bring it back.
+      if (existing != null && existing.type == 'session' && existing.deleted) {
+        continue;
+      }
       if (existing != null &&
+          !moved &&
           (existing.type != 'session' || existing.payload?['bookId'] != id)) {
         throw StateError('Конфликт идентификатора сессии');
       }
@@ -519,6 +600,13 @@ Future<int> restoreAudioSnapshot(
   return matches.length;
 }
 
+/// The day's journal of this device. Devices sharing a folder write side by
+/// side, never over each other; older versions had one `events-DAY.json`.
+Future<String> audioJournalFileName(Repository repository, String day) async {
+  final device = sha256.convert(utf8.encode(await repository.deviceId()));
+  return 'events-$day-${'$device'.substring(0, 8)}.json';
+}
+
 /// One replaceable daily journal; record IDs still make restore idempotent.
 Future<void> exportAudioJournal(AssetStore assets, AudioRoot root) async {
   final repo = assets.repository;
@@ -530,19 +618,37 @@ Future<void> exportAudioJournal(AssetStore assets, AudioRoot root) async {
   final placeholders = List.filled(ids.length, '?').join(',');
   final days = await repo.db
       .customSelect(
-        "SELECT ${SchemaSql.audioEventDay} AS day,COUNT(*) AS n,SUM(revision) AS rev FROM records "
+        "SELECT ${SchemaSql.audioEventDay} AS day,COUNT(*) AS n,SUM(revision) AS rev,"
+        "GROUP_CONCAT(DISTINCT ${SchemaSql.audioEventBook}) AS books FROM records "
         "WHERE ${SchemaSql.audioEventRows} AND ${SchemaSql.audioEventBook} IN ($placeholders) GROUP BY day",
         variables: [for (final id in ids) Variable(id)],
       )
       .get();
+  // What a journal says about a book's files, to find the book again.
+  final files = {
+    for (final row
+        in await repo.db
+            .customSelect(
+              'SELECT e.book_id,COUNT(*)||\':\'||SUM(r.bytes) AS files '
+              'FROM audio_tracks t JOIN audio_editions e ON e.id=t.edition_id '
+              'JOIN audio_resources r ON r.sha256=t.asset_hash '
+              'WHERE e.book_id IN (SELECT value FROM json_each(?)) '
+              'GROUP BY e.book_id',
+              variables: [Variable(jsonEncode(ids))],
+            )
+            .get())
+      row.read<String>('book_id'): row.read<String>('files'),
+  };
   for (final row in days) {
     final day = row.read<String>('day');
     if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(day)) {
       throw StateError('Некорректная дата');
     }
     final key = 'audio-journal-daily:${root.key}:$day';
+    // Only this day's books: a new book does not rewrite the other days.
+    final booksOfDay = row.read<String>('books').split(',')..sort();
     final fingerprint =
-        'v2:${row.read<int>('n')}:${row.read<int>('rev')}:${ids.join(',')}';
+        'v3:${sha256.convert(utf8.encode([row.read<int>('n'), row.read<int>('rev'), for (final id in booksOfDay) '$id=${files[id]}'].join(',')))}';
     if (await repo.meta(key) == fingerprint) continue;
     final events =
         (await repo.db
@@ -589,7 +695,12 @@ Future<void> exportAudioJournal(AssetStore assets, AudioRoot root) async {
           },
       ],
     });
-    await writeAudioSupport(root, 'events-$day.json', packet, day: day);
+    await writeAudioSupport(
+      root,
+      await audioJournalFileName(repo, day),
+      packet,
+      day: day,
+    );
     if (!root.path.startsWith('content:')) {
       final covered = {for (final e in events) e.id: e.payload!};
       final directory = Directory(p.join(root.path, '.pepehub', 'logs', day));

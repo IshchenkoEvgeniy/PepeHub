@@ -51,6 +51,9 @@ List<String> numberedAudioParts(AudioFolder folder) {
 List<AudioBookDraft> groupAudioCatalog(
   AudioFolder folder, {
   String mode = 'folders',
+
+  /// Folders whose numbered subfolders the user joined into one book.
+  Set<String> joined = const {},
 }) {
   final groups = <String, List<XFile>>{};
   final disc = RegExp(
@@ -63,9 +66,14 @@ List<AudioBookDraft> groupAudioCatalog(
     if (relative.split('/').any(isAudioSupportFolder)) continue;
     var parent = p.posix.dirname(relative);
     if (parent == '.') parent = '';
+    bool part(String folder) {
+      if (!numbered.hasMatch(p.posix.basename(folder))) return false;
+      final above = p.posix.dirname(folder);
+      return mode == 'parts' || joined.contains(above == '.' ? '' : above);
+    }
+
     while (parent.isNotEmpty &&
-        (disc.hasMatch(p.posix.basename(parent)) ||
-            mode == 'parts' && numbered.hasMatch(p.posix.basename(parent)))) {
+        (disc.hasMatch(p.posix.basename(parent)) || part(parent))) {
       parent = p.posix.dirname(parent);
       if (parent == '.') parent = '';
     }
@@ -198,7 +206,7 @@ Future<int> connectAudioCatalog(
           )
           .get();
       if (hasProgress.isEmpty) {
-        await library.saveProgress(
+        await library.saveForeignProgress(
           AudioProgress(
             AudioLocator(
               bookId: target.bookId,
@@ -219,6 +227,11 @@ Future<int> connectAudioCatalog(
       key,
       jsonEncode({
         ...prior,
+        // Connected apart again: no longer one book.
+        'joinedFolders': [
+          for (final folder in (prior['joinedFolders'] as List? ?? []))
+            if (selected.any((d) => d.relativeFolder == folder)) folder,
+        ],
         'root': root.root,
         'title': prior['displayTitle'] ?? root.title,
         'mode': mode,
