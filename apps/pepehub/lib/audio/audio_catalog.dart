@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:path/path.dart' as p;
 
+import '../diagnostics/user_message.dart';
 import '../media/asset_store.dart';
 import '../media/library_recovery.dart';
 import 'audio_roots.dart';
@@ -108,9 +109,16 @@ Future<int> connectAudioCatalog(
   AudioFolder root,
   List<AudioBookDraft> drafts, {
   String mode = 'folders',
+
+  /// Whether positions and history may be written into the folder.
+  bool sidecar = true,
 }) async {
   final selected = drafts.where((d) => d.selected).toList();
   if (selected.isEmpty) throw StateError('Выберите хотя бы одну книгу');
+  // A blank title is a slip in the dialog, not a book in trouble.
+  if (selected.any((draft) => draft.title.trim().isEmpty)) {
+    throw ArgumentError('Укажите название книги');
+  }
   final repository = assets.repository;
   final count = await repository.db.transaction(() async {
     final rootKey = audioRootKey(root.root!);
@@ -143,17 +151,29 @@ Future<int> connectAudioCatalog(
         ? <LocalAsset>[]
         : await assets.audioTracks(oldId);
     final createdTracks = <LocalAsset>[];
-    final ids = <String>[];
+    final ids = <String>[], warnings = <String>[];
+    Object? firstError;
     for (final draft in selected) {
       final source = draft.relativeFolder.isEmpty && drafts.length == 1
           ? root.root!
           : '${root.root!}#pepehub-book=${Uri.encodeComponent(draft.relativeFolder)}';
-      final asset = await assets.connectAudioFolder(
-        draft.files,
-        root: source,
-        title: draft.title,
-        restoreRemoved: true,
-      );
+      final LocalAsset asset;
+      try {
+        asset = await assets.connectAudioFolder(
+          draft.files,
+          root: source,
+          title: draft.title,
+          restoreRemoved: true,
+        );
+      } catch (e) {
+        // One book in trouble does not keep the others out.
+        firstError ??= e;
+        warnings.add('${draft.title}: ${describeError(e)}');
+        continue;
+      }
+      await repository.db.customStatement('DELETE FROM metadata WHERE key=?', [
+        'audio-library-superseded:${asset.bookId}',
+      ]);
       await repository.setMeta(
         'audio-source-path:${asset.bookId}',
         jsonEncode({'relativePath': draft.relativeFolder}),
@@ -182,6 +202,7 @@ Future<int> connectAudioCatalog(
         absorbed.addAll(oldParts);
       }
     }
+    if (ids.isEmpty) throw firstError!;
     // Replace the old accidental aggregate only when every original source is
     // represented. Keep its sessions and records, and preserve its locator.
     final byPath = {for (final track in createdTracks) track.path: track};
@@ -236,14 +257,20 @@ Future<int> connectAudioCatalog(
         'title': prior['displayTitle'] ?? root.title,
         'mode': mode,
         'lastScan': DateTime.now().toUtc().toIso8601String(),
-        'warnings': <String>[],
+        'warnings': warnings,
+        'sidecar': sidecar,
+        // Left out by the user: a refresh does not add them.
+        'excluded': [
+          for (final draft in drafts)
+            if (!draft.selected) draft.relativeFolder,
+        ],
         'lastReport': {
           'found': root.foundFiles,
           'supported': root.files.length,
           'added': ids.where((id) => !priorIds.contains(id)).length,
           'updated': ids.where(priorIds.contains).length,
           'unsupported': root.unsupportedFiles,
-          'errors': 0,
+          'errors': warnings.length,
           'missing': 0,
         },
         'bookIds': {

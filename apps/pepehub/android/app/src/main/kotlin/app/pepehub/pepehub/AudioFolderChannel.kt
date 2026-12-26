@@ -156,7 +156,7 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                                         if (cursor.getString(2) == Docs.Document.MIME_TYPE_DIR) {
                                             if (depth == 0 || name == "reading" || name == "logs" || name.matches(Regex("\\d{4}-\\d{2}-\\d{2}"))) walk(uri, "$path/", depth + 1)
                                         } else if (name.endsWith(".json") || name.endsWith(".json.bak")) {
-                                            check(files.size < 10000) { "Слишком много журналов" }
+                                            check(files.size < 100000) { "Слишком много журналов" }
                                             val size = cursor.getLong(3)
                                             if (size in 1..16 * 1024 * 1024) files.add(mapOf("uri" to uri.toString(), "name" to path, "size" to size))
                                         }
@@ -572,6 +572,7 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
             val visited = mutableSetOf<String>()
             var count = 0
             var unsupportedFiles = 0
+            val skipped = mutableListOf<String>()
             val rootId = Docs.getTreeDocumentId(tree)
             val root = Docs.buildDocumentUriUsingTree(tree, rootId)
             fun completeFolder(cursor: android.database.Cursor) {
@@ -599,12 +600,19 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                 val children = Docs.buildChildDocumentsUriUsingTree(tree, id)
                 val columns = arrayOf(Docs.Document.COLUMN_DOCUMENT_ID, Docs.Document.COLUMN_DISPLAY_NAME,
                     Docs.Document.COLUMN_MIME_TYPE, Docs.Document.COLUMN_SIZE, Docs.Document.COLUMN_LAST_MODIFIED)
-                val cursor = context.contentResolver.query(children, columns, null, null, null) ?: error("Папка недоступна: $prefix")
+                val cursor = try {
+                    context.contentResolver.query(children, columns, null, null, null) ?: error("Папка недоступна: $prefix")
+                } catch (e: Exception) {
+                    // One closed subfolder does not end the search for audiobooks.
+                    if (books || prefix.isEmpty()) throw e
+                    skipped.add(prefix)
+                    continue
+                }
                 cursor.use {
                     completeFolder(it)
                     while (it.moveToNext()) {
                         check(!disposed) { "Импорт закрыт" }
-                        check(++count <= 50000) { "Слишком большая папка (максимум 50000 элементов)" }
+                        check(++count <= 1000000) { "Слишком большая папка (максимум 1000000 элементов)" }
                         val childId = it.getString(0)
                         val name = it.getString(1).replace('/', '_').replace('\\', '_')
                         val relative = if (prefix.isEmpty()) name else "$prefix/$name"
@@ -617,7 +625,7 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                             // The modification time lets a refresh skip re-hashing unchanged books.
                             files.add(mapOf("uri" to uri, "name" to relative, "size" to if (it.isNull(3)) -1L else it.getLong(3),
                                 "modified" to if (it.isNull(4)) -1L else it.getLong(4)))
-                            check(files.size <= 10000) { "В выбранной папке допускается не более 10000 файлов" }
+                            check(files.size <= 200000) { "В выбранной папке допускается не более 200000 файлов" }
                         } else {
                             unsupportedFiles++
                         }
@@ -628,7 +636,7 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
             val granted = (data?.flags ?: 0) and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
             context.contentResolver.takePersistableUriPermission(tree, granted)
             allowed.addAll(files.map { it["uri"] as String })
-            mapOf("title" to title, "files" to files, "root" to tree.toString(), "unsupportedFiles" to unsupportedFiles)
+            mapOf("title" to title, "files" to files, "root" to tree.toString(), "unsupportedFiles" to unsupportedFiles, "skipped" to skipped)
         }
         return true
     }

@@ -2,6 +2,7 @@ import 'dart:io';
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
@@ -18,8 +19,17 @@ class AudioFolder {
   final List<XFile> files;
   final String? root;
   final int unsupportedFiles;
+
+  /// Subfolders that could not be read, relative to the root.
+  final List<String> skipped;
   int get foundFiles => files.length + unsupportedFiles;
-  AudioFolder(this.title, this.files, {this.root, this.unsupportedFiles = 0});
+  AudioFolder(
+    this.title,
+    this.files, {
+    this.root,
+    this.unsupportedFiles = 0,
+    this.skipped = const [],
+  });
 }
 
 /// The name is a relative display path, never an absolute source path.
@@ -64,25 +74,48 @@ class SafAudioFile extends FolderAudioFile {
 
 Future<AudioFolder> scanAudioFolder(
   String path, {
-  int maxFiles = 10000,
-  int maxEntries = 50000,
+  int maxFiles = 200000,
+  int maxEntries = 1000000,
   bool books = false,
+  @visibleForTesting Stream<FileSystemEntity> Function(Directory folder)? list,
 }) async {
   final root = Directory(path);
   final files = <XFile>[];
+  final skipped = <String>[];
   var entries = 0, unsupported = 0;
   Future<void> visit(Directory directory, int depth) async {
     if (depth > 32) {
       throw StateError('Слишком много вложенных папок (максимум 32)');
     }
-    await for (final entry in directory.list(followLinks: false)) {
+    final found = <FileSystemEntity>[];
+    try {
+      await for (final entry
+          in list?.call(directory) ?? directory.list(followLinks: false)) {
+        found.add(entry);
+      }
+    } on FileSystemException {
+      // One closed folder does not end the search for audiobooks. Reading
+      // folders treat what is not found as deleted: there it does.
+      if (depth == 0 || books) rethrow;
+      skipped.add(
+        p.relative(directory.path, from: root.path).replaceAll('\\', '/'),
+      );
+      return;
+    }
+    for (final entry in found) {
       if (++entries > maxEntries) {
         throw StateError(
           'Слишком большая папка (максимум $maxEntries элементов)',
         );
       }
       if (entry is Directory) {
-        if (isAudioSupportFolder(p.basename(entry.path))) continue;
+        if (isAudioSupportFolder(p.basename(entry.path)) ||
+            const {
+              r'$recycle.bin',
+              'system volume information',
+            }.contains(p.basename(entry.path).toLowerCase())) {
+          continue;
+        }
         await visit(entry, depth + 1);
       } else if (entry is File &&
           (books ? bookExtensions : audioExtensions).any(
@@ -115,6 +148,7 @@ Future<AudioFolder> scanAudioFolder(
     files,
     root: p.normalize(p.absolute(path)),
     unsupportedFiles: unsupported,
+    skipped: skipped,
   );
 }
 
@@ -138,6 +172,7 @@ Future<AudioFolder?> pickAudioFolder({bool books = false}) async {
       ],
       root: result['root'] as String,
       unsupportedFiles: (result['unsupportedFiles'] as num?)?.toInt() ?? 0,
+      skipped: (result['skipped'] as List? ?? const []).cast<String>(),
     );
   }
   final path = await getDirectoryPath();
@@ -168,6 +203,7 @@ Future<AudioFolder> rescanAudioFolder(String root, {bool books = false}) async {
     ],
     root: root,
     unsupportedFiles: (result['unsupportedFiles'] as num?)?.toInt() ?? 0,
+    skipped: (result['skipped'] as List? ?? const []).cast<String>(),
   );
 }
 

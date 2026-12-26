@@ -72,6 +72,7 @@ class _AudioCatalogDialogState extends State<AudioCatalogDialog> {
         widget.folder,
         drafts,
         mode: mode,
+        sidecar: sidecar,
       );
       if (sidecar) {
         try {
@@ -147,9 +148,9 @@ class _AudioCatalogDialogState extends State<AudioCatalogDialog> {
               contentPadding: EdgeInsets.zero,
               value: sidecar,
               onChanged: busy ? null : (v) => setState(() => sidecar = v!),
-              title: const Text('Сохранить снимок данных в .pepehub'),
+              title: const Text('Хранить данные в папке (.pepehub)'),
               subtitle: const Text(
-                'Список книг, позиции и статистика на момент подключения',
+                'Список книг, позиции и история; изменить можно в меню папки',
               ),
             ),
             Expanded(

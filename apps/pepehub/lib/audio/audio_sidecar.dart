@@ -194,7 +194,7 @@ class AudioSidecarWriter {
 
   Future<void> _update(String bookId, {bool force = false}) async {
     for (final root in await AudioRoots(assets).list()) {
-      if (!root.bookIds.contains(bookId)) continue;
+      if (!root.bookIds.contains(bookId) || !root.sidecar) continue;
       if (!force &&
           _last[root.key] != null &&
           DateTime.now().difference(_last[root.key]!).inSeconds < 60) {

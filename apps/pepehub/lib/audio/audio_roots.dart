@@ -26,6 +26,11 @@ class AudioRoot {
   String get mode => data['mode'] as String? ?? 'folders';
   Set<String> get joinedFolders =>
       (data['joinedFolders'] as List? ?? const []).cast<String>().toSet();
+
+  /// Folders the user left out when connecting.
+  Set<String> get excluded =>
+      (data['excluded'] as List? ?? const []).cast<String>().toSet();
+  bool get sidecar => data['sidecar'] != false;
   List<String> get bookIds => (data['bookIds'] as List).cast<String>();
 }
 
@@ -73,6 +78,15 @@ class AudioRoots {
         ''').get())
       row.read<String>('id'),
   };
+
+  /// Whether PepeHub writes positions and history into the folder.
+  Future<void> setSidecar(AudioRoot root, bool on) async {
+    await assets.repository.setMeta(
+      root.key,
+      jsonEncode({...root.data, 'sidecar': on}),
+    );
+    assets.repository.notifyExternalChange();
+  }
 
   Future<void> rename(AudioRoot root, String title) async {
     final clean = title.trim();
@@ -199,6 +213,9 @@ class AudioRoots {
             }
           }
         }
+        if (oldId == null && root.excluded.contains(draft.relativeFolder)) {
+          continue;
+        }
         try {
           final asset = await assets.connectAudioFolder(
             draft.files,
@@ -208,6 +225,9 @@ class AudioRoots {
           );
           ids.add(asset.bookId);
           seen.add(asset.bookId);
+          await repo.db.customStatement('DELETE FROM metadata WHERE key=?', [
+            'audio-library-superseded:${asset.bookId}',
+          ]);
           await repo.setMeta('audio-source-missing:${asset.bookId}', '0');
           await repo.setMeta(
             'audio-source-path:${asset.bookId}',
@@ -238,6 +258,18 @@ class AudioRoots {
           ids.remove(id);
           continue;
         }
+        // In a folder that could not be read: not known to be missing.
+        if (scan.skipped.isNotEmpty && newKey == root.key) {
+          final raw = await repo.meta('audio-source-path:$id');
+          final folder = raw == null
+              ? ''
+              : (jsonDecode(raw) as Map)['relativePath'] as String? ?? '';
+          if (scan.skipped.any(
+            (s) => folder == s || folder.startsWith('$s/'),
+          )) {
+            continue;
+          }
+        }
         await repo.setMeta('audio-source-missing:$id', '1');
         // Removed by the user into the trash: not reported as missing.
         if (await repo.meta('${Repository.removedShelfBookPrefix}$id') == '1') {
@@ -246,6 +278,12 @@ class AudioRoots {
         missing++;
         warnings.add(
           '${book.title}: не найдена; карточка и прогресс сохранены.',
+        );
+      }
+      if (scan.skipped.isNotEmpty && newKey == root.key) {
+        warnings.add(
+          'Нет доступа к папкам: ${scan.skipped.take(5).join(', ')}'
+          '${scan.skipped.length > 5 ? ' и ещё ${scan.skipped.length - 5}' : ''}',
         );
       }
       progress?.check();

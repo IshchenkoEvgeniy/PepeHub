@@ -59,7 +59,7 @@ Future<List<({String name, Future<String> Function() read})>> supportFiles(
             .replaceAll('\\', '/'),
         read: entry.readAsString,
       ));
-      if (result.length > 10000) throw StateError('Слишком много журналов');
+      if (result.length > 100000) throw StateError('Слишком много журналов');
     }
   }
   // An interrupted save leaves 'x.partial' (older Android builds named it

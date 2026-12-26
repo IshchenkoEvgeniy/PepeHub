@@ -215,7 +215,8 @@ class _AudioRootsPageState extends State<AudioRootsPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'Подключено: ${audiobookCount(count)}. Файлы остаются на месте.',
+            'Подключено: ${audiobookCount(count)}. Файлы остаются на месте.'
+            '${roots.any((r) => r.path == folder!.root && (r.data['warnings'] as List? ?? []).isNotEmpty) ? ' Есть замечания — см. карточку папки.' : ''}',
           ),
         ),
       );
@@ -225,17 +226,30 @@ class _AudioRootsPageState extends State<AudioRootsPage> {
   Future<void> _refreshAll() => _scan('Обновление папок', (progress) async {
     final list = [...roots];
     var added = 0, updated = 0;
-    final warnings = <String>[];
+    final warnings = <String>[], failed = <String>[];
     for (final (index, root) in list.indexed) {
       progress.update(
         title: list.length == 1
             ? 'Обновление «${root.title}»'
             : 'Папка ${index + 1} из ${list.length}: ${root.title}',
       );
-      final result = await manager.refresh(root, progress: progress);
-      added += result.added;
-      updated += result.updated;
-      warnings.addAll(result.warnings);
+      try {
+        final result = await manager.refresh(root, progress: progress);
+        added += result.added;
+        updated += result.updated;
+        warnings.addAll(result.warnings);
+      } on FolderScanCancelled {
+        rethrow;
+      } catch (e) {
+        // A folder on a disconnected drive does not hold up the others.
+        failed.add('«${root.title}»: ${describeError(e)}');
+      }
+    }
+    if (failed.isNotEmpty) {
+      throw StateError(
+        '${failed.join('\n')}\n'
+        'Остальные папки обновлены: ${list.length - failed.length}',
+      );
     }
     return RootRefreshResult(added, updated, warnings);
   });
@@ -252,6 +266,8 @@ class _AudioRootsPageState extends State<AudioRootsPage> {
           'Обновление «${root.title}»',
           (progress) => manager.refresh(root, progress: progress),
         );
+      case 'sidecar':
+        await _run(() => manager.setSidecar(root, !root.sidecar));
       case 'rename':
         await _rename(root);
       case 'move':
@@ -603,6 +619,11 @@ class _AudioRootsPageState extends State<AudioRootsPage> {
                       const PopupMenuItem(
                         value: 'move',
                         child: Text('Изменить путь'),
+                      ),
+                      CheckedPopupMenuItem(
+                        value: 'sidecar',
+                        checked: root.sidecar,
+                        child: const Text('Хранить данные в папке (.pepehub)'),
                       ),
                       const PopupMenuItem(
                         value: 'disconnect',

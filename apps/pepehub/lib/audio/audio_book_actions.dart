@@ -5,6 +5,7 @@ import 'package:drift/drift.dart' show Variable;
 
 import 'package:path/path.dart' as p;
 
+import '../data/repository.dart';
 import '../reader/reading_book_actions.dart';
 import 'audio_roots.dart';
 
@@ -35,6 +36,23 @@ class AudioBookActions extends ReadingBookActions {
     assets.repository.notifyExternalChange();
   }
 
+  /// A card replaced by this book when parts were joined or the folder was
+  /// connected another way: not on the shelf, and all its files are ours.
+  Future<bool> _leftover(String bookId, Set<String> paths) async {
+    final repository = assets.repository;
+    final replaced =
+        await repository.meta('audio-library-superseded:$bookId') == '1' ||
+        await repository.meta('audio-library-hidden:$bookId') == '1' &&
+            await repository.meta('audio-user-hidden:$bookId') != '1' &&
+            await repository.meta(
+                  '${Repository.removedShelfBookPrefix}$bookId',
+                ) !=
+                '1';
+    return replaced &&
+        (await assets.audioTracks(bookId))
+            .every((track) => paths.contains(track.path));
+  }
+
   /// A missing file was deleted only when its folder is still there; a
   /// disconnected drive says nothing about it.
   Future<void> _checkDrive(String path) async {
@@ -53,6 +71,8 @@ class AudioBookActions extends ReadingBookActions {
     final tracks = await assets.audioTracks(id);
     final trackIds = tracks.map((track) => track.id).toSet();
     final legacy = await assets.localBookAssets(id);
+    final paths = {for (final track in tracks) track.path};
+    final leftovers = <String, bool>{};
     final selected = <String, ReadingBookSource>{};
     for (final track in [
       ...tracks,
@@ -60,12 +80,12 @@ class AudioBookActions extends ReadingBookActions {
     ]) {
       if (selected.containsKey(track.path)) continue;
       // A shared physical file must not disappear from another book/edition.
-      final shared = await assets.repository.db
+      final others = await assets.repository.db
           .customSelect(
-            'SELECT 1 FROM audio_tracks t JOIN audio_editions e ON e.id=t.edition_id '
+            'SELECT e.book_id FROM audio_tracks t JOIN audio_editions e ON e.id=t.edition_id '
             'JOIN audio_resources r ON r.sha256=t.asset_hash '
             'WHERE r.path=? AND e.book_id<>? '
-            'UNION ALL SELECT 1 FROM local_assets WHERE path=? AND book_id<>? LIMIT 1',
+            'UNION SELECT book_id FROM local_assets WHERE path=? AND book_id<>?',
             variables: [
               Variable(track.path),
               Variable(id),
@@ -73,8 +93,10 @@ class AudioBookActions extends ReadingBookActions {
               Variable(id),
             ],
           )
-          .getSingleOrNull();
-      if (shared != null) {
+          .get();
+      for (final other in others) {
+        final bookId = other.read<String>('book_id');
+        if (leftovers[bookId] ??= await _leftover(bookId, paths)) continue;
         throw StateError(
           'Файл используется другой аудиокнигой. Уберите книгу из списка.',
         );
