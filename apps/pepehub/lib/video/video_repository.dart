@@ -39,6 +39,10 @@ class VideoSourceDraft {
 }
 
 /// Sources and file keys already in the media library, for automatic search.
+/// `media-library-link:<card>`: the item (and season) a card of the media
+/// library was made from.
+const mediaLinkPrefix = 'media-library-link:';
+
 class VideoKnownMedia {
   final Set<String> sources, fileKeys;
   const VideoKnownMedia(this.sources, this.fileKeys);
@@ -1136,7 +1140,8 @@ class VideoRepository {
 
   /// Joins videos and courses into one new course in the given order. The
   /// files keep their progress, notes and playlist places; a course that
-  /// joins keeps its name as the module of its lessons.
+  /// joins keeps its name as the module of its lessons. The cover, the
+  /// skipped titles and the cards of the media library follow the files.
   Future<VideoItem> mergeIntoCourse({
     required String title,
     required List<String> itemIds,
@@ -1148,13 +1153,17 @@ class VideoRepository {
     if (ids.length < 2) throw ArgumentError('Выберите хотя бы два медиа');
     return repository.db.transaction(() async {
       final sources = <VideoItem>[];
+      Object? cover, skip;
       for (final id in ids) {
         final row = await repository.record(id);
         if (row == null || row.deleted || row.type != 'video_item') {
           throw StateError('Медиа удалено. Обновите список');
         }
         sources.add(VideoItem.fromJson(id, row.payload!));
+        cover ??= row.payload!['cover'];
+        skip ??= row.payload!['skip'];
       }
+      final keys = {for (final item in sources) ?item.discoveryKey};
       final folders = {for (final item in sources) item.folder};
       final course = VideoItem(
         id: uuid.v4(),
@@ -1162,11 +1171,40 @@ class VideoRepository {
         kind: VideoItemKind.course,
         folder: folders.length == 1 ? folders.single : null,
         isCourse: sources.any((item) => item.isCourse),
+        // New episodes of the one series among them join the course.
+        discoveryKey: keys.length == 1 ? keys.single : null,
       );
-      await _put('video_item', course.id, course.toJson());
+      await _put('video_item', course.id, {
+        ...course.toJson(),
+        'cover': ?cover,
+        'skip': ?skip,
+      });
+      final links = await repository.metadataPrefixes([mediaLinkPrefix]);
       var ordinal = 0;
       for (final item in sources) {
-        for (final lesson in await lessons(itemId: item.id)) {
+        final own = await lessons(itemId: item.id);
+        final module =
+            item.kind == VideoItemKind.course &&
+                own.every((lesson) => lesson.module.isEmpty)
+            ? item.title
+            : null;
+        for (final MapEntry(:key, :value) in links.entries) {
+          final Object? link;
+          try {
+            link = jsonDecode(value);
+          } on FormatException {
+            continue;
+          }
+          if (link is! Map || link['item'] != item.id) continue;
+          await repository.setMeta(
+            key,
+            jsonEncode({
+              'item': course.id,
+              'season': ?(link['season'] ?? module),
+            }),
+          );
+        }
+        for (final lesson in own) {
           final row = (await repository.record(lesson.id))!;
           await _put('video_lesson', lesson.id, {
             ...row.payload!,
@@ -1340,13 +1378,52 @@ class VideoRepository {
     await _put('video_item', item.id, {...row.payload!, 'title': title.trim()});
   });
 
+  /// Stored values of an item's files, by lesson ID.
+  Future<Map<String, Map<String, dynamic>>> lessonPayloads(
+    String itemId,
+  ) async => {
+    for (final row
+        in await repository.db
+            .customSelect(
+              'SELECT id,payload FROM records WHERE ${SchemaSql.videoLessonRows} '
+              "AND json_extract(payload,'\$.itemId')=?",
+              variables: [Variable(itemId)],
+            )
+            .get())
+      row.read<String>('id'):
+          jsonDecode(row.read<String>('payload')) as Map<String, dynamic>,
+  };
+
+  /// Files the user took out of an item: a refresh of its folder does not
+  /// bring them back, the trash and a manual search do.
+  Future<Set<String>> removedSources(String itemId) async => {
+    for (final row
+        in await repository.db
+            .customSelect(
+              "SELECT json_extract(payload,'\$.source') AS source FROM records "
+              "WHERE type='video_lesson' AND deleted=1 AND json_valid(payload) "
+              "AND json_extract(payload,'\$.removed')=1 "
+              "AND json_extract(payload,'\$.itemId')=?",
+              variables: [Variable(itemId)],
+            )
+            .get())
+      ?row.readNullable<String>('source'),
+  };
+
   Future<String> folderToken(String itemId) async {
     final item = await repository.record(itemId);
-    final rows =
-        (await repository.records('video_lesson'))
-            .where((row) => row.payload?['itemId'] == itemId)
-            .toList()
-          ..sort((a, b) => a.id.compareTo(b.id));
+    final rows = [
+      for (final row
+          in await repository.db
+              .customSelect(
+                'SELECT id,revision FROM records '
+                'WHERE ${SchemaSql.videoLessonRows} '
+                "AND json_extract(payload,'\$.itemId')=? ORDER BY id",
+                variables: [Variable(itemId)],
+              )
+              .get())
+        (id: row.read<String>('id'), revision: row.read<int>('revision')),
+    ];
     return sha256
         .convert(
           utf8.encode(

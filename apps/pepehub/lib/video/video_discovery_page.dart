@@ -182,8 +182,7 @@ class _VideoDiscoveryPageState extends State<VideoDiscoveryPage> {
         knownSources: library.sources,
         knownFileKeys: library.fileKeys,
         existingKeys: {
-          for (final item in items)
-            if (item.discoveryKey != null) item.discoveryKey!: item.id,
+          for (final item in items) ?videoGrowingKey(item): item.id,
         },
         existingTitles: {for (final item in items) item.id: item.title},
       );

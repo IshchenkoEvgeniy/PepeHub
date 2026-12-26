@@ -22,6 +22,9 @@ class VideoFolderPreview {
   final List<VideoRenameCandidate> renames;
   final Set<String> changed;
   final int baselines;
+
+  /// Files of the folder the user took out of the item.
+  final Set<String> removed;
   VideoFolderPreview(
     this.repository,
     this.item,
@@ -33,9 +36,16 @@ class VideoFolderPreview {
     this.renames,
     this.changed,
     this.baselines,
+    this.removed,
   );
   int get missingCount => lessons.length - direct.length;
-  int get newCount => selection.sources.length - direct.length;
+  int get newCount {
+    final used = {for (final source in direct.values) source.source};
+    return selection.sources
+        .where((s) => !used.contains(s.source) && !removed.contains(s.source))
+        .length;
+  }
+
   Future<void> apply(Set<String> confirmed) async {
     await verifyVideoSources(selection.sources);
     final chosen = {
@@ -72,9 +82,11 @@ class VideoFolderPreview {
       token: token,
       root: selection.root!,
       bindings: bindings,
-      additions: selection.sources
-          .where((source) => !used.contains(source.source))
-          .toList(),
+      additions: [
+        for (final source in selection.sources)
+          if (!used.contains(source.source) && !removed.contains(source.source))
+            source,
+      ],
     );
   }
 }
@@ -106,11 +118,7 @@ Future<VideoFolderPreview> previewVideoFolder(
   }
   final token = await repository.folderToken(item.id);
   final lessons = await repository.lessons(itemId: item.id);
-  final rows = await repository.repository.records('video_lesson');
-  final payloads = {
-    for (final row in rows)
-      if (row.payload?['itemId'] == item.id) row.id: row.payload!,
-  };
+  final payloads = await repository.lessonPayloads(item.id);
   final available = {
     for (final source in selection.sources) source.source: source,
   };
@@ -223,6 +231,7 @@ Future<VideoFolderPreview> previewVideoFolder(
   }
   // Never claim that partial samples prove complete content equality. Only an
   // explicit checkbox can preserve a media version through a source rename.
+  final removed = await repository.removedSources(item.id);
   if (await repository.folderToken(item.id) != token) {
     throw StateError('Папка изменилась. Повторите сканирование');
   }
@@ -237,5 +246,6 @@ Future<VideoFolderPreview> previewVideoFolder(
     renames,
     changed,
     baselines,
+    removed,
   );
 }

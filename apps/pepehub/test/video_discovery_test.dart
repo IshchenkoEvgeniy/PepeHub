@@ -180,10 +180,10 @@ void main() {
       expect(group.kind, VideoGroupKind.existing);
       expect(group.targetItemId, 'item-1');
       expect(group.files.single.module, 'Сезон 2');
-      // Without the series in the library one file is not a series.
+      // The season in its name makes even the first file a series.
       expect(
         _group([_file('Download/Friends.S02E01.mkv')]).groups.single.kind,
-        isNot(VideoGroupKind.series),
+        VideoGroupKind.series,
       );
     });
   });

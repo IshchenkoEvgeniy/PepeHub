@@ -20,7 +20,18 @@ const videoExtensions = [
   'avi',
   'mpeg',
   'mpg',
+  'ts',
+  'm2ts',
+  'mts',
+  'wmv',
+  'flv',
+  'vob',
 ];
+
+/// «.ts» and «.mts» are also program sources: a video is never that small.
+bool looksLikeVideoFile(String name, int size) =>
+    !RegExp(r'\.m?ts$', caseSensitive: false).hasMatch(name) ||
+    size >= 1024 * 1024;
 const mediaExtensions = [...videoExtensions, ...musicExtensions];
 
 class VideoImportSelection {
@@ -166,7 +177,8 @@ Future<VideoImportSelection> scanVideoFolder(String path) async {
       } else if (entry is File &&
           mediaExtensions.contains(
             p.extension(entry.path).toLowerCase().replaceFirst('.', ''),
-          )) {
+          ) &&
+          looksLikeVideoFile(entry.path, await entry.length())) {
         sources.add((
           path: entry.path,
           name: p.relative(entry.path, from: root.path).replaceAll('\\', '/'),

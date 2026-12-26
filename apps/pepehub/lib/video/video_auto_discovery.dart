@@ -45,10 +45,28 @@ class PlatformVideoSourceChecker implements VideoSourceChecker {
       }
       return (missing: missing, present: present);
     }
+    return checkFiles(sources);
+  }
+
+  /// A file is deleted only when its drive or network share is there and
+  /// the file is not. A disconnected one says nothing about its files.
+  static Future<({Set<String> missing, Set<String> present})> checkFiles(
+    List<String> sources, {
+    Future<bool> Function(String root)? rootExists,
+  }) async {
+    final missing = <String>{}, present = <String>{};
+    final roots = <String, bool>{};
     for (final source in sources) {
       if (!p.isAbsolute(source)) continue;
       try {
-        (await File(source).exists() ? present : missing).add(source);
+        if (await File(source).exists()) {
+          present.add(source);
+          continue;
+        }
+        final root = p.rootPrefix(source);
+        roots[root] ??=
+            await (rootExists ?? (root) => Directory(root).exists())(root);
+        if (roots[root]!) missing.add(source);
       } catch (_) {
         /* Unknown, not missing. */
       }
@@ -172,10 +190,7 @@ abstract final class VideoAutoDiscovery {
       scan.files,
       knownSources: library.sources,
       knownFileKeys: library.fileKeys,
-      existingKeys: {
-        for (final item in items)
-          if (item.discoveryKey != null) item.discoveryKey!: item.id,
-      },
+      existingKeys: {for (final item in items) ?videoGrowingKey(item): item.id},
       existingTitles: {for (final item in items) item.id: item.title},
     );
     final result = scan.files.length < 400
@@ -184,6 +199,11 @@ abstract final class VideoAutoDiscovery {
     var groups = 0, files = 0;
     for (final group in result.groups) {
       if (settings.ignored.contains(group.key) ||
+          // A hidden folder hides a lone clip in it too.
+          group.files.length == 1 &&
+              settings.ignored.contains(
+                'folder:${group.folder.toLowerCase()}',
+              ) ||
           group.files.isEmpty ||
           !(group.kind == VideoGroupKind.existing ||
               group.kind.selectedByDefault)) {

@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 
 import '../audio/audio_import.dart' show naturalAudioOrder;
+import 'models.dart';
 import 'video_repository.dart';
 
 /// One video found by automatic search. Only cheap facts: no file contents
@@ -357,6 +358,16 @@ String _relativeModule(String root, String folder) {
 int _byPath(VideoDiscoveredFile a, VideoDiscoveredFile b) =>
     naturalAudioOrder(a.candidate.path, b.candidate.path);
 
+/// The key by which new files join [item]. A lone clip was once kept under
+/// the key of its folder: other videos of that folder are not parts of it.
+String? videoGrowingKey(VideoItem item) {
+  final key = item.discoveryKey;
+  return item.kind == VideoItemKind.video &&
+          (key?.startsWith('folder:') ?? false)
+      ? null
+      : key;
+}
+
 /// Groups found videos into proposals. Pure and synchronous: run it with
 /// `compute` so a catalogue of thousands of files does not block the UI.
 VideoDiscoveryResult groupVideoCandidates(VideoDiscoveryRequest request) {
@@ -565,8 +576,10 @@ List<VideoGroupProposal> _groupSmart(
     seriesTitle.putIfAbsent(key, () => title);
   }
   for (final entry in series.entries) {
-    // One new episode is enough for a series already in the library.
+    // One new episode is enough for a series already in the library, or when
+    // its name tells the season: the next ones will join it.
     if (entry.value.length < 2 &&
+        entry.value.single.$2.season == null &&
         !existingKeys.contains('series:${entry.key}')) {
       other.add(entry.value.single.$1);
       continue;
@@ -666,7 +679,12 @@ List<VideoGroupProposal> _groupSmart(
       if (small.isEmpty) continue;
       groups.add(
         VideoGroupProposal(
-          key: 'folder:${folder.toLowerCase()}',
+          // A lone clip stays on its own, unless its folder is already kept.
+          key:
+              small.length == 1 &&
+                  !existingKeys.contains('folder:${folder.toLowerCase()}')
+              ? 'movie:${small.single.path.toLowerCase()}'
+              : 'folder:${folder.toLowerCase()}',
           title: small.length == 1
               ? _stem(small.single.name)
               : _folderTitle(folder),

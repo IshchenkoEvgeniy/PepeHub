@@ -42,8 +42,12 @@ class VideoFilesChannel(activity: Activity, messenger: BinaryMessenger) {
         val failed: MutableList<String>,
         val media: List<String>,
     )
-    private val extensions = setOf("mp4", "mkv", "webm", "mov", "m4v", "avi", "mpeg", "mpg", "mp3", "m4a", "m4b", "aac", "flac", "wav", "ogg", "opus", "wma", "aiff", "aif")
-    private val videoExtensions = setOf("mp4", "mkv", "webm", "mov", "m4v", "avi", "mpeg", "mpg")
+    private val extensions = setOf("mp4", "mkv", "webm", "mov", "m4v", "avi", "mpeg", "mpg", "ts", "m2ts", "mts", "wmv", "flv", "vob", "mp3", "m4a", "m4b", "aac", "flac", "wav", "ogg", "opus", "wma", "aiff", "aif")
+    private val videoExtensions = setOf("mp4", "mkv", "webm", "mov", "m4v", "avi", "mpeg", "mpg", "ts", "m2ts", "mts", "wmv", "flv", "vob")
+
+    /** ".ts" and ".mts" are also program sources: a video is never that small. */
+    private fun looksLikeVideo(name: String, size: Long) =
+        name.substringAfterLast('.', "").lowercase() !in setOf("ts", "mts") || size >= 1024 * 1024
 
     companion object {
         private const val MEDIA_PERMISSION = 4725
@@ -322,7 +326,7 @@ class VideoFilesChannel(activity: Activity, messenger: BinaryMessenger) {
             check(!disposed) { "Приложение закрыто" }
             check(depth <= 32) { "Слишком много вложенных папок (максимум 32)" }
             val children = Docs.buildChildDocumentsUriUsingTree(tree, id)
-            context.contentResolver.query(children, arrayOf(Docs.Document.COLUMN_DOCUMENT_ID, Docs.Document.COLUMN_DISPLAY_NAME, Docs.Document.COLUMN_MIME_TYPE), null, null, null)?.use { cursor ->
+            context.contentResolver.query(children, arrayOf(Docs.Document.COLUMN_DOCUMENT_ID, Docs.Document.COLUMN_DISPLAY_NAME, Docs.Document.COLUMN_MIME_TYPE, Docs.Document.COLUMN_SIZE), null, null, null)?.use { cursor ->
                 while (cursor.moveToNext()) {
                     check(++entries <= 50000) { "В папке больше 50000 элементов" }
                     val childId = cursor.getString(0)
@@ -330,7 +334,7 @@ class VideoFilesChannel(activity: Activity, messenger: BinaryMessenger) {
                     val path = if (prefix.isEmpty()) title else "$prefix/$title"
                     if (cursor.getString(2) == Docs.Document.MIME_TYPE_DIR) {
                         if (!title.equals(".pepehub", ignoreCase = true)) visit(childId, path, depth + 1)
-                    } else if (title.substringAfterLast('.', "").lowercase() in extensions) {
+                    } else if (title.substringAfterLast('.', "").lowercase() in extensions && looksLikeVideo(title, if (cursor.isNull(3)) Long.MAX_VALUE else cursor.getLong(3))) {
                         val uri = Docs.buildDocumentUriUsingTree(tree, childId)
                         files.add(mapOf("uri" to uri.toString(), "name" to path, "identity" to identity(uri)))
                         check(files.size <= 10000) { "В папке больше 10000 медиафайлов" }
@@ -466,7 +470,7 @@ class VideoFilesChannel(activity: Activity, messenger: BinaryMessenger) {
                     if (cursor.getString(2) == Docs.Document.MIME_TYPE_DIR) {
                         // Hidden folders hold thumbnails, caches and app data.
                         if (!childName.startsWith(".")) folders.add(childId to path)
-                    } else if (childName.substringAfterLast('.', "").lowercase() in videoExtensions) {
+                    } else if (childName.substringAfterLast('.', "").lowercase() in videoExtensions && looksLikeVideo(childName, if (cursor.isNull(3)) Long.MAX_VALUE else cursor.getLong(3))) {
                         add(mapOf(
                             "uri" to Docs.buildDocumentUriUsingTree(tree, childId).toString(),
                             "path" to path,

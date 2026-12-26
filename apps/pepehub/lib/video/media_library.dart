@@ -18,6 +18,7 @@ import '../library/personal_library.dart';
 import '../media/asset_store.dart';
 import 'media_cover_frames.dart';
 import 'media_episodes.dart';
+import 'video_repository.dart' show mediaLinkPrefix;
 
 /// Kinds of watched works. A series or an anime is kept a season per card;
 /// seasons share a cycle (`series` + `pepehub_series_id`), like book volumes.
@@ -761,7 +762,7 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
 
   // --- links to media files on this device ---------------------------------
 
-  static const _linkPrefix = 'media-library-link:';
+  static const _linkPrefix = mediaLinkPrefix;
 
   /// Video item (and season) whose files this card was made from. Device
   /// local: another device has other files and other IDs.

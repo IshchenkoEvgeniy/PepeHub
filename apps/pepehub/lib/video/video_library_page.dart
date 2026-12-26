@@ -138,8 +138,16 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
 
   /// Selected items; selection mode while not empty.
   final selected = <String>{};
+
+  /// Files chosen one by one in the plain list, by lesson ID.
+  final selectedFiles = <String>{};
+  void _clearSelection() {
+    selected.clear();
+    selectedFiles.clear();
+  }
+
   Map<String, VideoLearningState> learning = {};
-  bool get selecting => selected.isNotEmpty;
+  bool get selecting => selected.isNotEmpty || selectedFiles.isNotEmpty;
   Map<String, List<VideoLesson>> _byItem = {};
   bool _filterLoaded = false;
   String? error;
@@ -391,6 +399,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         progress = nextProgress;
         learning = nextLearning;
         selected.retainAll({for (final item in nextItems) item.id});
+        selectedFiles.retainAll({for (final lesson in nextLessons) lesson.id});
         loading = false;
         error = null;
         _tracks = null;
@@ -923,13 +932,15 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
       tag: row.item.newLessons.contains(lesson.id) ? 'Новое' : null,
       badge: lesson.durationMs == null ? null : pepeTime(lesson.durationMs!),
       dimmed: !lesson.available,
-      selected: selecting ? selected.contains(row.item.id) : null,
+      selected: selecting
+          ? selected.contains(row.item.id) || selectedFiles.contains(lesson.id)
+          : null,
       onTap: busy
           ? null
           : selecting
-          ? () => _toggle(row.item)
+          ? () => _toggleFile(row)
           : () => _open(row.item, lesson: lesson),
-      onLongPress: busy ? null : () => _toggle(row.item),
+      onLongPress: busy ? null : () => _toggleFile(row),
       trailing: selecting
           ? null
           : Row(
@@ -962,6 +973,17 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
     root: item.root,
     firstSource: _byItem[item.id]?.firstOrNull?.source,
   );
+
+  /// One file of the plain list; its folder is chosen by the folder's menu.
+  void _toggleFile(_FileRow row) => setState(() {
+    if (selected.remove(row.item.id)) {
+      // Chosen as a whole: now all of it but this file.
+      selectedFiles.addAll(_sectionLessons(row.item).map((l) => l.id));
+      selectedFiles.remove(row.lesson.id);
+    } else if (!selectedFiles.remove(row.lesson.id)) {
+      selectedFiles.add(row.lesson.id);
+    }
+  });
 
   void _toggle(VideoItem item) => setState(() {
     if (!selected.remove(item.id)) selected.add(item.id);
@@ -999,11 +1021,23 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         : '${chosen.length} медиа';
   }
 
-  /// One action for one item (its menu) or for the selection.
-  Future<void> _itemAction(String action, List<VideoItem> chosen) async {
-    if (chosen.isEmpty) return;
-    final files = [for (final item in chosen) ..._sectionLessons(item)];
-    final what = _what(chosen);
+  /// One action for one item (its menu) or for the selection: whole items
+  /// and [single] files.
+  Future<void> _itemAction(
+    String action,
+    List<VideoItem> chosen, {
+    List<VideoLesson> single = const [],
+  }) async {
+    if (chosen.isEmpty && single.isEmpty) return;
+    final files = [
+      for (final item in chosen) ..._sectionLessons(item),
+      ...single,
+    ];
+    final what = single.isEmpty
+        ? _what(chosen)
+        : files.length == 1
+        ? '«${files.single.title}»'
+        : mediaCount(files.length, music: mediaFilter == 'music');
     switch (action) {
       case 'rename':
         final item = chosen.single;
@@ -1026,20 +1060,22 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         await showMediaDetails(
           context,
           widget.repository,
-          title: chosen.length == 1 ? chosen.single.title : what,
+          title: single.isEmpty && chosen.length == 1
+              ? chosen.single.title
+              : what,
           lessons: files,
           progress: progress,
         );
       case 'playlist':
         await addLessonsToPlaylist(context, widget.repository, files);
-        if (mounted) setState(selected.clear);
+        if (mounted) setState(_clearSelection);
         if (mounted) await _load();
       case 'favorite' || 'unfavorite':
         await _run(() async {
           for (final item in chosen) {
             await widget.repository.setFavorite(item, action == 'favorite');
           }
-          selected.clear();
+          _clearSelection();
           await _load();
         });
       case 'watched' || 'unwatched':
@@ -1049,7 +1085,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
             files,
             action == 'watched',
           );
-          selected.clear();
+          _clearSelection();
           await _load();
           if (mounted && changed > 0) {
             ScaffoldMessenger.of(context)
@@ -1071,7 +1107,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
           for (final item in chosen) {
             await widget.repository.setCourse(item.id, course);
           }
-          selected.clear();
+          _clearSelection();
           await _load();
           if (mounted) {
             ScaffoldMessenger.of(context)
@@ -1099,7 +1135,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
             title: title,
             itemIds: [for (final item in chosen) item.id],
           );
-          selected.clear();
+          _clearSelection();
           await _load();
           if (mounted) {
             ScaffoldMessenger.of(context)
@@ -1146,10 +1182,20 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
         if (await removeFromMediaLibrary(
           context,
           widget.repository,
-          items: chosen,
+          // A folder with music beside its videos loses only what this
+          // section shows of it.
+          items: [
+            for (final item in chosen)
+              if (!_mixed(item)) item,
+          ],
+          lessons: [
+            for (final item in chosen)
+              if (_mixed(item)) ..._sectionLessons(item),
+            ...single,
+          ],
           what: what,
         )) {
-          selected.clear();
+          _clearSelection();
           if (mounted) await _load();
         }
       case 'delete':
@@ -1160,9 +1206,37 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
           what: what,
           deleter: widget.deleter,
         );
-        selected.clear();
+        _clearSelection();
         if (mounted) await _load();
     }
+  }
+
+  bool _mixed(VideoItem item) => (_byItem[item.id] ?? const <VideoLesson>[])
+      .any((lesson) => lesson.isAudio != (mediaFilter == 'music'));
+
+  /// What can be done with single files of the plain list.
+  List<PopupMenuEntry<String>> _fileMenu(List<VideoLesson> files) {
+    final watched = files.every(
+      (lesson) =>
+          learning['${lesson.id}:${lesson.mediaVersion}']?.manualCompletedAt !=
+          null,
+    );
+    return [
+      const PopupMenuItem(value: 'details', child: Text('Сведения')),
+      PopupMenuItem(
+        value: watched ? 'unwatched' : 'watched',
+        child: Text(
+          watched ? 'Снять отметку «Просмотрено»' : 'Отметить просмотренным',
+        ),
+      ),
+      const PopupMenuItem(value: 'playlist', child: Text('В плейлист…')),
+      const PopupMenuDivider(),
+      const PopupMenuItem(value: 'remove', child: Text('Убрать из медиатеки…')),
+      const PopupMenuItem(
+        value: 'delete',
+        child: Text('Удалить с устройства…'),
+      ),
+    ];
   }
 
   List<PopupMenuEntry<String>> _itemMenu(List<VideoItem> chosen) {
@@ -1440,6 +1514,32 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
     // Nothing of this section at all, not merely nothing matching.
     final sectionEmpty = !items.any((item) => _sectionLessons(item).isNotEmpty);
     final chosen = _chosen(visible);
+    final fileRows = rows.whereType<_FileRow>().toList();
+    final chosenFiles = [
+      for (final row in fileRows)
+        if (selectedFiles.contains(row.lesson.id) &&
+            !selected.contains(row.item.id))
+          row.lesson,
+    ];
+    // In the plain list files are counted, elsewhere folders.
+    final whole = [
+      for (final item in visible)
+        if (fileRows.isEmpty ||
+            item.kind == VideoItemKind.video ||
+            item.isCourse)
+          item,
+    ];
+    final wholeIds = {for (final item in whole) item.id};
+    final chosenCount =
+        chosen.where((item) => wholeIds.contains(item.id)).length +
+        fileRows
+            .where(
+              (row) =>
+                  selected.contains(row.item.id) ||
+                  selectedFiles.contains(row.lesson.id),
+            )
+            .length;
+    final selectable = whole.length + fileRows.length;
     final continueEntries =
         mediaFilter == 'video' &&
             query.isEmpty &&
@@ -1457,7 +1557,7 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
     return PopScope(
       canPop: !selecting,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && selecting) setState(selected.clear);
+        if (!didPop && selecting) setState(_clearSelection);
       },
       child: ShelfShell(
         title: widget.music ? 'Музыка' : 'Медиа',
@@ -1562,14 +1662,15 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
               ),
             if (tab == 'files' && selecting)
               VideoSelectionBar(
-                count: chosen.length,
-                total: visible.length,
-                onClose: () => setState(selected.clear),
+                count: chosenCount,
+                total: selectable,
+                onClose: () => setState(_clearSelection),
                 onSelectAll: () => setState(() {
-                  if (chosen.length == visible.length) {
-                    selected.clear();
-                  } else {
-                    selected.addAll(visible.map((item) => item.id));
+                  final all = chosenCount == selectable;
+                  _clearSelection();
+                  if (!all) {
+                    selected.addAll(wholeIds);
+                    selectedFiles.addAll(fileRows.map((row) => row.lesson.id));
                   }
                 }),
                 actions: [
@@ -1577,15 +1678,25 @@ class _VideoLibraryPageState extends State<VideoLibraryPage> {
                     tooltip: 'В плейлист',
                     onPressed: busy
                         ? null
-                        : () => _itemAction('playlist', chosen),
+                        : () => _itemAction(
+                            'playlist',
+                            chosen,
+                            single: chosenFiles,
+                          ),
                     icon: const Icon(Icons.playlist_add),
                   ),
                   PopupMenuButton<String>(
                     key: const ValueKey('selection-menu'),
                     tooltip: 'Ещё',
-                    enabled: !busy && chosen.isNotEmpty,
-                    onSelected: (action) => _itemAction(action, chosen),
-                    itemBuilder: (_) => _itemMenu(chosen),
+                    enabled: !busy && chosenCount > 0,
+                    onSelected: (action) =>
+                        _itemAction(action, chosen, single: chosenFiles),
+                    itemBuilder: (_) => chosenFiles.isEmpty
+                        ? _itemMenu(chosen)
+                        : _fileMenu([
+                            for (final item in chosen) ..._sectionLessons(item),
+                            ...chosenFiles,
+                          ]),
                   ),
                 ],
               ),

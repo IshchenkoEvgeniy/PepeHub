@@ -1,11 +1,13 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 
 import 'video_discovery.dart';
-import 'video_import.dart' show videoFilesChannel, videoExtensions;
+import 'video_import.dart'
+    show looksLikeVideoFile, videoFilesChannel, videoExtensions;
 
 class VideoDiscoveryCancelled implements Exception {
   @override
@@ -109,7 +111,7 @@ class PlatformVideoDiscoveryScanner implements VideoDiscoveryScanner {
         _progress = null;
       }
     }
-    return _scanDesktop(roots, onProgress);
+    return scanFolders(roots, onProgress);
   }
 
   @override
@@ -120,18 +122,34 @@ class PlatformVideoDiscoveryScanner implements VideoDiscoveryScanner {
     }
   }
 
-  static Future<VideoScanResult> _scanDesktop(
+  @visibleForTesting
+  static Future<VideoScanResult> scanFolders(
     List<({String root, String title})> roots,
-    void Function(int found)? onProgress,
-  ) async {
+    void Function(int found)? onProgress, {
+    Stream<FileSystemEntity> Function(Directory folder)? list,
+  }) async {
     final files = <VideoCandidate>[];
     final errors = <String>[];
     var entries = 0;
     for (final root in roots) {
       final directory = Directory(root.root);
+      var closed = 0;
       Future<void> visit(Directory folder, String prefix, int depth) async {
         if (depth > 32) return;
-        await for (final entry in folder.list(followLinks: false)) {
+        final entriesOf = <FileSystemEntity>[];
+        try {
+          await for (final entry
+              in list?.call(folder) ?? folder.list(followLinks: false)) {
+            entriesOf.add(entry);
+          }
+        } on FileSystemException catch (e) {
+          // One closed folder does not end the search of the others.
+          if (depth == 0) rethrow;
+          if (++closed <= 5) {
+            errors.add('$prefix: ${e.osError?.message ?? e.message}');
+          }
+        }
+        for (final entry in entriesOf) {
           if (_cancelled) throw VideoDiscoveryCancelled();
           if (++entries > 500000) {
             throw StateError('Слишком много файлов: больше 500000');
@@ -139,7 +157,10 @@ class PlatformVideoDiscoveryScanner implements VideoDiscoveryScanner {
           final name = p.basename(entry.path);
           if (entry is Directory) {
             if (!name.startsWith('.') &&
-                name.toLowerCase() != r'$recycle.bin') {
+                !const {
+                  r'$recycle.bin',
+                  'system volume information',
+                }.contains(name.toLowerCase())) {
               await visit(entry, '$prefix/$name', depth + 1);
             }
           } else if (entry is File &&
@@ -147,6 +168,7 @@ class PlatformVideoDiscoveryScanner implements VideoDiscoveryScanner {
                 p.extension(name).toLowerCase().replaceFirst('.', ''),
               )) {
             final stat = await entry.stat();
+            if (!looksLikeVideoFile(name, stat.size)) continue;
             files.add(
               VideoCandidate(
                 source: entry.path,
@@ -166,6 +188,9 @@ class PlatformVideoDiscoveryScanner implements VideoDiscoveryScanner {
       try {
         if (!await directory.exists()) throw StateError('папка не найдена');
         await visit(directory, root.title, 0);
+        if (closed > 5) {
+          errors.add('${root.title}: ещё закрытых папок: ${closed - 5}');
+        }
       } on VideoDiscoveryCancelled {
         rethrow;
       } catch (e) {
