@@ -80,6 +80,9 @@ class AudioChapter {
 const audioSeekSteps = [5, 10, 15, 30, 60];
 
 /// Speeds offered as the default for audiobooks without saved progress.
+/// Speeds to choose from, with the [current] one among them.
+List<double> audioSpeedChoices(double current) =>
+    {0.5, ...audioDefaultSpeeds, 2.5, 3.0, current}.toList()..sort();
 const audioDefaultSpeeds = [0.75, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0];
 
 class AudioProgress {

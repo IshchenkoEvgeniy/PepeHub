@@ -248,7 +248,13 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                             val source = Uri.parse(call.argument<String>("uri") ?: error("Нет URI"))
                             var id = Docs.getDocumentId(source).substringBeforeLast('/', "")
                             var bitmap: android.graphics.Bitmap? = null
-                            for (level in 0..4) {
+                            // Each file is a book of its own: its picture is named like it or embedded,
+                            // and only then the one for the whole folder.
+                            val own = call.argument<Boolean>("own") == true
+                            val stem = Docs.getDocumentId(source).substringAfterLast('/').substringBeforeLast('.').lowercase(java.util.Locale.ROOT)
+                            for (step in if (own) listOf("named", "embedded", "shared") else listOf("folder", "embedded")) {
+                            if (bitmap != null) break
+                            if (step != "embedded") for (level in 0..4) {
                                 if (id.isEmpty()) break
                                 val images = mutableListOf<Pair<String, Uri>>()
                                 context.contentResolver.query(Docs.buildChildDocumentsUriUsingTree(source, id), arrayOf(Docs.Document.COLUMN_DOCUMENT_ID, Docs.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use {
@@ -260,7 +266,7 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                                         }
                                     }
                                 }
-                                for ((_, uri) in images.sortedBy { it.first }) {
+                                for ((_, uri) in images.filter { step == "folder" || step == "shared" && !it.first.startsWith("9:") || step == "named" && it.first.substringAfter(':').substringBeforeLast('.') == stem }.sortedBy { it.first }) {
                                     bitmap = runCatching {
                                         val options = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                                         context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it, null, options) }
@@ -271,10 +277,10 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                                     }.getOrNull()
                                     if (bitmap != null) break
                                 }
-                                if (bitmap != null || !Regex("^(cd|disc|disk|диск|часть|part|том)[-_ .]*[0-9]+$", RegexOption.IGNORE_CASE).matches(id.substringAfterLast('/'))) break
+                                if (own || bitmap != null || !Regex("^(cd|disc|disk|диск|часть|part|том)[-_ .]*[0-9]+$", RegexOption.IGNORE_CASE).matches(id.substringAfterLast('/'))) break
                                 id = id.substringBeforeLast('/', "")
                             }
-                            if (bitmap == null) {
+                            if (step == "embedded" && bitmap == null) {
                                 val retriever = android.media.MediaMetadataRetriever()
                                 try {
                                     retriever.setDataSource(context, source)
@@ -288,6 +294,7 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                                         bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
                                     }
                                 } finally { retriever.release() }
+                            }
                             }
                             bitmap?.let { image ->
                                 try {

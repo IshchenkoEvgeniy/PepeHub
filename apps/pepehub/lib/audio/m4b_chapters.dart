@@ -89,9 +89,12 @@ Future<List<BookChapter>> readM4bChapters(String source) async {
       }
       if (size < head || size > 1 << 50) break;
       if (latin1.decode(h.sublist(4, 8)) == 'moov') {
-        if (size - head > 16 * 1024 * 1024) return [];
-        final moov = await read(offset + head, size - head);
-        if (moov.length != size - head) return [];
+        // Tables of the sound of a very long book are not needed: tens of MB.
+        final large = size - head > 16 * 1024 * 1024;
+        final moov = large
+            ? await _chapterBoxes(offset + head, offset + size, read)
+            : await read(offset + head, size - head);
+        if (!large && moov.length != size - head) return [];
         return await parseChapterMovie(moov, read);
       }
       offset += size;
@@ -100,6 +103,46 @@ Future<List<BookChapter>> readM4bChapters(String source) async {
   } finally {
     await file?.close();
   }
+}
+
+/// The boxes between [offset] and [end] that chapters are read from.
+Future<Uint8List> _chapterBoxes(
+  int offset,
+  int end,
+  Future<Uint8List> Function(int, int) read,
+) async {
+  final result = BytesBuilder(copy: false);
+  for (var n = 0; n < 10000 && offset + 8 <= end; n++) {
+    final h = await read(offset, 16);
+    if (h.length < 8) break;
+    var size = _u32(h, 0), head = 8;
+    if (size == 1) {
+      if (h.length < 16) break;
+      size = _u64(h, 8);
+      head = 16;
+    }
+    if (size == 0) size = end - offset;
+    if (size < head || offset + size > end) break;
+    final type = latin1.decode(h.sublist(4, 8));
+    Uint8List? data;
+    if (const {'trak', 'mdia', 'minf', 'stbl', 'udta'}.contains(type)) {
+      data = await _chapterBoxes(offset + head, offset + size, read);
+    } else if (const {
+          'tkhd', 'tref', 'mdhd', 'chpl', //
+          'stsz', 'stts', 'stsc', 'stco', 'co64',
+        }.contains(type) &&
+        size <= 1024 * 1024) {
+      data = await read(offset + head, size - head);
+    }
+    if (data != null) {
+      result
+        ..add((ByteData(4)..setUint32(0, data.length + 8)).buffer.asUint8List())
+        ..add(h.sublist(4, 8))
+        ..add(data);
+    }
+    offset += size;
+  }
+  return result.takeBytes();
 }
 
 Future<List<BookChapter>> parseChapterMovie(

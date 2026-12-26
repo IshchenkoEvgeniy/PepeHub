@@ -809,7 +809,8 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
     error = '';
     _notify();
     try {
-      await _stop();
+      // A timer set while the book stood still goes on.
+      await _stop(keepSleep: current?.bookId == asset.bookId);
       _loadingSource = true;
       _ready = false;
       final saved = await audioLibrary.progressForTrack(asset.id);
@@ -911,14 +912,7 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
       return;
     }
     if (current == null || !canPlay) return;
-    if (_sleepStopped) {
-      await _open(current!, title);
-      if (!_ready) {
-        _sleepStopped = true;
-        _notify();
-        return;
-      }
-    }
+    await _reopenStopped();
     if (!_ready) return;
     error = '';
     try {
@@ -1134,7 +1128,72 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
       _publishState(player.playerState);
     }
   }, recoverBackend: false);
-  Future<void> _stop() async {
+
+  /// Takes the book out of the player: it was deleted or joined into another.
+  Future<void> unload() => _command(() async {
+    if (current == null) return;
+    ++_durationGeneration;
+    await _stop();
+    _tracks = [];
+    _activeIndex = 0;
+    _durations.clear();
+    _locator = null;
+    _commandCheckpoint = null;
+    _parkedProgress = null;
+    title = '';
+    artwork = null;
+    chapters = [];
+    _chapterTrack = null;
+    error = '';
+    mediaItem.add(null);
+    queue.add([]);
+    _publishState(player.playerState);
+  }, recoverBackend: false);
+
+  /// Takes up chapters and paths a folder refresh changed for the open book.
+  Future<void> reloadTracks() => _command(() async {
+    final locator = _locator;
+    if (current == null || locator == null) return;
+    final fresh = await assets.audioTracks(
+      locator.bookId,
+      editionId: locator.editionId,
+    );
+    final index = fresh.indexWhere((t) => t.id == current!.id);
+    if (index < 0 ||
+        fresh.length == _tracks.length &&
+            fresh.indexed.every(
+              (t) =>
+                  t.$2.id == _tracks[t.$1].id &&
+                  t.$2.path == _tracks[t.$1].path,
+            )) {
+      return;
+    }
+    final resume = playing;
+    if (!_sleepStopped) {
+      final parked = AudioProgress(_currentLocator(), speed);
+      await _stop(keepSleep: true);
+      _parkedProgress = parked;
+      _sleepStopped = true;
+    }
+    // Play reads the book again.
+    _tracks = fresh;
+    _activeIndex = index;
+    if (resume) await _play();
+    _publishTrack();
+    _notify();
+  });
+
+  /// Opens a stopped book again; without its file it stays stopped, so Play
+  /// can try once more.
+  Future<void> _reopenStopped() async {
+    if (!_sleepStopped || current == null) return;
+    await _open(current!, title);
+    if (_ready || current == null) return;
+    _sleepStopped = true;
+    _notify();
+  }
+
+  Future<void> _stop({bool keepSleep = false}) async {
     _resumeAfterInterruption = false;
     _interruptionGeneration++;
     _sleepStopped = false;
@@ -1143,11 +1202,13 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
     final restoredVolume = _sleepVolume;
     if (restoredVolume != null) _requestedSleepVolume = restoredVolume;
     _sleepVolume = null;
-    sleepMode = 'off';
-    _sleepGeneration++;
-    _sleepTimer?.cancel();
-    sleepUntil = null;
-    _sleepDeadlineMs = null;
+    if (!keepSleep) {
+      sleepMode = 'off';
+      _sleepGeneration++;
+      _sleepTimer?.cancel();
+      sleepUntil = null;
+      _sleepDeadlineMs = null;
+    }
     if (_backendUnresponsive) {
       await _persist(finish: true);
       await _writes;
@@ -1221,7 +1282,7 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
     final fromTrack = current?.id, fromMs = position.inMilliseconds;
     final resume = playing;
     if (index < 0 || index >= _tracks.length) return;
-    if (_sleepStopped && current != null) await _open(current!, title);
+    await _reopenStopped();
     if (!_ready && !_backendUnresponsive) return;
     if (!await audioSourceExists(_tracks[index].path)) {
       throw StateError(
@@ -1340,7 +1401,7 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
   }
 
   Future<void> _skipRelative(int seconds) => _command(() async {
-    if (_sleepStopped && current != null) await _open(current!, title);
+    await _reopenStopped();
     if (!_ready) return;
     final origin = _activeIndex, start = position, resume = playing;
     _sampleTelemetry(audible: false);
@@ -1419,6 +1480,16 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
       throw ArgumentError('Скорость от 0.5 до 3');
     }
     try {
+      final parked = _parkedProgress;
+      if (_sleepStopped && parked != null) {
+        // The stopped book opens again with the speed it was saved with.
+        final next = AudioProgress(parked.locator, speed);
+        await audioLibrary.saveProgress(next);
+        _parkedProgress = next;
+        _log('speed', {'fromSpeed': parked.speed, 'speed': speed});
+        _publishState(player.playerState);
+        return;
+      }
       _sampleTelemetry(audible: false);
       final before = player.speed;
       await _native('speed', () => player.setSpeed(speed));
@@ -1547,13 +1618,20 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
     if (index < 0) throw StateError('Трек отсутствует в книге');
     await _seekTo(index, Duration(milliseconds: milliseconds), reason: reason);
   }, recoverBackend: false);
-  Future<void> addBookmark(String label) async {
-    final asset = current;
+
+  /// [at] and [positionMs]: the place when the button was pressed; the book
+  /// may play on while the title is typed.
+  Future<void> addBookmark(
+    String label, {
+    LocalAsset? at,
+    int? positionMs,
+  }) async {
+    final asset = at ?? current;
     if (asset == null) return;
     await journal.bookmark(
       asset.bookId,
       asset.id,
-      position.inMilliseconds,
+      positionMs ?? position.inMilliseconds,
       label,
     );
     await flushJournal();
@@ -1762,6 +1840,10 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
         unawaited(
           _setSleepVolume(_sleepVolume! * (remaining / 15000).clamp(0, 1)),
         );
+      } else if (remaining >= 15000 && _sleepVolume != null) {
+        // Sought back out of the fade.
+        unawaited(_setSleepVolume(_sleepVolume!));
+        _sleepVolume = null;
       }
       return;
     }
@@ -1816,7 +1898,8 @@ class AudioController extends BaseAudioHandler with ChangeNotifier {
           _sleepFiring = false;
           _notify();
         }
-      }),
+        // The command does not run at all when the decoder stays dead.
+      }).whenComplete(() => _sleepFiring = false),
     );
   }
 

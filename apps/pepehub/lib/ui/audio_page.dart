@@ -17,6 +17,7 @@ import 'shelf_components.dart';
 import '../vocabulary/vocabulary_editor.dart';
 import '../vocabulary/vocabulary_repository.dart';
 import '../diagnostics/user_message.dart';
+import '../audio/models.dart' show audioSpeedChoices;
 
 String audioTime(Duration duration) {
   final seconds = duration.inSeconds;
@@ -86,7 +87,9 @@ class _AudioPageState extends State<AudioPage> {
   }
 
   Future<void> _addBookmark() async {
-    var label = audioTime(controller.position);
+    // The place now, not where the book gets while the title is typed.
+    final at = controller.current, position = controller.position;
+    var label = audioTime(position);
     final title = await showDialog<String>(
       context: context,
       builder: (context) => AlertDialog(
@@ -111,7 +114,11 @@ class _AudioPageState extends State<AudioPage> {
     );
     if (title == null || title.trim().isEmpty) return;
     try {
-      await controller.addBookmark(title);
+      await controller.addBookmark(
+        title,
+        at: at,
+        positionMs: position.inMilliseconds,
+      );
       if (mounted) {
         ScaffoldMessenger.of(context)
             .showSnackBar(const SnackBar(content: Text('Закладка сохранена')));
@@ -436,7 +443,7 @@ class _AudioPageState extends State<AudioPage> {
                 children: [
                   DropdownButton<double>(
                     value: controller.speed,
-                    items: [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0]
+                    items: audioSpeedChoices(controller.speed)
                         .map(
                           (speed) => DropdownMenuItem(
                             value: speed,
@@ -655,7 +662,7 @@ class _AudioPageState extends State<AudioPage> {
         initialValue: controller.speed,
         onSelected: controller.setSpeed,
         itemBuilder: (_) => [
-          for (final speed in [0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0])
+          for (final speed in audioSpeedChoices(controller.speed))
             PopupMenuItem(value: speed, child: Text('$speed×')),
         ],
         child: IgnorePointer(

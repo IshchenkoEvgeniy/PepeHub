@@ -63,7 +63,12 @@ extension _LibraryPageBatch on _LibraryPageState {
       final name = title.text;
       title.dispose();
       await _action(() async {
-        await widget.audio?.stop();
+        final player = widget.audio;
+        if (chosen.any((book) => book.id == player?.current?.bookId)) {
+          await player?.unload();
+        } else {
+          await player?.stop();
+        }
         final id = await AudioMerge(widget.assets!)
             .merge(chosen.map((book) => book.id).toList(), name);
         await widget.audio?.sidecar.update(id, force: true);

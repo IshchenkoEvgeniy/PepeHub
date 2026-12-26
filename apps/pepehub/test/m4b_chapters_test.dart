@@ -101,6 +101,24 @@ void main() {
         final chapters = await readM4bChapters(file.path);
         expect(chapters.map((c) => c.title), ['Глава 1', 'Глава 2']);
         expect(chapters.map((c) => c.startMs), [0, 1500]);
+        // A very long book: the tables of its sound alone pass the limit.
+        await file.writeAsBytes([
+          ...box('mdat', [...a, ...b]),
+          ...box('moov', [
+            ...box(
+              'trak',
+              box(
+                'mdia',
+                box('minf', box('stbl', box('stsz', Uint8List(17 << 20)))),
+              ),
+            ),
+            ...movie,
+          ]),
+        ]);
+        expect((await readM4bChapters(file.path)).map((c) => c.title), [
+          'Глава 1',
+          'Глава 2',
+        ]);
         await file.rename('${root.path}/closed.m4b');
         final invalid = Uint8List.fromList(
           box('udta', box('chpl', [1, 0, 0, 0, 0, 0, 0, 0, 2, ...u64(0), 250])),

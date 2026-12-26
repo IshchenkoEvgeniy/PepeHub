@@ -155,7 +155,7 @@ extension _LibraryPageBookMenu on _LibraryPageState {
       }
       await _action(() async {
         if (audio && widget.audio?.current?.bookId == book.id) {
-          await widget.audio!.stop();
+          await widget.audio!.unload();
         }
         _checkBookClosed(book.id);
         await actions.hide(book.id);

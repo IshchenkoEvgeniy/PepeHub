@@ -95,7 +95,7 @@ Future<List<String>> deleteBooksToTrash(
       if (!context.mounted) break;
       beforeDelete?.call(book.id);
       if (player != null && player.current?.bookId == book.id) {
-        await player.stop();
+        await player.unload();
       }
       if (withFiles && book.hasFile) {
         final actions = book.audio

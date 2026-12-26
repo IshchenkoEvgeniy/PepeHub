@@ -153,6 +153,7 @@ class _AudioRootsPageState extends State<AudioRootsPage> {
     Future<RootRefreshResult?> Function(FolderScanProgress progress) work,
   ) async {
     if (scanning || busy) return;
+    final player = AudioPlayerScope.of(context);
     final progress = FolderScanProgress(title);
     activeFolderScan.value = progress;
     if (mounted) setState(() => error = '');
@@ -175,6 +176,8 @@ class _AudioRootsPageState extends State<AudioRootsPage> {
       retry = () => _scan(title, work);
       outcome = FolderScanOutcome(error, failed: true);
     } finally {
+      // The open book may have new chapters or another path.
+      await player?.reloadTracks();
       activeFolderScan.value = null;
       if (mounted) {
         if (outcome != null && !outcome.failed) {
@@ -422,7 +425,7 @@ class _AudioRootsPageState extends State<AudioRootsPage> {
     );
     if (chosen == null || chosen.isEmpty || !mounted) return;
     final player = AudioPlayerScope.of(context);
-    if (chosen.contains(player?.current?.bookId)) await player?.stop();
+    if (chosen.contains(player?.current?.bookId)) await player?.unload();
     final moved = chosen.toList();
     await _run(() => BookTrash(repo).move(moved));
     if (mounted && error.isEmpty) {
