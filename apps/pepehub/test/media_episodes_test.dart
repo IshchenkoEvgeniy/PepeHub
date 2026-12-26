@@ -213,7 +213,7 @@ void main() {
         expect(card.value('progress'), 3);
         expect(card.value('endDate'), '2026-12-07');
 
-        await media.putValues(season.id, previous!);
+        await media.undoEpisodes(season.id, previous!);
         card = media.byId(season.id)!.item;
         expect(mediaStatus(card), 'paused');
         expect(card.value('progress'), 2);

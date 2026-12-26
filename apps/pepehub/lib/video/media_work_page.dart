@@ -699,7 +699,11 @@ Future<void> markMediaEpisodes(
   final messenger = ScaffoldMessenger.of(context);
   try {
     final before = mediaStatus(item);
-    final previous = await library.markEpisodes(item.id, watched);
+    final previous = await library.markEpisodes(
+      item.id,
+      watched,
+      seen: mediaWatchedEpisodeSet(item),
+    );
     if (previous == null) return;
     final after = library.byId(item.id)?.item;
     if (after == null) return;
@@ -717,9 +721,9 @@ Future<void> addMediaEpisode(
 ) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
-    final next = mediaNextEpisode(item);
     final before = mediaStatus(item);
     final previous = await library.addEpisode(item.id);
+    final next = previous?.added.firstOrNull;
     if (previous == null || next == null) return;
     final after = library.byId(item.id)?.item;
     if (after == null) return;
@@ -746,7 +750,7 @@ Future<void> addMediaEpisode(
             ),
             action: SnackBarAction(
               label: 'Вернуть',
-              onPressed: () => library.putValues(item.id, previous),
+              onPressed: () => library.undoEpisodes(item.id, previous),
             ),
           ),
         );
@@ -762,7 +766,7 @@ bool _episodeOutcome(
   ScaffoldMessengerState messenger,
   MediaLibrary library,
   String id,
-  Map<String, dynamic> previous,
+  MediaEpisodeEdit previous,
   String before,
   LibraryItem after,
 ) {
@@ -784,7 +788,7 @@ bool _episodeOutcome(
         ),
         action: SnackBarAction(
           label: 'Вернуть',
-          onPressed: () => library.putValues(id, previous),
+          onPressed: () => library.undoEpisodes(id, previous),
         ),
       ),
     );
@@ -1006,6 +1010,9 @@ class MediaCyclePage extends StatelessWidget {
               'author': first.value('author'),
               'genre': first.value('genre'),
               'cover': first.value('cover'),
+              'pepehub_franchise': ?library.cycleDefaults(
+                cycleKey,
+              )['pepehub_franchise'],
             }),
             isNew: true,
           ),
@@ -1491,20 +1498,22 @@ class MediaTrashPage extends StatelessWidget {
         ),
         body: trash.isEmpty
             ? const Center(child: Text('Корзина пуста'))
-            : ListView(
+            : ListView.builder(
                 padding: const EdgeInsets.all(16),
-                children: [
-                  for (final entry in trash)
-                    MediaLibraryRow(
-                      library: library,
-                      item: entry.item,
-                      trailing: IconButton(
-                        tooltip: 'Восстановить',
-                        onPressed: () => library.restore([entry.item.id]),
-                        icon: const Icon(Icons.restore),
-                      ),
+                itemCount: trash.length,
+                itemBuilder: (context, i) {
+                  final item = trash[i].item;
+                  return MediaLibraryRow(
+                    key: ValueKey(item.id),
+                    library: library,
+                    item: item,
+                    trailing: IconButton(
+                      tooltip: 'Восстановить',
+                      onPressed: () => library.restore([item.id]),
+                      icon: const Icon(Icons.restore),
                     ),
-                ],
+                  );
+                },
               ),
       );
     },

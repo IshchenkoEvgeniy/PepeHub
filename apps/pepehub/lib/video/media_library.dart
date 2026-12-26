@@ -222,6 +222,9 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
   @override
   final Repository local;
   final AssetStore? assets;
+
+  /// Cards by cycle, seasons in order: made once per change of the cards.
+  Map<String, List<LibraryEntry>>? _cycleIndex;
   MediaLibrary(this.local, {this.assets});
 
   /// Video files of the «Файлы» tab, for covers from a frame. Set by the
@@ -303,6 +306,7 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
         if (isLibraryDeleted(e.item)) e,
     ]);
     _byId = Map.unmodifiable(values);
+    _cycleIndex = null;
     _notify();
   }
 
@@ -394,6 +398,12 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
     }
   }
 
+  /// Writes several cards at once, each changed as it is by now; cards that
+  /// are gone are skipped.
+  Future<void> editAll(
+    Map<String, Map<String, dynamic> Function(LibraryItem)> changes,
+  ) => _update(changes.keys, (item) => changes[item.id]!(item));
+
   Future<void> _update(
     Iterable<String> ids,
     Map<String, dynamic> Function(LibraryItem) change,
@@ -447,6 +457,13 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
             status != mediaUnwatchedStatus &&
             '${item.value('startDate') ?? ''}'.trim().isEmpty)
           'startDate': item.value('endDate') ?? today,
+        // Not watched: nothing of it is.
+        if (status == mediaUnwatchedStatus) ...{
+          'progress': null,
+          mediaWatchedEpisodesKey: null,
+          'startDate': null,
+          'endDate': null,
+        },
       };
       before[item.id] = {for (final key in changes.keys) key: item.values[key]};
       return changes;
@@ -484,43 +501,68 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
   ], (_) => {mediaSeriesRatingKey: rating});
 
   /// [watched] are the watched episodes of season [id]: its count, ticked
-  /// numbers and outcome follow. Returns the values it had, for «Вернуть».
-  Future<Map<String, dynamic>?> markEpisodes(
+  /// numbers and outcome follow. [seen] are the ones the screen showed as
+  /// watched: only the difference is applied, so a tick made meanwhile
+  /// stays. Returns the change, for «Вернуть».
+  Future<MediaEpisodeEdit?> markEpisodes(
     String id,
     Set<int> watched, {
+    Set<int>? seen,
     DateTime? now,
-  }) async {
-    final card = _byId[id];
-    if (card == null) return null;
-    final previous = Map<String, dynamic>.of(card.item.values);
-    await _update([id], (item) => mediaEpisodeChanges(item, watched, now: now));
-    return previous;
-  }
+  }) => _episodes(id, now, (item) {
+    if (seen == null) return watched;
+    return mediaWatchedEpisodeSet(
+      item,
+      now: now,
+    ).union(watched.difference(seen)).difference(seen.difference(watched));
+  });
 
   /// Ticks the next episode of season [id]; null when there is none.
-  Future<Map<String, dynamic>?> addEpisode(String id, {DateTime? now}) async {
-    final card = _byId[id];
-    if (card == null) return null;
-    final next = mediaNextEpisode(card.item, now: now);
-    if (next == null) return null;
-    return markEpisodes(id, {
-      ...mediaWatchedEpisodeSet(card.item, now: now),
-      next,
-    }, now: now);
+  Future<MediaEpisodeEdit?> addEpisode(String id, {DateTime? now}) =>
+      _episodes(id, now, (item) {
+        final next = mediaNextEpisode(item, now: now);
+        return next == null
+            ? null
+            : {...mediaWatchedEpisodeSet(item, now: now), next};
+      });
+
+  Future<MediaEpisodeEdit?> _episodes(
+    String id,
+    DateTime? now,
+    Set<int>? Function(LibraryItem) watched,
+  ) async {
+    MediaEpisodeEdit? edit;
+    await _update([id], (item) {
+      final next = watched(item);
+      if (next == null) return const {};
+      final changes = mediaEpisodeChanges(item, next, now: now);
+      final had = mediaWatchedEpisodeSet(item, now: now);
+      edit = MediaEpisodeEdit(
+        before: {for (final key in changes.keys) key: item.values[key]},
+        after: changes,
+        added: next.difference(had),
+        removed: had.difference(next),
+      );
+      return changes;
+    });
+    return edit;
   }
 
-  /// Puts back the values a card had, keys added since included: undoes
-  /// [markEpisodes].
-  Future<void> putValues(String id, Map<String, dynamic> values) async {
-    await repository.mutate((cards) async {
-      final card = cards[id];
-      if (card == null) return;
-      cards[id] = LibraryEntry(
-        personalLibraryItem(id, card.item.mediaType, values),
-      );
-    });
-    await loadCached();
-  }
+  /// Takes back [edit] of season [id]. Episodes ticked after it and
+  /// everything else changed since stay.
+  Future<void> undoEpisodes(String id, MediaEpisodeEdit edit) =>
+      _update([id], (item) {
+        final untouched = edit.after.entries.every(
+          (e) => _sameField(e.key, e.value, item.values[e.key]),
+        );
+        if (untouched) return edit.before;
+        return mediaEpisodeChanges(
+          item,
+          mediaWatchedEpisodeSet(item)
+              .difference(edit.added)
+              .union(edit.removed),
+        );
+      });
 
   /// Pins cards to the top of the list or unpins them. A series or a
   /// franchise is pinned through all its cards.
@@ -567,37 +609,28 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
   }
 
   /// Cards of one cycle, seasons in order.
-  List<LibraryEntry> cycle(String key) {
-    final members = [
+  List<LibraryEntry> cycle(String key) => _cycles[key] ?? const [];
+
+  Map<String, List<LibraryEntry>> get _cycles => _cycleIndex ??= {
+    for (final group in groupLibrarySeries([
       for (final e in _entries)
-        if (!isLibraryDeleted(e.item) && librarySeriesKey(e.item) == key) e,
-    ];
-    return groupLibrarySeries(members).firstOrNull?.entries ?? members;
-  }
+        if (!isLibraryDeleted(e.item)) e,
+    ]))
+      group.key: List.unmodifiable(group.entries),
+  };
 
   /// Series and other cycles of the library, by name.
-  List<MediaCycle> get cycles {
-    final groups = <String, List<LibraryEntry>>{};
-    for (final entry in _entries) {
-      if (isLibraryDeleted(entry.item) ||
-          '${entry.item.value('series') ?? ''}'.trim().isEmpty) {
-        continue;
-      }
-      (groups[librarySeriesKey(entry.item)] ??= []).add(entry);
-    }
-    return [
-      for (final e in groups.entries)
-        MediaCycle(
-          e.key,
-          '${e.value.first.item.value('series')}'.trim(),
-          e.value.first.item.mediaType,
-          e.value,
-        ),
-    ]..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-  }
+  List<MediaCycle> get cycles =>
+      [for (final key in _cycles.keys) ?cycleByKey(key)]
+        ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
 
-  MediaCycle? cycleByKey(String key) =>
-      cycles.where((cycle) => cycle.key == key).firstOrNull;
+  MediaCycle? cycleByKey(String key) {
+    final parts = cycle(key);
+    if (parts.isEmpty) return null;
+    final first = parts.first.item;
+    final name = '${first.value('series') ?? ''}'.trim();
+    return name.isEmpty ? null : MediaCycle(key, name, first.mediaType, parts);
+  }
 
   /// What every season of a cycle shares: its type, name and ID, creators,
   /// genres, original title, country and cover. A new season starts with
@@ -628,18 +661,26 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
       'originalTitle': ?shared((item) => item.values['originalTitle']),
       'country': ?shared((item) => item.values['country']),
       'cover': ?shared((item) => item.value('cover')),
+      'pepehub_franchise': ?newest
+          .where((e) => mediaFranchiseId(e.item) != null)
+          .firstOrNull
+          ?.item
+          .values['pepehub_franchise'],
     };
   }
 
   /// Shared details of a whole cycle, written into every season at once:
-  /// a series is described once.
+  /// a series is described once. A new [type] is that of the cycle's
+  /// seasons; a film among them stays a film.
   Future<void> updateCycle(
     String key, {
     required String type,
     required Map<String, dynamic> values,
   }) async {
-    final ids = {for (final e in cycle(key)) e.item.id};
-    if (ids.isEmpty) return;
+    final parts = cycle(key);
+    if (parts.isEmpty) return;
+    final ids = {for (final e in parts) e.item.id};
+    final from = parts.first.item.mediaType;
     final name = '${values['series'] ?? ''}'.trim();
     if (name.isEmpty || name.length > 300) {
       throw ArgumentError('Название: от 1 до 300 знаков');
@@ -651,11 +692,12 @@ class MediaLibrary extends ChangeNotifier implements LibraryFolderHost {
       for (final id in ids) {
         final card = cards[id];
         if (card == null) continue;
+        final own = card.item.mediaType == from ? type : card.item.mediaType;
         cards[id] = LibraryEntry(
-          personalLibraryItem(id, type, {
+          personalLibraryItem(id, own, {
             ...card.item.values,
             ...values,
-            'unit': mediaUnit(type),
+            'unit': mediaUnit(own),
           }),
         );
       }

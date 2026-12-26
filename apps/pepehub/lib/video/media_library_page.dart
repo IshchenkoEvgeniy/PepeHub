@@ -226,11 +226,23 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     return known.release ?? (known.year == null ? '' : '${known.year}');
   }
 
+  List<LibraryEntry>? _optionsSource;
+  MediaFilterOptions _options = const MediaFilterOptions();
+
+  /// What the cards offer to filter by, kept until they change.
+  MediaFilterOptions _optionsOf(List<LibraryEntry> source) {
+    if (!identical(source, _optionsSource)) {
+      _options = MediaFilterOptions.of(source.map((e) => e.item), facts);
+      _optionsSource = source;
+    }
+    return _options;
+  }
+
   Future<void> _filters(List<LibraryEntry> source) async {
     final chosen = await showMediaLibraryFilters(
       context,
       filter: filter,
-      options: MediaFilterOptions.of(source.map((e) => e.item), facts),
+      options: _optionsOf(source),
       statuses: !widget.planned,
     );
     if (chosen != null && mounted) setState(() => filter = chosen);
@@ -333,8 +345,16 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     if (!set.remove(row.key)) set.add(row.key);
   });
 
-  /// Cards behind the chosen rows: every season of a chosen series.
-  List<LibraryItem> _chosenCards() {
+  /// Cards behind the chosen rows: the seasons of a chosen series that this
+  /// list shows. Those kept in the other tab or filtered away are not acted
+  /// on; [whole] takes every card of the row, as pinning does.
+  List<LibraryItem> _chosenCards({bool whole = false}) {
+    if (!whole) {
+      return [
+        for (final row in _madeRows)
+          if (chosen?.contains(row.key) ?? false) ...row.cards,
+      ];
+    }
     final set = chosen ?? const {};
     final result = <String, LibraryItem>{};
     for (final key in set) {
@@ -365,8 +385,9 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     String done,
     Future<void> Function(List<String> ids) action, {
     Future<void> Function(List<String> ids)? undo,
+    bool whole = false,
   }) async {
-    final ids = [for (final item in _chosenCards()) item.id];
+    final ids = [for (final item in _chosenCards(whole: whole)) item.id];
     if (ids.isEmpty || working) return;
     setState(() => working = true);
     final messenger = ScaffoldMessenger.of(context);
@@ -399,7 +420,8 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
     final set = chosen!;
     final cards = _chosenCards();
     final none = cards.isEmpty || working;
-    final pinned = cards.isNotEmpty && cards.every(isMediaPinned);
+    final whole = _chosenCards(whole: true);
+    final pinned = whole.isNotEmpty && whole.every(isMediaPinned);
     final allInCycles =
         cards.isNotEmpty &&
         cards.every(
@@ -443,10 +465,15 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
             tooltip: 'Изменить результат',
             enabled: !none,
             icon: const Icon(Icons.flag_outlined),
-            onSelected: (value) => _batch(
-              '${mediaStatusLabel(value)}: ${_cards(cards.length)}',
-              (ids) => widget.library.setStatus(ids, value),
-            ),
+            onSelected: (value) {
+              var before = const <String, Map<String, dynamic>>{};
+              _batch(
+                '${mediaStatusLabel(value)}: ${_cards(cards.length)}',
+                (ids) async =>
+                    before = await widget.library.setStatus(ids, value),
+                undo: (_) => widget.library.undoStatus(before),
+              );
+            },
             itemBuilder: (_) => [
               for (final entry in mediaArchiveStatuses.entries)
                 PopupMenuItem(value: entry.key, child: Text(entry.value)),
@@ -465,9 +492,10 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
               ? null
               : () => _batch(
                   pinned
-                      ? 'Откреплено: ${_cards(cards.length)}'
-                      : 'Закреплено: ${_cards(cards.length)}',
+                      ? 'Откреплено: ${_cards(whole.length)}'
+                      : 'Закреплено: ${_cards(whole.length)}',
                   (ids) => widget.library.setPinned(ids, !pinned),
+                  whole: true,
                 ),
           icon: Icon(pinned ? Icons.push_pin : Icons.push_pin_outlined),
         ),
@@ -847,10 +875,7 @@ class MediaLibraryViewState extends State<MediaLibraryView> {
                       runSpacing: 6,
                       children: [
                         for (final (label, without) in filter.describe(
-                          MediaFilterOptions.of(
-                            source.map((e) => e.item),
-                            facts,
-                          ),
+                          _optionsOf(source),
                         ))
                           InputChip(
                             label: Text(label),

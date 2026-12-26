@@ -97,6 +97,10 @@ class MediaOnlineSeason {
   final String title;
   final String? date, posterUrl, description;
   final int? episodeCount;
+
+  /// Episodes out so far, when the source does not know how many there will
+  /// be: a season still airing.
+  final int? airedCount;
   final List<MediaOnlineEpisode> episodes;
 
   /// A season that is a work of its own in the source (an anime season
@@ -110,6 +114,7 @@ class MediaOnlineSeason {
     this.posterUrl,
     this.description,
     this.episodeCount,
+    this.airedCount,
     this.episodes = const [],
     this.reference,
     this.own = const {},
@@ -386,9 +391,11 @@ class MediaOnlineCatalog {
         : 0;
   }
 
-  Future<MediaOnlineDetails> details(MediaOnlineHit hit) =>
+  /// With [season], a source that lists seasons one by one is asked for the
+  /// episodes of that one alone.
+  Future<MediaOnlineDetails> details(MediaOnlineHit hit, {int? season}) =>
       switch (hit.source) {
-        'tmdb' => _tmdbDetails(hit.id, hit.type),
+        'tmdb' => _tmdbDetails(hit.id, season),
         'shikimori' => _shikimoriDetails(hit.id),
         'tvmaze' => _tvmazeDetails(hit.id, hit.type),
         _ => _anilistDetails(hit.id),
@@ -402,6 +409,7 @@ class MediaOnlineCatalog {
       type: type,
       title: '',
     ),
+    season: (reference['season'] as num?)?.toInt(),
   );
 
   // --- transport -----------------------------------------------------------
@@ -548,7 +556,7 @@ class MediaOnlineCatalog {
     );
   }
 
-  Future<MediaOnlineDetails> _tmdbDetails(String id, String type) async {
+  Future<MediaOnlineDetails> _tmdbDetails(String id, int? only) async {
     final movie = id.startsWith('movie/');
     final data = await _tmdb('/$id', {
       'append_to_response': movie
@@ -594,8 +602,10 @@ class MediaOnlineCatalog {
         final number = (s['season_number'] as num).toInt();
         var episodes = const <MediaOnlineEpisode>[];
         try {
-          final season = await _tmdb('/$id/season/$number');
-          final rows = (season['episodes'] as List?) ?? const [];
+          final rows = only != null && only != number
+              ? const []
+              : ((await _tmdb('/$id/season/$number'))['episodes'] as List?) ??
+                    const [];
           episodes = [
             for (final e in rows)
               if (e is Map && e['episode_number'] is num)
@@ -972,9 +982,14 @@ class MediaOnlineCatalog {
           MediaOnlineSeason(
             1,
             date: date,
+            // While it airs the total may be unknown: what is out so far is
+            // not the whole season.
             episodeCount: episodes != null && episodes > 0
                 ? episodes
-                : (data['episodes_aired'] as num?)?.toInt(),
+                : data['status'] == 'released'
+                ? _positive(data['episodes_aired'])
+                : null,
+            airedCount: _positive(data['episodes_aired']),
           ),
       ],
     );

@@ -11,6 +11,35 @@ const mediaWatchedEpisodesKey = 'pepehub_watched_episodes';
 /// A season's rating of the whole series, kept in every card of its cycle.
 const mediaSeriesRatingKey = 'pepehub_series_rating';
 
+/// A change of a season's watched episodes, for «Вернуть».
+class MediaEpisodeEdit {
+  final Map<String, dynamic> before, after;
+  final Set<int> added, removed;
+  const MediaEpisodeEdit({
+    required this.before,
+    required this.after,
+    required this.added,
+    required this.removed,
+  });
+}
+
+/// Episode numbers the source gave, in order: a season of a long anime may
+/// start at 62.
+List<int> _numbers(LibraryItem item) => {
+  for (final e in mediaEpisodes(item.values))
+    if (e.number >= 1) e.number,
+}.toList()..sort();
+
+/// The first [count] episodes of the season.
+Set<int> _first(LibraryItem item, int count) {
+  final result = _numbers(item).take(count).toSet();
+  var next = result.isEmpty ? 1 : result.last + 1;
+  while (result.length < count) {
+    result.add(next++);
+  }
+  return result;
+}
+
 DateTime _day(DateTime at) => DateTime(at.year, at.month, at.day);
 
 bool _aired(MediaOnlineEpisode episode, DateTime today) {
@@ -38,7 +67,7 @@ Set<int> mediaWatchedEpisodeSet(LibraryItem item, {DateTime? now}) {
     if (aired.isNotEmpty) return aired;
     final progress = _count(item.value('progress')) ?? 0;
     final count = total > 0 ? total : progress;
-    return {for (var n = 1; n <= count; n++) n};
+    return _first(item, count);
   }
   final progress = _count(item.value('progress')) ?? 0;
   final stored = item.values[mediaWatchedEpisodesKey];
@@ -49,22 +78,21 @@ Set<int> mediaWatchedEpisodeSet(LibraryItem item, {DateTime? now}) {
     };
     if (ticked.length == progress) return ticked;
   }
-  return {for (var n = 1; n <= progress; n++) n};
+  return _first(item, progress);
 }
 
-/// The last episode a season can have: its total, else the last one
-/// known online. Null when neither is known.
+/// How many episodes a season has: its total, else those known online.
+/// Null when neither is known.
 int? mediaEpisodeLimit(LibraryItem item) {
   final total = _count(item.value('total'));
   if (total != null && total > 0) return total;
-  final episodes = mediaEpisodes(item.values);
-  if (episodes.isEmpty) return null;
-  return episodes.map((e) => e.number).reduce((a, b) => a > b ? a : b);
+  final known = _numbers(item).length;
+  return known == 0 ? null : known;
 }
 
 /// The next episode «+1 серия» ticks: the first not watched yet. Null when
-/// the card is not a season or a course, is watched or abandoned, or every
-/// episode is ticked.
+/// the card is not a season or a course, is watched or abandoned, every
+/// episode is ticked or the next one is not out yet.
 int? mediaNextEpisode(LibraryItem item, {DateTime? now}) {
   if (item.mediaType == 'movie') return null;
   final status = mediaStatus(item);
@@ -75,12 +103,22 @@ int? mediaNextEpisode(LibraryItem item, {DateTime? now}) {
     return null;
   }
   final watched = mediaWatchedEpisodeSet(item, now: now);
-  var next = 1;
+  final today = _day(now ?? DateTime.now());
+  final known = mediaEpisodes(item.values).where((e) => e.number >= 1).toList()
+    ..sort((a, b) => a.number.compareTo(b.number));
+  for (final episode in known) {
+    if (!watched.contains(episode.number)) {
+      return _aired(episode, today) ? episode.number : null;
+    }
+  }
+  // Past the episodes the source named, up to the season's total.
+  final limit = mediaEpisodeLimit(item);
+  if (limit != null && watched.length >= limit) return null;
+  var next = known.isEmpty ? 1 : known.last.number + 1;
   while (watched.contains(next)) {
     next++;
   }
-  final limit = mediaEpisodeLimit(item);
-  return limit != null && next > limit ? null : next;
+  return next;
 }
 
 /// What the card becomes when [watched] are its watched episodes: the
@@ -100,7 +138,7 @@ Map<String, dynamic> mediaEpisodeChanges(
       if (n >= 1) n,
   };
   final sorted = numbers.toList()..sort();
-  final contiguous = sorted.isEmpty || sorted.last == sorted.length;
+  final contiguous = _first(item, sorted.length).containsAll(sorted);
   final episodes = mediaEpisodes(item.values);
   final total = _count(item.value('total')) ?? 0;
   final bool complete;

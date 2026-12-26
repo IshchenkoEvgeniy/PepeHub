@@ -5,6 +5,7 @@ import '../library/library_features.dart';
 import '../library/models.dart';
 import '../library/personal_library.dart' show isLibraryDeleted;
 import 'media_library.dart';
+import 'media_online.dart';
 import 'models.dart';
 import 'video_activity.dart';
 import 'media_episodes.dart';
@@ -294,7 +295,6 @@ List<MediaSeasonPlan> mediaPlanSeasons(
     final status = '${from.value('status')}';
     if (existing != null) {
       final before = mediaStatus(existing);
-      final next = _rank(status) > _rank(before) ? status : before;
       num? most(String field) {
         final a = num.tryParse('${existing.value(field) ?? ''}'),
             b = num.tryParse('${from.value(field) ?? ''}');
@@ -316,6 +316,18 @@ List<MediaSeasonPlan> mediaPlanSeasons(
               ...mediaWatchedEpisodeSet(from),
             }.toList()..sort())
           : null;
+      final progress = ticked?.length ?? most('progress');
+      final known = mediaEpisodes(existing.values).length;
+      final total = most('total') ?? 0;
+      // The files may be only a part of the season.
+      final partial =
+          status == 'finished' &&
+          (progress ?? 0) < (known > total ? known : total);
+      final next = _rank(partial ? mediaWatchingStatus : status) > _rank(before)
+          ? (partial ? mediaWatchingStatus : status)
+          : partial && before == 'paused'
+          ? mediaWatchingStatus
+          : before;
       result.add(
         MediaSeasonPlan(
           proposal,
@@ -324,10 +336,10 @@ List<MediaSeasonPlan> mediaPlanSeasons(
             'status': next,
             'total': most('total'),
             if (ticked != null) ...{
-              'progress': ticked.length,
+              'progress': progress,
               mediaWatchedEpisodesKey: ticked,
             } else
-              'progress': most('progress'),
+              'progress': progress,
             'startDate': date('startDate', earliest: true),
             'endDate': next == 'finished'
                 ? date('endDate', earliest: false)

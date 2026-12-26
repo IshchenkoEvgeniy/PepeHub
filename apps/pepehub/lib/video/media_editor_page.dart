@@ -172,7 +172,20 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
             entry.item.values['pepehub_series_id'] is String)
           entry.item.values['pepehub_series_id'] as String,
     };
-    return ids.length == 1 ? ids.single : uuid.v4();
+    if (ids.length == 1) return ids.single;
+    // A cycle linked by its name alone stays so: an ID given to one card
+    // would split it from the others.
+    final named = widget.library.entries.any(
+      (e) =>
+          e.item.id != widget.item.id &&
+          !isLibraryDeleted(e.item) &&
+          seriesTextKey(e.item.value('series')) == key &&
+          '${e.item.values['pepehub_series_id'] ?? ''}'.isEmpty,
+    );
+    final stays =
+        !widget.isNew && seriesTextKey(widget.item.value('series')) == key;
+    if (named && (ids.isEmpty || stays)) return null;
+    return uuid.v4();
   }
 
   /// A season joining a series of the library takes what the series shares:
@@ -196,6 +209,10 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
       original.text = '${shared['originalTitle'] ?? ''}';
     }
     cover ??= CoverSync.referenceHash('${shared['cover'] ?? ''}');
+    if (mediaFranchiseId(widget.item) == null &&
+        shared['pepehub_franchise'] != null) {
+      online['pepehub_franchise'] = shared['pepehub_franchise'];
+    }
     if (part.text.trim().isEmpty) {
       final parts = match.parts;
       part.text =
@@ -259,14 +276,15 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
       final parts = name == _franchiseName
           ? _franchiseParts
           : const <(MediaOnlinePart, int)>[];
-      if (parts.isNotEmpty && values['pepehub_series_id'] is String) {
+      if (parts.isNotEmpty && name.isNotEmpty) {
         if (mounted) setState(() => progressText = 'Добавляю части цикла…');
         try {
           final items = await mediaFranchiseItems(
             widget.library,
             parts,
             cycle: name,
-            seriesId: values['pepehub_series_id'] as String,
+            seriesId: values['pepehub_series_id'] as String?,
+            franchise: values['pepehub_franchise'] as Map?,
             tmdbToken: _tmdbToken,
             progress: (done, total) {
               if (mounted) {
@@ -380,7 +398,9 @@ class _MediaEditorPageState extends State<MediaEditorPage> {
       put(description, values['description']);
       for (final key in mediaOnlineOnlyKeys) {
         final value = values[key];
-        if (value != null && (replace || online[key] == null)) {
+        // Replaced: what the new source does not know is not left from the
+        // old one.
+        if (replace || value != null && online[key] == null) {
           online[key] = value;
         }
       }

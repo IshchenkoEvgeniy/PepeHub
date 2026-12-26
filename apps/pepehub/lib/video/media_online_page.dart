@@ -877,7 +877,8 @@ Future<List<LibraryItem>> mediaFranchiseItems(
   MediaLibrary library,
   List<(MediaOnlinePart, int)> parts, {
   required String cycle,
-  required String seriesId,
+  required String? seriesId,
+  Map? franchise,
   required String? tmdbToken,
   void Function(int done, int total)? progress,
   http.Client? client,
@@ -922,7 +923,8 @@ Future<List<LibraryItem>> mediaFranchiseItems(
               : part.hit.title,
           'series': cycle,
           'seriesIndex': index,
-          'pepehub_series_id': seriesId,
+          'pepehub_series_id': ?seriesId,
+          'pepehub_franchise': ?franchise,
           'cover': cover == null ? null : 'pepehub-cover:$cover',
         }),
       );
@@ -953,6 +955,18 @@ Future<LibraryItem> refreshMediaOnline(
   LibraryItem item, {
   http.Client? client,
 }) async {
+  // Asking takes seconds: only the news go into the card as it is by now.
+  final news = await fetchMediaOnlineNews(library, item, client: client);
+  return await library.edit(item.id, news) ?? item;
+}
+
+/// Asks the source of [item]; the answer is what [refreshMediaOnline]
+/// changes in the card.
+Future<Map<String, dynamic> Function(LibraryItem)> fetchMediaOnlineNews(
+  MediaLibrary library,
+  LibraryItem item, {
+  http.Client? client,
+}) async {
   final reference = item.values['pepehub_online'];
   if (reference is! Map) {
     throw const MediaOnlineException('Карточка не заполнялась из интернета');
@@ -964,24 +978,31 @@ Future<LibraryItem> refreshMediaOnline(
       own,
       tmdbToken: token,
     ).refresh(reference, item.mediaType);
-    final season = (reference['season'] as num?)?.toInt();
+    // A season taken from a franchise is a work of its own in the source,
+    // kept without a number: its only season is the one.
+    final season =
+        (reference['season'] as num?)?.toInt() ??
+        (details.type != 'movie' && details.seasons.length == 1
+            ? details.seasons.single.number
+            : null);
     final fresh = details.cardValues(season: season);
     bool empty(Object? value) =>
         value == null ||
         (value is List ? value.isEmpty : '$value'.trim().isEmpty);
-    // Asking takes seconds: only the news go into the card as it is by now.
-    final saved = await library.edit(
-      item.id,
-      (live) => {
-        for (final entry in fresh.entries)
-          // New episodes change the count; anything else the user wrote stays.
-          if (mediaOnlineOnlyKeys.contains(entry.key) ||
-              entry.key == 'total' ||
-              empty(live.values[entry.key]))
-            entry.key: entry.value,
-      },
-    );
-    return saved ?? item;
+    final aired = season == null ? null : details.season(season)?.airedCount;
+    return (live) => {
+      for (final entry in fresh.entries)
+        // New episodes change the count; anything else the user wrote stays.
+        if (mediaOnlineOnlyKeys.contains(entry.key) ||
+            entry.key == 'total' ||
+            empty(live.values[entry.key]))
+          entry.key: entry.value,
+      // Earlier versions kept the episodes out so far as the total.
+      if (!fresh.containsKey('total') &&
+          aired != null &&
+          (num.tryParse('${live.value('total') ?? ''}') ?? aired + 1) <= aired)
+        'total': null,
+    };
   } finally {
     if (client == null) own.close();
   }

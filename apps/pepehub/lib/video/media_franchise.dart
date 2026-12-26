@@ -338,6 +338,24 @@ class MediaFranchisePage extends StatelessWidget {
   );
 }
 
+/// The parts of a cycle, its [own] and the [found] ones, in release order.
+/// An own part without a date keeps its place after the part before it.
+List<T> mediaCycleOrder<T>(List<(String?, T)> own, List<(String?, T)> found) {
+  final dated = <(String, T)>[];
+  var last = '';
+  for (final (date, part) in own) {
+    dated.add((last = date ?? last, part));
+  }
+  dated.addAll([for (final (date, part) in found) (date ?? '9999', part)]);
+  // The place breaks a tie: the sort alone may swap equal dates.
+  final order = dated.indexed.toList()
+    ..sort((a, b) {
+      final date = a.$2.$1.compareTo(b.$2.$1);
+      return date != 0 ? date : a.$1.compareTo(b.$1);
+    });
+  return [for (final (_, (_, part)) in order) part];
+}
+
 /// The cycle's parts the source knows and the library does not: a film
 /// collection's other films, an anime's other seasons. Parts are numbered
 /// anew in release order.
@@ -350,9 +368,11 @@ Future<void> extendMediaCycle(
   void say(String text) =>
       messenger.showSnackBar(SnackBar(content: Text(text)));
   final parts = library.cycle(cycleKey);
-  final filled = parts
-      .where((e) => e.item.values['pepehub_online'] is Map)
-      .toList();
+  final filled = {
+    for (final e in parts)
+      if (e.item.values['pepehub_online'] case final Map r)
+        '${r['source']}:${r['id']}': e,
+  }.values.toList();
   if (filled.isEmpty) {
     say('Сначала заполните любую часть кнопкой «Найти в интернете»');
     return;
@@ -387,10 +407,13 @@ Future<void> extendMediaCycle(
     final catalog = MediaOnlineCatalog(client, tmdbToken: token);
     MediaOnlineFranchise? found;
     for (final entry in filled) {
-      final details = await catalog.refresh(
-        entry.item.values['pepehub_online'] as Map,
-        entry.item.mediaType,
-      );
+      final reference = entry.item.values['pepehub_online'] as Map;
+      // Only these know franchises: a TV series is not asked for in vain.
+      if (reference['source'] == 'tvmaze' ||
+          '${reference['id']}'.startsWith('tv/')) {
+        continue;
+      }
+      final details = await catalog.refresh(reference, entry.item.mediaType);
       found = await catalog.franchise(details);
       if (found != null) break;
     }
@@ -417,9 +440,9 @@ Future<void> extendMediaCycle(
     // Old and new parts in release order; numbers follow it. Main parts
     // left out keep their places, so the parts after them keep their
     // numbers.
-    String dateOf(LibraryItem item) =>
-        '${item.values['releaseDate'] ?? mediaYear(item) ?? '9999'}';
-    String partDate(MediaOnlinePart p) => p.date ?? '${p.hit.year ?? '9999'}';
+    String? dateOf(LibraryItem item) =>
+        (item.values['releaseDate'] ?? mediaYear(item))?.toString();
+    String? partDate(MediaOnlinePart p) => p.date ?? p.hit.year?.toString();
     final own = {
       for (final e in parts)
         if (e.item.values['pepehub_online'] case final Map r)
@@ -432,14 +455,16 @@ Future<void> extendMediaCycle(
             !own.contains('${p.hit.source}:${p.hit.id}'))
           p,
     ];
-    final order = <(String, Object)>[
-      for (final e in parts) (dateOf(e.item), e),
-      for (final p in fresh) (partDate(p), p),
-      for (final p in skipped) (partDate(p), p),
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
+    final order = mediaCycleOrder<Object>(
+      [for (final e in parts) (dateOf(e.item), e)],
+      [
+        for (final p in fresh) (partDate(p), p),
+        for (final p in skipped) (partDate(p), p),
+      ],
+    );
     final renumber = <String, Map<String, dynamic>>{};
     final added = <(MediaOnlinePart, int)>[];
-    for (final (i, (_, value)) in order.indexed) {
+    for (final (i, value) in order.indexed) {
       if (value is LibraryEntry) {
         if (num.tryParse('${value.item.value('seriesIndex')}') != i + 1) {
           renumber[value.item.id] = {'seriesIndex': i + 1};
@@ -475,6 +500,7 @@ Future<void> extendMediaCycle(
       added,
       cycle: '${first.value('series') ?? ''}'.trim(),
       seriesId: seriesId,
+      franchise: library.cycleDefaults(cycleKey)['pepehub_franchise'] as Map?,
       tmdbToken: token,
       client: client,
       progress: (done, total) =>

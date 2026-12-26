@@ -4,6 +4,7 @@ import '../data/repository.dart' show uuid;
 import '../diagnostics/user_message.dart';
 import '../library/cover_sync.dart';
 import '../library/metadata_values.dart';
+import '../library/models.dart';
 import '../ui/shelf_components.dart';
 import 'media_cover_frames.dart';
 import 'media_editor_page.dart';
@@ -143,9 +144,17 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
 
   Set<int> get _ownSeasons => {
     if (!creating)
-      for (final e in widget.library.cycle(widget.cycleKey!))
-        ?num.tryParse('${e.item.value('seriesIndex') ?? ''}')?.toInt(),
+      for (final e in widget.library.cycle(widget.cycleKey!)) ?_season(e.item),
   };
+
+  /// The season of the source a card stands for; a special («2.5») or a
+  /// film among the seasons is none of them.
+  static int? _season(LibraryItem item) {
+    final index = num.tryParse('${item.value('seriesIndex') ?? ''}');
+    return index == null || index != index.floor() || item.mediaType == 'movie'
+        ? null
+        : index.toInt();
+  }
 
   List<MediaOnlineSeason> get _missing => [
     for (final season in found?.seasons ?? const <MediaOnlineSeason>[])
@@ -308,7 +317,16 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
     bool empty(Object? value) =>
         value == null ||
         (value is List ? value.isEmpty : '$value'.trim().isEmpty);
+    final before = current?['pepehub_online'], after = fresh['pepehub_online'];
+    final other =
+        before is Map &&
+        after is Map &&
+        (before['source'] != after['source'] || before['id'] != after['id']);
     return {
+      // What only another source told does not stay under the new one.
+      if (current != null && (replace || other))
+        for (final key in mediaOnlineOnlyKeys)
+          if (current[key] != null && !fresh.containsKey(key)) key: null,
       for (final e in fresh.entries)
         if (current == null ||
             replace ||
@@ -381,11 +399,19 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
       setState(() => error = 'Просмотрено не больше, чем сезонов');
       return;
     }
+    // Parts of a cycle may differ (each film has its director): only what
+    // was changed here is written into all of them.
+    bool changed(String key, Object value) =>
+        creating ||
+        (value is List
+            ? value.join(', ') != metadataStrings(shared[key]).join(', ')
+            : value != '${shared[key] ?? ''}'.trim());
     final values = <String, dynamic>{
       'series': title,
-      'originalTitle': original.text.trim(),
-      'author': _list(creator),
-      'genre': _list(genre),
+      if (changed('originalTitle', original.text.trim()))
+        'originalTitle': original.text.trim(),
+      if (changed('author', _list(creator))) 'author': _list(creator),
+      if (changed('genre', _list(genre))) 'genre': _list(genre),
       if (creating || cover != _initialCover)
         'cover': cover == null ? null : 'pepehub-cover:$cover',
       if (found != null) ...{
@@ -442,20 +468,16 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
         );
         if (found != null) {
           final posters = await _seasonPosters([
-            for (final e in parts)
-              if (num.tryParse('${e.item.value('seriesIndex') ?? ''}')
-                  case final index?)
-                index.toInt(),
+            for (final e in parts) ?_season(e.item),
             for (final season in missing) season.number,
           ]);
           await widget.library.updateParts(
             {
               for (final e in parts)
-                if (num.tryParse('${e.item.value('seriesIndex') ?? ''}')
-                    case final index?)
+                if (_season(e.item) case final index?)
                   if ({
-                        ..._seasonValues(index.toInt(), e.item.values),
-                        if (posters[index.toInt()] case final poster?)
+                        ..._seasonValues(index, e.item.values),
+                        if (posters[index] case final poster?)
                           'cover': 'pepehub-cover:$poster',
                       }
                       case final own when own.isNotEmpty)
@@ -466,6 +488,11 @@ class _MediaSeriesEditorPageState extends State<MediaSeriesEditorPage> {
                 mediaLibraryItem(type, {
                   ...mediaDraftValues(type, status: mediaUnwatchedStatus),
                   ..._seasonValues(season.number),
+                  'originalTitle': original.text.trim(),
+                  'author': _list(creator),
+                  'genre': _list(genre),
+                  if (cover != null) 'cover': 'pepehub-cover:$cover',
+                  'pepehub_franchise': ?shared['pepehub_franchise'],
                   ...values,
                   'title': mediaOnlineSeasonTitle(type, season),
                   'seriesIndex': season.number,

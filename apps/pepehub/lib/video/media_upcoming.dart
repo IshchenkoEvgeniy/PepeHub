@@ -137,22 +137,37 @@ Future<int> refreshMediaUpcoming(
   ]);
   final client = mediaOnlineHttpClient();
   var done = 0, refreshed = 0;
+  // Written ten at a time: each write goes over the whole catalog.
+  final news = <String, Map<String, dynamic> Function(LibraryItem)>{};
+  Future<void> flush() async {
+    if (news.isEmpty) return;
+    final ready = Map.of(news);
+    news.clear();
+    await library.editAll(ready);
+  }
+
   try {
     for (final item in items) {
       progress?.call(done, items.length);
       try {
         final current = library.byId(item.id)?.item;
         if (current != null) {
-          await refreshMediaOnline(library, current, client: client);
+          news[item.id] = await fetchMediaOnlineNews(
+            library,
+            current,
+            client: client,
+          );
           refreshed++;
         }
       } catch (_) {
         // A source down or a title gone: the others still refresh.
       }
       done++;
+      if (news.length >= 10) await flush();
     }
   } finally {
     client.close();
+    await flush();
   }
   // Nothing answered (no connection): not done for the day yet.
   if (refreshed > 0 || items.isEmpty) {
