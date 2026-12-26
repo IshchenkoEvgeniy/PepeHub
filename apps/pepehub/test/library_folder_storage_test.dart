@@ -1301,6 +1301,41 @@ void main() {
     },
   );
 
+  test('restores library.json set aside when the computer went off', () async {
+    final a = device();
+    await a.folderStorage.connect(shared.path);
+    await add(a, title: 'Первая');
+    await a.folderStorage.synchronize(force: true);
+    final manifest = File('${shared.path}/PepeHub-library/library.json');
+    final staging = Directory('${shared.path}/.pepehub/p2p/staging');
+    await staging.create(recursive: true);
+    await manifest.rename('${staging.path}/rollback-${uuid.v4()}.part');
+    await a.folderStorage.synchronize(force: true);
+    expect(a.folderStorage.error, isNull);
+    expect(await manifest.exists(), isTrue);
+    expect(a.entries.single.item.title, 'Первая');
+  });
+
+  test('a damaged cover does not stop the folder', () async {
+    final a = device(), b = device();
+    final hash = 'b' * 64;
+    final cover = File(a.covers!.path(hash));
+    await cover.parent.create(recursive: true);
+    await cover.writeAsBytes([137, 80, 78, 71]);
+    await a.add(
+      personalLibraryItem(uuid.v4(), 'book', {
+        'title': 'С битой обложкой',
+        'status': 'finished',
+        'cover': 'pepehub-cover:$hash',
+      }),
+      '',
+    );
+    await a.folderStorage.connect(shared.path);
+    await b.folderStorage.connect(shared.path);
+    expect(b.entries.single.item.title, 'С битой обложкой');
+    expect(a.folderStorage.error, isNull);
+  });
+
   test('restores library.json from Android replacement leftovers', () async {
     final dir = '${shared.path}/PepeHub-library';
     final a = device();

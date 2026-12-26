@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:path/path.dart' as p;
 
+import '../diagnostics/error_log.dart';
 import '../data/library_rows.dart';
 import '../data/repository.dart' show Repository, uuid;
 import '../storage/folder_files.dart';
@@ -1009,7 +1010,17 @@ class LibraryFolderStorage extends ChangeNotifier {
     final saved = await library.local.meta(_baselineKey);
     final id = saved == null ? null : _Manifest.read(saved).id;
     final found = <String, ({String raw, _Manifest manifest})>{};
-    await for (final entry in dir.list(followLinks: false)) {
+    // On a computer the replaced file waits in the staging folder, shared by
+    // all catalogs: only a known ID tells whose it is.
+    final staging = id == null || fs.localRoot == null
+        ? null
+        : Directory(p.join(fs.localRoot!.path, '.pepehub', 'p2p', 'staging'));
+    final entries = [
+      ...await dir.list(followLinks: false).toList(),
+      if (staging != null && await staging.exists())
+        ...await staging.list(followLinks: false).toList(),
+    ];
+    for (final entry in entries) {
       if (entry is! File) continue;
       final name = p.basename(entry.path);
       final transfer = RegExp(
@@ -1017,7 +1028,8 @@ class LibraryFolderStorage extends ChangeNotifier {
       ).firstMatch(name);
       final rollback =
           name.startsWith('.pepehub-rollback-') &&
-          name.endsWith('-library.json');
+              name.endsWith('-library.json') ||
+          name.startsWith('rollback-') && name.endsWith('.part');
       if (transfer == null && !rollback) continue;
       if (await entry.length() > 16777216) continue;
       final bytes = await entry.readAsBytes();
@@ -1812,7 +1824,13 @@ class LibraryFolderStorage extends ChangeNotifier {
           }
         }
         if (cachedBytes == null && !remote.contains(hash)) {
-          throw StateError('Повреждена обложка: ${item.title}');
+          // Like a cover this device never had: the card goes without it.
+          ErrorLog.record(
+            'Повреждена обложка: ${item.title}',
+            null,
+            context: 'Папка библиотеки',
+            once: 'folder-cover:$hash',
+          );
         }
       }
       if (cachedBytes != null) {

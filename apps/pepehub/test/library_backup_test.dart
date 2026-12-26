@@ -75,6 +75,26 @@ void main() {
     expect(await cover.readAsBytes(), image);
   });
 
+  test('a damaged cover is left out, the rest is saved', () async {
+    final hash = 'b' * 64;
+    final cover = File(library.covers!.path(hash));
+    await cover.parent.create(recursive: true);
+    await cover.writeAsBytes([137, 80, 78, 71]);
+    await library.add(
+      personalLibraryItem(uuid.v4(), 'book', {
+        'title': 'С битой обложкой',
+        'status': 'finished',
+        'cover': 'pepehub-cover:$hash',
+      }),
+      '',
+    );
+    expect(library.coverPath(library.entries.single.item), cover.path);
+    final backup = LibraryBackup(library);
+    final preview = backup.inspect(await backup.create());
+    expect(preview.cards, hasLength(1));
+    expect(preview.covers, isEmpty);
+  });
+
   for (final type in ['book', 'audiobook']) {
     test(
       'ZIP captures uncached native history and notes of a trashed $type',

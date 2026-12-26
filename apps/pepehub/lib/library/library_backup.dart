@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
+import '../diagnostics/error_log.dart';
 import '../media/asset_store.dart';
 import 'activity_store.dart';
 import 'cover_sync.dart';
@@ -31,6 +32,31 @@ class LibraryBackupPreview {
     this.createdAt,
     this.settings,
   );
+}
+
+/// Copies PepeHub makes by itself before a restore: the last few are enough.
+const automaticBackupsKept = 3;
+
+/// Deletes all but the newest [automaticBackupsKept] of the copies whose
+/// names [automatic] accepts. Copies the user made are never among them.
+Future<void> pruneBackups(
+  Directory folder,
+  bool Function(String name) automatic,
+) async {
+  final files = [
+    await for (final file in folder.list(followLinks: false))
+      if (file is File &&
+          file.path.endsWith('.zip') &&
+          automatic(p.basename(file.path)))
+        file,
+  ]..sort((a, b) => b.path.compareTo(a.path));
+  for (final old in files.skip(automaticBackupsKept)) {
+    try {
+      await old.delete();
+    } on FileSystemException {
+      // Open elsewhere: the next restore tries again.
+    }
+  }
 }
 
 /// A portable archive of one catalog (the books' library or the media
@@ -94,13 +120,21 @@ class LibraryBackup {
         continue;
       }
       final file = File(path);
-      if (await file.length() > 2097152) {
-        throw StateError('Слишком большая обложка');
-      }
-      final bytes = await file.readAsBytes();
-      if (!CoverSync.validPng(bytes) ||
+      final bytes = await file.length() > 2097152
+          ? null
+          : await file.readAsBytes();
+      if (bytes == null ||
+          !CoverSync.validPng(bytes) ||
           sha256.convert(bytes).toString() != hash) {
-        throw StateError('Повреждена обложка: ${card.item.title}');
+        // One picture must not keep everything else from being saved.
+        missingCovers.add(hash);
+        ErrorLog.record(
+          'Повреждена обложка: ${card.item.title}',
+          null,
+          context: 'Резервная копия',
+          once: 'backup-cover:$hash',
+        );
+        continue;
       }
       size += bytes.length;
       if (size > 134217728) throw StateError('Обложки занимают больше 128 МиБ');
@@ -149,13 +183,21 @@ class LibraryBackup {
     return encoded;
   }
 
-  Future<File> saveLocal() async {
+  static const _beforeRestore = '-before-restore.zip';
+
+  /// [automatic]: made by PepeHub before a restore, see [pruneBackups].
+  Future<File> saveLocal({bool automatic = false}) async {
     final folder = await directory();
     final stamp = DateTime.now().toUtc().toIso8601String().replaceAll(
       RegExp(r'[:.]'),
       '-',
     );
-    final file = File(p.join(folder.path, '$fileStem-$stamp.zip'));
+    final file = File(
+      p.join(
+        folder.path,
+        '$fileStem-$stamp${automatic ? _beforeRestore : '.zip'}',
+      ),
+    );
     final partial = File('${file.path}.partial');
     await partial.writeAsBytes(await create(), flush: true);
     return partial.rename(file.path);
@@ -324,7 +366,11 @@ class LibraryBackup {
     bool replace = false,
   }) async {
     // Recovery always keeps a local copy of the state it is about to change.
-    await saveLocal();
+    await saveLocal(automatic: true);
+    await pruneBackups(
+      await directory(),
+      (name) => name.startsWith('$fileStem-') && name.endsWith(_beforeRestore),
+    );
     final coverStore = host.covers;
     if (preview.covers.isNotEmpty && coverStore == null) {
       throw StateError('Хранилище обложек недоступно');

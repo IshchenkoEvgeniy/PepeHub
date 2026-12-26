@@ -3,6 +3,7 @@ import 'dart:isolate';
 
 import 'package:drift/drift.dart' show Variable;
 
+import '../data/database_schema.dart';
 import '../data/repository.dart';
 import '../library/activity_store.dart';
 import '../library/library_repository.dart';
@@ -10,12 +11,18 @@ import '../library/models.dart';
 import '../library/personal_library.dart';
 import '../library/library_dates.dart';
 import '../library/library_features.dart';
+import '../video/models.dart';
 import 'portable_history.dart';
 import '../notifications/reminder_scheduler.dart';
 
-Future<String> _encodeStatistics(Map<String, dynamic> data) => Isolate.run(() {
+Future<String> _encodeStatistics(
+  Map<String, dynamic> data, {
+  required bool limited,
+}) => Isolate.run(() {
+  if (!limited) return jsonEncode(data);
   if ((data['metadata'] as Map).length +
           (data['records'] as List).length +
+          (data['video'] as List).length +
           (data['activity'] as Map).length >
       200000) {
     throw const FormatException('Экспорт содержит больше 200000 записей');
@@ -27,12 +34,15 @@ Future<String> _encodeStatistics(Map<String, dynamic> data) => Isolate.run(() {
   return raw;
 });
 
-Future<Map<String, dynamic>> _decodeStatisticsInBackground(String raw) =>
-    Isolate.run(() => _decodeStatistics(raw));
+Future<Map<String, dynamic>> _decodeStatisticsInBackground(
+  String raw, {
+  required bool limited,
+}) => Isolate.run(() => _decodeStatistics(raw, limited: limited));
 
 Future<Map<String, dynamic>> _validateStatisticsInBackground(
-  Map<String, dynamic> input,
-) => Isolate.run(() => _decodeStatistics(jsonEncode(input)));
+  Map<String, dynamic> input, {
+  required bool limited,
+}) => Isolate.run(() => _decodeStatistics(jsonEncode(input), limited: limited));
 
 bool _sameJson(String a, String b) {
   if (a == b) return true;
@@ -43,14 +53,31 @@ bool _sameJson(String a, String b) {
   }
 }
 
+bool _validInterval(Object? payload) {
+  if (payload is! Map) return false;
+  try {
+    final value = VideoInterval.fromJson(
+      '',
+      Map<String, dynamic>.from(payload),
+    );
+    return value.startMs >= 0 &&
+        value.endMs > value.startMs &&
+        value.wallMs > 0 &&
+        value.speed.isFinite &&
+        value.speed > 0;
+  } catch (_) {
+    return false;
+  }
+}
+
 bool _allowedKey(String key) =>
     key.startsWith('reading-session:') ||
     key.startsWith('reading-plan:') ||
     key.startsWith('obsidian-auto:personal:') ||
     key.startsWith('library-year-goal:personal:') ||
     ['reading-daily-goal', 'audio-listening-goals'].contains(key);
-Map<String, dynamic> _decodeStatistics(String raw) {
-  if (utf8.encode(raw).length > 64 * 1024 * 1024) {
+Map<String, dynamic> _decodeStatistics(String raw, {required bool limited}) {
+  if (limited && utf8.encode(raw).length > 64 * 1024 * 1024) {
     throw const FormatException('Файл больше 64 МиБ');
   }
   final data = jsonDecode(raw);
@@ -61,15 +88,19 @@ Map<String, dynamic> _decodeStatistics(String raw) {
       data['records'] is! List ||
       data['activity'] is! Map ||
       data['works'] is! Map ||
-      data['books'] is! Map) {
+      data['books'] is! Map ||
+      // Files made before it was exported do not have it.
+      data['video'] is! List?) {
     throw const FormatException(
       'Нужен единый экспорт статистики PepeHub версии 1',
     );
   }
-  if ((data['metadata'] as Map).length +
-          (data['records'] as List).length +
-          (data['activity'] as Map).length >
-      200000) {
+  if (limited &&
+      (data['metadata'] as Map).length +
+              (data['records'] as List).length +
+              ((data['video'] as List?)?.length ?? 0) +
+              (data['activity'] as Map).length >
+          200000) {
     throw const FormatException('Слишком много записей');
   }
   bool id(dynamic value) =>
@@ -161,6 +192,11 @@ Map<String, dynamic> _decodeStatistics(String raw) {
         (int.tryParse(e.value as String) ?? 10001) >
             (e.key == 'reading-daily-goal' ? 1440 : 10000)) {
       throw const FormatException('Некорректная цель');
+    }
+  }
+  for (final row in data['video'] as List? ?? const []) {
+    if (row is! Map || !id(row['id']) || !_validInterval(row['payload'])) {
+      throw const FormatException('Некорректный интервал просмотра');
     }
   }
   final recordIds = <String>{};
@@ -286,7 +322,10 @@ class StatisticsImportResult {
 
 class StatisticsExchange {
   final Repository repository;
-  StatisticsExchange(this.repository);
+
+  /// A file to exchange is bounded; a backup must hold everything there is.
+  final bool limited;
+  StatisticsExchange(this.repository, {this.limited = true});
   Future<String> exportJson() async {
     final data = await repository.db.transaction(() async {
       final metadata = await repository.metadataPrefixes([
@@ -375,19 +414,31 @@ class StatisticsExchange {
               'payload': jsonDecode(row.read<String>('payload')),
             },
         ],
+        // Time spent on videos and music.
+        'video': [
+          for (final row
+              in await repository.db
+                  .customSelect(
+                    'SELECT id,payload FROM records WHERE ${SchemaSql.videoIntervalRows}',
+                  )
+                  .get())
+            if (jsonDecode(row.read<String>('payload')) case final payload
+                when _validInterval(payload))
+              {'id': row.read<String>('id'), 'payload': payload},
+        ],
       };
     });
-    return _encodeStatistics(data);
+    return _encodeStatistics(data, limited: limited);
   }
 
   Future<Map<String, dynamic>> decode(String raw) =>
-      _decodeStatisticsInBackground(raw);
+      _decodeStatisticsInBackground(raw, limited: limited);
   Future<StatisticsImportResult> importData(
     Map<String, dynamic> input, {
     bool apply = false,
   }) async {
     // Validate even when called directly instead of through the file picker.
-    final data = await _validateStatisticsInBackground(input);
+    final data = await _validateStatisticsInBackground(input, limited: limited);
     final result = await repository.db.transaction(() async {
       var added = 0, unchanged = 0, conflicts = 0;
       // Match hashes in batches; a large catalog must not issue one query per file.
@@ -465,6 +516,23 @@ class StatisticsExchange {
         } else if (old.type == row['type'] &&
             old.deleted == row['deleted'] &&
             sameMetadataValue(old.payload, payload)) {
+          unchanged++;
+        } else {
+          conflicts++;
+        }
+      }
+      for (final row in data['video'] as List? ?? const []) {
+        final old = await repository.record(row['id'] as String);
+        if (old == null) {
+          added++;
+          if (apply) {
+            await repository.db.customStatement(
+              "INSERT INTO records(id,type,revision,deleted,payload) VALUES(?,'video_interval',1,0,?)",
+              [row['id'], jsonEncode(row['payload'])],
+            );
+          }
+        } else if (old.type == 'video_interval' &&
+            sameMetadataValue(old.payload, row['payload'])) {
           unchanged++;
         } else {
           conflicts++;

@@ -36,8 +36,17 @@ const backupNoteRecordTypes = [
   'video_annotation',
 ];
 
-/// Notes and highlights made in the reader.
-const backupNoteMetaPrefixes = ['reading-note:'];
+/// Notes, highlights and bookmarks made in the reader; bookmarks belong to
+/// the file's content, so they find it on another device.
+const backupNoteMetaPrefixes = [
+  'reading-note:',
+  'reader-bookmark:',
+  _layoutPrefix,
+];
+
+/// The text layout the offsets of a book's notes and bookmarks count in:
+/// without it another device would move them as if they were old.
+const _layoutPrefix = 'reader-layout-version:';
 
 /// Settings that mean the same on any device. Paths, folders, tokens, the
 /// device id and update state stay where they are.
@@ -77,7 +86,7 @@ const backupSettingKeys = {
 
 const _format = 'pepehub-backup';
 const _maxArchive = 512 * 1024 * 1024;
-const _maxPart = 192 * 1024 * 1024;
+const _maxPart = 512 * 1024 * 1024;
 
 /// What a full backup holds, read without changing anything.
 class PepeHubBackupPreview {
@@ -112,6 +121,7 @@ class PepeHubBackup {
   });
 
   static const fileStem = 'PepeHub-backup';
+  static const _beforeRestore = 'перед восстановлением';
 
   Future<Directory> directory() async {
     final root = assets?.directory ?? await getApplicationSupportDirectory();
@@ -121,11 +131,15 @@ class PepeHubBackup {
   /// A file name that sorts by time and says which device made it.
   static String fileName(String device, DateTime at) {
     final stamp = at.toUtc().toIso8601String().replaceAll(RegExp(r'[:.]'), '-');
+    return '${_nameStem(device)}$stamp.zip';
+  }
+
+  static String _nameStem(String device) {
     final clean = device.replaceAll(
       RegExp(r'[^\p{L}\p{N}_-]+', unicode: true),
       '_',
     );
-    return '$fileStem-$clean-$stamp.zip';
+    return '$fileStem-$clean-';
   }
 
   Future<Uint8List> create({required String device}) async {
@@ -167,9 +181,15 @@ class PepeHubBackup {
     add(
       PepeHubBackupSection.notes,
       utf8.encode(jsonEncode(notes)),
-      (notes['records'] as List).length + (notes['metadata'] as Map).length,
+      (notes['records'] as List).length +
+          (notes['metadata'] as Map).keys
+              .where((key) => !'$key'.startsWith(_layoutPrefix))
+              .length,
     );
-    final statistics = await StatisticsExchange(repository).exportJson();
+    final statistics = await StatisticsExchange(
+      repository,
+      limited: false,
+    ).exportJson();
     add(
       PepeHubBackupSection.statistics,
       utf8.encode(statistics),
@@ -313,7 +333,11 @@ class PepeHubBackup {
     final chosen = sections.intersection(preview.sections);
     if (chosen.isEmpty) return;
     // Whatever is about to change can be brought back from this copy.
-    await saveLocal(device: 'перед восстановлением');
+    await saveLocal(device: _beforeRestore);
+    await pruneBackups(
+      await directory(),
+      (name) => name.startsWith(_nameStem(_beforeRestore)),
+    );
     if (chosen.contains(PepeHubBackupSection.library)) {
       final backup = library ?? _refuse('библиотеки');
       await backup.restore(
@@ -339,7 +363,7 @@ class PepeHubBackup {
       await _restoreNotes(_json(preview, PepeHubBackupSection.notes));
     }
     if (chosen.contains(PepeHubBackupSection.statistics)) {
-      final exchange = StatisticsExchange(repository);
+      final exchange = StatisticsExchange(repository, limited: false);
       await exchange.importData(
         await exchange.decode(
           utf8.decode(preview.parts[PepeHubBackupSection.statistics]!),
@@ -454,5 +478,7 @@ String backupContentDigest(Uint8List bytes) {
   return sha256.convert(utf8.encode(parts.join('\n'))).toString();
 }
 
-int _countRecords(String statistics) =>
-    ((jsonDecode(statistics) as Map)['records'] as List).length;
+int _countRecords(String statistics) {
+  final data = jsonDecode(statistics) as Map;
+  return (data['records'] as List).length + (data['video'] as List).length;
+}

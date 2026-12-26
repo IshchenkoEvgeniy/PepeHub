@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../data/repository.dart';
+import '../diagnostics/error_log.dart';
 import 'google_drive.dart';
 import 'pepehub_backup.dart';
 
@@ -146,6 +147,8 @@ class DriveBackupService extends ChangeNotifier {
           _lastAtKey,
           DateTime.now().toUtc().toIso8601String(),
         );
+        // What the Drive has is all there is.
+        await _clearError();
         return null;
       }
       progress = 'Отправляю на Google Диск…';
@@ -166,7 +169,12 @@ class DriveBackupService extends ChangeNotifier {
       await _clearError();
       progress = 'Убираю старые копии…';
       notifyListeners();
-      await _trim(drive, deviceId);
+      try {
+        await _trim(drive, deviceId);
+      } catch (e, stack) {
+        // The copy is safe; old ones go after the next one.
+        ErrorLog.record(e, stack, context: 'Старые копии на Google Диске');
+      }
       return file;
     } catch (e) {
       await repository.setMeta(_lastErrorKey, '$e');

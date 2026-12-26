@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:drift/drift.dart' show driftRuntimeOptions;
@@ -11,9 +12,13 @@ import 'package:pepehub/library/library_backup.dart';
 import 'package:pepehub/library/library_service.dart';
 import 'package:pepehub/library/personal_library.dart';
 import 'package:pepehub/media/asset_store.dart';
+import 'package:pepehub/reader/reader_bookmarks.dart';
 import 'package:pepehub/recommendations/recommendation_library.dart';
 import 'package:pepehub/recommendations/recommendation_store.dart';
+import 'package:pepehub/statistics/statistics_exchange.dart';
 import 'package:pepehub/video/media_library.dart';
+import 'package:pepehub/video/models.dart';
+import 'package:pepehub/video/video_repository.dart';
 import 'package:pepehub/vocabulary/vocabulary_repository.dart';
 
 /// One device's PepeHub: its database, both catalogs and the full backup.
@@ -148,6 +153,105 @@ void main() {
       saved.whereType<File>().where((f) => f.path.endsWith('.zip')),
       hasLength(2),
     );
+  });
+
+  test('bookmarks of the reader and the viewing history come back', () async {
+    final root = await Directory.systemTemp.createTemp('pepehub-backup-');
+    addTearDown(() => root.delete(recursive: true));
+    final phone = _Device(Directory('${root.path}/phone'));
+    addTearDown(phone.close);
+    final hash = 'a' * 64;
+    final mark = await ReaderBookmarkStore(
+      phone.local,
+      hash,
+    ).add(title: 'Место', chapter: 2, offset: 10);
+    // Offsets count in the layout the book had on that device.
+    await phone.local.setMeta('reader-layout-version:$hash', '5');
+    final interval = VideoInterval(
+      id: uuid.v4(),
+      sessionId: 's',
+      lessonId: 'l',
+      mediaVersion: 'v1',
+      mode: VideoActivityMode.values.first,
+      startedAt: DateTime.utc(2026, 12, 20, 10),
+      offsetMinutes: 120,
+      startMs: 0,
+      endMs: 60000,
+      wallMs: 60000,
+      speed: 1,
+      mediaKind: 'music',
+    );
+    await phone.local.put('video_interval', interval.id, interval.toJson());
+    final bytes = await phone.backup.create(device: 'Телефон');
+    // One bookmark; the layout is no note of the user's.
+    expect(phone.backup.inspect(bytes).counts[PepeHubBackupSection.notes], 1);
+    final pc = _Device(Directory('${root.path}/pc'));
+    addTearDown(pc.close);
+    // Twice: nothing is added twice.
+    for (var i = 0; i < 2; i++) {
+      await pc.backup.restore(
+        pc.backup.inspect(bytes),
+        sections: PepeHubBackupSection.values.toSet(),
+      );
+    }
+    expect(
+      (await ReaderBookmarkStore(pc.local, hash).list()).single.id,
+      mark.id,
+    );
+    expect(await pc.local.meta('reader-layout-version:$hash'), '5');
+    final restored = (await VideoRepository(pc.local).intervals()).single;
+    expect(restored.id, interval.id);
+    expect(restored.toJson(), interval.toJson());
+  });
+
+  test('a long history does not stop the backup', () async {
+    final root = await Directory.systemTemp.createTemp('pepehub-backup-');
+    addTearDown(() => root.delete(recursive: true));
+    final device = _Device(root);
+    addTearDown(device.close);
+    await device.db.customStatement(
+      'WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<200001) '
+      "INSERT INTO records(id,type,revision,deleted,payload) SELECT 'e'||i,'audio_event',1,0,"
+      "'{\"bookId\":\"b\",\"trackId\":\"t\",\"kind\":\"pause\",\"at\":\"2026-12-01T10:00:00Z\"}' FROM n",
+    );
+    final preview = device.backup.inspect(
+      await device.backup.create(device: 'Телефон'),
+    );
+    expect(preview.counts[PepeHubBackupSection.statistics], 200001);
+    // The copy can be read back as well.
+    final data = await StatisticsExchange(
+      device.local,
+      limited: false,
+    ).decode(utf8.decode(preview.parts[PepeHubBackupSection.statistics]!));
+    expect(data['records'], hasLength(200001));
+  }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('copies made before a restore do not pile up', () async {
+    final root = await Directory.systemTemp.createTemp('pepehub-backup-');
+    addTearDown(() => root.delete(recursive: true));
+    final device = _Device(root);
+    addTearDown(device.close);
+    final manual = [
+      await device.backup.saveLocal(device: 'Телефон'),
+      await device.backup.library!.saveLocal(),
+    ];
+    final preview = device.backup.inspect(
+      await device.backup.create(device: 'Телефон'),
+    );
+    for (var i = 0; i < 5; i++) {
+      await device.backup.restore(
+        preview,
+        sections: {PepeHubBackupSection.library},
+      );
+    }
+    int zips(Directory dir) =>
+        dir.listSync().where((f) => f.path.endsWith('.zip')).length;
+    expect(zips(await device.backup.directory()), 4);
+    expect(zips(await device.backup.library!.directory()), 4);
+    // What the user saved stays.
+    for (final file in manual) {
+      expect(await file.exists(), isTrue);
+    }
   });
 
   test('a file that is not a PepeHub backup is refused', () async {

@@ -154,6 +154,45 @@ void main() {
     expect(preview.sections, contains(PepeHubBackupSection.notes));
   });
 
+  test('a sent copy is no failure when old ones could not be removed, and a '
+      'past failure goes once all is saved', () async {
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final local = Repository(db);
+    final root = await Directory.systemTemp.createTemp('drive-backup-');
+    addTearDown(() => root.delete(recursive: true));
+    final drive = _FakeDrive();
+    var online = true, trimming = true;
+    final client = MockClient((request) async {
+      if (!online) throw http.ClientException('offline');
+      if (!trimming && request.method == 'PATCH') {
+        throw http.ClientException('offline');
+      }
+      return drive.handle(request);
+    });
+    final service = DriveBackupService(
+      local,
+      account: _Account(local),
+      backup: () => PepeHubBackup(local, assets: AssetStore(local, root)),
+      driveFor: (token) => GoogleDrive(token, client: client),
+    );
+    addTearDown(service.dispose);
+    await service.setKeep(1);
+    await service.backupNow();
+    trimming = false;
+    await local.setMeta('reading-note:n', '{"text":"1"}');
+    expect(await service.backupNow(), isNotNull);
+    expect(await service.lastError(), isNull);
+
+    online = false;
+    await expectLater(service.backupNow(force: true), throwsA(anything));
+    expect(await service.lastError(), isNotNull);
+    online = true;
+    // Nothing changed since the copy that was sent.
+    expect(await service.backupNow(), isNull);
+    expect(await service.lastError(), isNull);
+  });
+
   test('signing in counts even when Google does not say the address; the '
       'Drive tells it', () async {
     final db = AppDatabase(NativeDatabase.memory());
