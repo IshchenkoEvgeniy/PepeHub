@@ -13,6 +13,7 @@ import 'package:pdfrx/pdfrx.dart';
 
 import '../data/repository.dart';
 import '../media/asset_store.dart';
+import 'pdf_page_step.dart';
 import 'pdf_support.dart';
 import 'pdf_file_source.dart';
 import 'pdf_image_regions.dart';
@@ -192,7 +193,50 @@ class _PdfReaderPageState extends State<PdfReaderPage>
 
   void _volumeKey(int direction) {
     if (!mounted || !ready || panels > 0 || !routeVisible) return;
-    _go(page + direction, reading: true);
+    _turn(direction);
+  }
+
+  /// The next or previous screen: a page that does not fit is read to its
+  /// edge before it is turned.
+  Future<void> _turn(int direction) async {
+    if (!ready || navigating) return;
+    final back = direction < 0;
+    final top = pdfScreenStep(
+      controller.visibleRect,
+      controller.layout.pageLayouts[page - 1],
+      back: back,
+    );
+    if (top != null) {
+      if (controlsVisible) setState(() => controlsVisible = false);
+      activity?.touch();
+      await _showTop(top);
+      return;
+    }
+    final from = page;
+    await _go(page + direction, reading: true);
+    if (!back || !mounted || page == from || cropMargins) return;
+    // Going back shows the end of the previous page.
+    final sheet = controller.layout.pageLayouts[page - 1];
+    final visible = controller.visibleRect;
+    if (visible.height < sheet.height) {
+      await _showTop(sheet.bottom - visible.height);
+    }
+  }
+
+  Future<void> _showTop(double top) async {
+    final visible = controller.visibleRect;
+    navigating = true;
+    try {
+      await controller.goTo(
+        controller.calcMatrixFor(
+          Offset(visible.center.dx, top + visible.height / 2),
+          zoom: controller.currentZoom,
+        ),
+        duration: Duration.zero,
+      );
+    } finally {
+      navigating = false;
+    }
   }
 
   void _toggleControls() => setState(() => controlsVisible = !controlsVisible);
@@ -1480,7 +1524,10 @@ class _PdfReaderPageState extends State<PdfReaderPage>
               bookmarks: [
                 for (final b in bookmarks) _fractionOf(b.chapter + 1),
               ],
-              notes: [for (final n in notes) _fractionOf(n.chapter + 1)],
+              notes: [
+                for (final n in notes)
+                  if (n.chapter >= 0) _fractionOf(n.chapter + 1),
+              ],
               ink: ink,
               accent: accent,
               enabled: ready,
@@ -2005,7 +2052,7 @@ class _PdfReaderPageState extends State<PdfReaderPage>
       final backwards =
           key == LogicalKeyboardKey.pageUp ||
           key == LogicalKeyboardKey.space && keyboard.isShiftPressed;
-      _go(page + (backwards ? -1 : 1), reading: true);
+      _turn(backwards ? -1 : 1);
       return true;
     }
     return null;
@@ -2396,9 +2443,9 @@ class _PdfReaderPageState extends State<PdfReaderPage>
                 details.localPosition.dx / constraints.maxWidth,
               )) {
                 case 'previous':
-                  _go(page - 1, reading: true);
+                  _turn(-1);
                 case 'next':
-                  _go(page + 1, reading: true);
+                  _turn(1);
                 case 'controls':
                   _toggleControls();
                 default:

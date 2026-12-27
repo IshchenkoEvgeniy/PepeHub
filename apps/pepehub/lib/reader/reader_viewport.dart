@@ -1030,7 +1030,14 @@ class _ReaderViewportState extends State<ReaderViewport> {
       setState(() => index = next);
       _reportPage();
     }
-    widget.onPosition(position.clamp(page.start, page.end));
+    final atEnd =
+        layoutComplete &&
+        widget.lastChapter &&
+        pixels > 0 &&
+        pixels >= scroll!.position.maxScrollExtent - 1;
+    widget.onPosition(
+      atEnd ? widget.text.length : position.clamp(page.start, page.end),
+    );
   }
 
   void _step(int delta) {
@@ -1937,9 +1944,12 @@ class _ReaderViewportState extends State<ReaderViewport> {
       });
       return;
     }
-    if (delta > 0 && widget.lastChapter || delta < 0 && widget.firstChapter) {
+    if (delta > 0 && widget.lastChapter) {
+      // A swipe past the last page ends the book, like a tap there.
+      widget.onPosition(widget.text.length);
       return;
     }
+    if (delta < 0 && widget.firstChapter) return;
     crossingChapter = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) widget.onChapter(delta);

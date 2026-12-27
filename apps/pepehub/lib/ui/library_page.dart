@@ -87,6 +87,7 @@ import 'hidden_deleted_page.dart';
 import 'book_delete_dialog.dart';
 import '../library/book_trash.dart';
 import '../library/hidden_files.dart';
+import '../library/shelf_status.dart';
 import 'reading_statistics_page.dart';
 import 'reading_book_page.dart';
 import 'reading_plan_page.dart';

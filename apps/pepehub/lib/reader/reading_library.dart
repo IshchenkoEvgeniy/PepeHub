@@ -500,6 +500,21 @@ class ReadingLibrary {
     await value('reading-dates:${book.id}'),
   );
 
+  /// A mark «new» or «started» set by hand gives way to what was read after
+  /// it: «new» once the text is read on, both once the book is [finished].
+  /// «Paused» and «abandoned» are decisions and stay.
+  Future<void> releaseShelfMark(String bookId, {required bool finished}) async {
+    final key = 'reading-book:$bookId';
+    final overrides = {...?(await value(key))['overrides'] as Map?};
+    final status = overrides['status'];
+    if (status != 'planned' && !(finished && status == 'active')) return;
+    overrides.remove('status');
+    if (overrides['finishedAt'] == null) overrides.remove('finishedAt');
+    await update(key, {'overrides': overrides});
+    // The date of an earlier reading does not belong to this one.
+    if (finished) await update('reading-dates:$bookId', {'finishedAt': null});
+  }
+
   Future<void> saveDetails(
     String bookId,
     Map<String, dynamic> overrides,

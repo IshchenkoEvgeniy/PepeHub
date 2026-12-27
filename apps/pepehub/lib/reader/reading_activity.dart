@@ -322,12 +322,16 @@ class ReadingActivity {
         )
         .firstOrNull?['start'];
     final finished = reachedEnd;
+    final readOn = finished || fresh + repeated > 0;
     final finishedAt = accounted.toUtc().toIso8601String();
     final next = writes.then((_) async {
       await repository.db.transaction(() async {
         await repository.setMeta('reading-session:$sessionId', json);
         await repository.setMeta('reading-coverage:$hash', ranges);
         final library = ReadingLibrary(repository);
+        if (readOn) {
+          await library.releaseShelfMark(bookId, finished: finished);
+        }
         final dates = await library.value('reading-dates:$bookId');
         await library.update('reading-dates:$bookId', {
           if (activityStart != null && dates['startedAt'] == null)

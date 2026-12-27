@@ -104,33 +104,18 @@ extension _LibraryPageBatch on _LibraryPageState {
         }
         return;
       }
-      for (final book in chosen) {
-        if (action == 'favorite') {
-          final prefix = reading ? 'reading' : 'audio';
-          await readingLibrary.update('$prefix-book:${book.id}', {
-            'favorite': true,
-          });
-        } else {
-          await widget.repository.put('book', book.id, {
-            ...book.payload!,
-            'status': action,
-          });
-          if (reading) {
-            final prefs = await readingLibrary.value('reading-book:${book.id}');
-            await readingLibrary.update('reading-book:${book.id}', {
-              'overrides': {
-                ...Map<String, dynamic>.from(prefs['overrides'] as Map? ?? {}),
-                'status': action,
-              },
+      await widget.repository.db.transaction(() async {
+        for (final book in chosen) {
+          if (action == 'favorite') {
+            final prefix = reading ? 'reading' : 'audio';
+            await readingLibrary.update('$prefix-book:${book.id}', {
+              'favorite': true,
             });
           } else {
-            await widget.repository.setMeta(
-              'audio-status-override:${book.id}',
-              action,
-            );
+            await setShelfStatus(widget.repository, book, action);
           }
         }
-      }
+      });
       if (mounted) _update(_clearSelection);
     });
   }

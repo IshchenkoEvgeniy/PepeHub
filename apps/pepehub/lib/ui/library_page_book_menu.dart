@@ -277,34 +277,7 @@ extension _LibraryPageBookMenu on _LibraryPageState {
       return;
     }
     await _action(() async {
-      await widget.repository.db.transaction(() async {
-        await widget.repository.put('book', book.id, {
-          ...book.payload!,
-          'status': value,
-          'finishedAt': value == 'finished'
-              ? (book.payload?['finishedAt'] ??
-                    DateTime.now().toUtc().toIso8601String())
-              : null,
-        });
-        if (book.payload!['format'] == 'audio') {
-          await widget.repository.setMeta(
-            'audio-status-override:${book.id}',
-            value,
-          );
-        } else {
-          final prefs = await readingLibrary.value('reading-book:${book.id}');
-          await readingLibrary.update('reading-book:${book.id}', {
-            'overrides': {
-              ...Map<String, dynamic>.from(prefs['overrides'] as Map? ?? {}),
-              'status': value,
-              'finishedAt': value == 'finished'
-                  ? ((prefs['overrides'] as Map?)?['finishedAt'] ??
-                        DateTime.now().toUtc().toIso8601String())
-                  : null,
-            },
-          });
-        }
-      });
+      await setShelfStatus(widget.repository, book, value);
     });
     await personalLibrary.reload();
   }

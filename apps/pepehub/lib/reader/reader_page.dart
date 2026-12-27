@@ -1026,7 +1026,8 @@ class _ReaderPageState extends State<ReaderPage>
       ],
       notes: [
         for (final n in notes)
-          if (n.chapter < d.texts.length) at(n.chapter, n.start),
+          if (n.chapter >= 0 && n.chapter < d.texts.length)
+            at(n.chapter, n.start),
       ],
     );
   }
