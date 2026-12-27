@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show Variable;
 
 import 'package:path/path.dart' as p;
@@ -127,7 +126,8 @@ class AudioBookActions extends ReadingBookActions {
               (track.bytes > 0 && await file.length() != track.bytes)) {
             throw StateError('Файл изменился. Обновите папку аудиокниг.');
           }
-          hash = (await sha256.bind(file.openRead()).first).toString();
+          // As on Android: gigabytes are not read through to be deleted.
+          hash = 'external:${await file.length()}';
         }
       }
       selected[track.path] = ReadingBookSource(

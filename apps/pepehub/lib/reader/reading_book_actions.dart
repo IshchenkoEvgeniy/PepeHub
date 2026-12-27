@@ -138,6 +138,7 @@ class ReadingBookActions {
   Future<bool> hasRegisteredFiles(String id) async =>
       (await assets.localBookAssets(id, firstOnly: true)).isNotEmpty;
 
+  final _checked = <String, String>{};
   Future<void> _delete(
     ReadingBookSource source, {
     required bool checkOnly,
@@ -169,10 +170,25 @@ class ReadingBookActions {
         )) {
       throw StateError('Путь книги заменён ссылкой или папкой');
     }
-    if ((await sha256.bind(file.openRead()).first).toString() != source.hash) {
-      throw StateError('Файл изменился. Обновите папку книг перед удалением.');
+    final stat = await file.stat();
+    final stamp = '${stat.size}:${stat.modified.microsecondsSinceEpoch}';
+    // Read through once: untouched since the check, it is the same file.
+    if (_checked[source.path] != stamp) {
+      final same = source.hash.startsWith('external:')
+          ? source.hash == 'external:${stat.size}'
+          : (await sha256.bind(file.openRead()).first).toString() ==
+                source.hash;
+      if (!same) {
+        throw StateError(
+          'Файл изменился. Обновите папку книг перед удалением.',
+        );
+      }
+      _checked[source.path] = stamp;
     }
-    if (!checkOnly) await file.delete();
+    if (!checkOnly) {
+      await file.delete();
+      _checked.remove(source.path);
+    }
   }
 
   Future<void> deleteForever(String id) async {

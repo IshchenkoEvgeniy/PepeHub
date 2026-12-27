@@ -214,12 +214,12 @@ class AudioLibraryRepository {
     );
     return AudioProgress(
       locator,
-      row?.read<double>('speed') ?? await _defaultSpeed(),
+      row?.read<double>('speed') ?? await defaultSpeed(),
     );
   }
 
   /// The player's default speed, applied to books without saved progress.
-  Future<double> _defaultSpeed() async {
+  Future<double> defaultSpeed() async {
     try {
       final raw = await db
           .customSelect(

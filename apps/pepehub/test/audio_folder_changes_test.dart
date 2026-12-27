@@ -172,6 +172,44 @@ void main() {
     expect(await Directory('${shelf.root.path}/.pepehub').exists(), isTrue);
   });
 
+  test('a snapshot and the table keep the data of books apart', () async {
+    final shelf = AudioShelf(
+      await audioFolder({'A/01.mp3': 16, 'A/02.mp3': 17, 'B/01.mp3': 18}),
+    );
+    await shelf.connect();
+    final books = await shelf.books();
+    final a = books['A']!, b = books['B']!;
+    await shelf.goTo(a, 1, 9000);
+    final track = (await shelf.assets.audioTracks(b)).single.id;
+    await AudioJournal(shelf.repo).bookmark(b, track, 500, 'Тут');
+    await shelf.repo.setMeta('audio-status-override:$b', 'finished');
+    final root = await shelf.audioRoot;
+    await saveAudioSidecar(
+      shelf.assets,
+      AudioFolder('x', const [], root: root.path),
+    );
+    final folder = Directory('${shelf.root.path}/.pepehub');
+    final file = (await folder.list().toList()).whereType<File>().singleWhere(
+      (f) => f.path.endsWith('.json'),
+    );
+    final saved = {
+      for (final book
+          in parseAudioSnapshot(await file.readAsString())['books'] as List)
+        book['id']: book,
+    };
+    expect(saved[a]['progress'].single['position_ms'], 9000);
+    expect(saved[a]['tracks'], hasLength(2));
+    expect(saved[a]['bookmarks'], isEmpty);
+    expect(saved[a]['card']['title'], 'A');
+    expect(saved[b]['progress'], isEmpty);
+    expect(saved[b]['bookmarks'].single['data']['title'], 'Тут');
+    final rows = (await File(
+      '${folder.path}/library.csv',
+    ).readAsString()).split('\r\n');
+    expect(rows.singleWhere((r) => r.contains(a)), contains('"planned";"2"'));
+    expect(rows.singleWhere((r) => r.contains(b)), contains('"finished";"1"'));
+  });
+
   testWidgets('an absent folder does not hold up the others', (tester) async {
     tester.view.physicalSize = const Size(1200, 1000);
     tester.view.devicePixelRatio = 1;

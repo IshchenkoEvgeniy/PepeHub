@@ -18,6 +18,20 @@ import 'models.dart';
 import '../media/audio_artwork.dart';
 
 /// User-requested, versioned local snapshot; never a second copy of audio.
+Future<Map<String, LibraryRecord>> _cards(
+  Repository repository,
+  Iterable<String> ids,
+) async => {
+  for (final row
+      in await repository.db
+          .customSelect(
+            'SELECT * FROM records WHERE id IN (SELECT value FROM json_each(?))',
+            variables: [Variable(jsonEncode(ids.toList()))],
+          )
+          .get())
+    row.read<String>('id'): LibraryRecord.fromRow(row),
+};
+
 Future<void> saveAudioSidecar(AssetStore assets, AudioFolder root) async {
   final repository = assets.repository;
   if ((await repository.meta('recovery-error:${audioRootKey(root.root!)}') ??
@@ -35,37 +49,64 @@ Future<void> saveAudioSidecar(AssetStore assets, AudioFolder root) async {
   final ids = (catalog['bookIds'] as List).cast<String>().toSet();
   final books = <Map<String, dynamic>>[];
   final covers = <(Map<String, dynamic>, File, int)>[];
+  // One query for all the books each: a pause writes this every time.
+  final idList = [Variable(jsonEncode(ids.toList()))];
+  final cards = await _cards(repository, ids);
+  final files = (await AudioRootFiles.load(assets, ids.toList())).tracks;
+  final places = <String, List<Map<String, dynamic>>>{};
+  for (final row
+      in await repository.db
+          .customSelect(
+            'SELECT e.book_id AS place_book,p.* FROM audio_progress p '
+            'JOIN audio_editions e ON e.id=p.edition_id '
+            'WHERE e.book_id IN (SELECT value FROM json_each(?))',
+            variables: idList,
+          )
+          .get()) {
+    final data = {...row.data};
+    (places[data.remove('place_book') as String] ??= []).add(data);
+  }
+  final journal = AudioJournal(repository);
+  Future<Map<String, List<LibraryRecord>>> byBook(String type) async {
+    final result = <String, List<LibraryRecord>>{};
+    for (final record in await journal.list(type, limit: -1)) {
+      final id = record.payload?['bookId'];
+      if (id is String && ids.contains(id)) (result[id] ??= []).add(record);
+    }
+    return result;
+  }
+
+  final bookmarks = await byBook('audio_bookmark');
+  final notes = await byBook('audio_note');
+  final coverPaths = {
+    for (final row
+        in await repository.db
+            .customSelect(
+              "SELECT key,value FROM metadata WHERE key>='audio-cover:' AND key<'audio-cover;'",
+            )
+            .get())
+      row.read<String>('key').substring('audio-cover:'.length): row
+          .read<String>('value'),
+  };
   for (final id in ids) {
-    final record = await repository.record(id);
-    final tracks = await assets.audioTracks(id);
-    final progress = await repository.db
-        .customSelect(
-          'SELECT p.* FROM audio_progress p JOIN audio_editions e ON e.id=p.edition_id WHERE e.book_id=?',
-          variables: [Variable(id)],
-        )
-        .get();
-    final cover = await repository.meta('audio-cover:$id');
+    final cover = coverPaths[id];
     final coverFile = cover == null ? null : File(cover);
     final book = <String, dynamic>{
       'bookmarks': [
-        for (final b in await AudioJournal(
-          repository,
-        ).list('audio_bookmark', bookId: id, limit: 100000))
+        for (final b in bookmarks[id] ?? const <LibraryRecord>[])
           {'id': b.id, 'data': b.payload},
       ],
       'notes': [
-        for (final n in await AudioJournal(
-          repository,
-        ).list('audio_note', bookId: id, limit: 100000))
+        for (final n in notes[id] ?? const <LibraryRecord>[])
           {'id': n.id, 'data': n.payload},
       ],
       'id': id,
-      'card': record?.payload,
+      'card': cards[id]?.payload,
       'tracks': [
-        for (final t in tracks)
+        for (final t in files[id] ?? const <LocalAsset>[])
           {'id': t.id, 'name': t.filename, 'bytes': t.bytes},
       ],
-      'progress': progress.map((r) => r.data).toList(),
+      'progress': places[id] ?? const [],
     };
     books.add(book);
     if (coverFile != null && await coverFile.exists()) {
@@ -204,7 +245,13 @@ class AudioSidecarWriter {
         assets,
         AudioFolder(root.title, [], root: root.path),
       );
-      if (force) await exportLibraryTable(assets, root, force: true);
+      if (force) {
+        await exportLibraryTable(
+          assets,
+          root,
+          maxAge: const Duration(minutes: 10),
+        );
+      }
       _last[root.key] = DateTime.now();
     }
   }
@@ -793,6 +840,7 @@ Future<void> exportLibraryTable(
   AssetStore assets,
   AudioRoot root, {
   bool force = false,
+  Duration maxAge = const Duration(hours: 1),
 }) async {
   final repo = assets.repository;
   final key = 'audio-library-table:${root.key}';
@@ -801,7 +849,7 @@ Future<void> exportLibraryTable(
   if (!force &&
       previous != null &&
       dayKey(previous.toLocal()) == dayKey(now) &&
-      now.difference(previous).inMinutes < 60) {
+      now.difference(previous) < maxAge) {
     return;
   }
   final rows = <List<Object?>>[
@@ -824,32 +872,71 @@ Future<void> exportLibraryTable(
       'Обновлено UTC',
     ],
   ];
+  final cards = await _cards(repo, root.bookIds);
+  final files = (await AudioRootFiles.load(assets, root.bookIds)).tracks;
+  final idList = [Variable(jsonEncode(root.bookIds))];
+  final durations = <String, int?>{}, editions = <String, String>{};
+  for (final row
+      in await repo.db
+          .customSelect(
+            'SELECT t.id,t.edition_id,t.duration_ms FROM audio_tracks t '
+            'JOIN audio_editions e ON e.id=t.edition_id '
+            'WHERE e.book_id IN (SELECT value FROM json_each(?))',
+            variables: idList,
+          )
+          .get()) {
+    final id = row.read<String>('id');
+    durations[id] = row.readNullable<int>('duration_ms');
+    editions[id] = row.read<String>('edition_id');
+  }
+  final places = {
+    for (final row
+        in await repo.db.customSelect('SELECT * FROM audio_progress').get())
+      row.read<String>('edition_id'): row,
+  };
+  final history = <String, List<Map<String, dynamic>>>{};
+  for (final record in await AudioJournal(
+    repo,
+  ).list('audio_event', limit: -1)) {
+    final payload = record.payload!;
+    final id = payload['bookId'];
+    if (id is String) (history[id] ??= []).add(payload);
+  }
+  final statuses = {
+    for (final row
+        in await repo.db
+            .customSelect(
+              "SELECT key,value FROM metadata WHERE key>='audio-status-override:' AND key<'audio-status-override;'",
+            )
+            .get())
+      row.read<String>('key').substring('audio-status-override:'.length): row
+          .read<String>('value'),
+  };
+  final defaultSpeed = await AudioLibraryRepository(repo.db).defaultSpeed();
   for (final id in root.bookIds) {
-    final card = await repo.record(id);
-    final tracks = await assets.audioTracks(id);
+    final card = cards[id];
+    final tracks = files[id] ?? const <LocalAsset>[];
     if (tracks.isEmpty) continue;
-    final events =
-        (await AudioJournal(repo).list(
-            'audio_event',
-            bookId: id,
-            limit: -1,
-          )).map((record) => record.payload!).toList()
-          ..sort((a, b) => (a['at'] as String).compareTo(b['at'] as String));
+    final events = (history[id] ?? [])
+      ..sort((a, b) => (a['at'] as String).compareTo(b['at'] as String));
+    final byTrack = <Object?, List<Map<String, dynamic>>>{};
+    for (final event in events) {
+      (byTrack[event['trackId']] ??= []).add(event);
+    }
     final stats = AudioStats(events);
-    final progress = await AudioLibraryRepository(repo.db)
-        .progressForTrack(tracks.first.id);
+    final place = places[editions[tracks.first.id]];
+    final placeTrack = place?.read<String>('track_id') ?? tracks.first.id;
     int? total = 0, position = 0;
     var reached = false, finishedChapters = 0;
     for (final track in tracks) {
-      final info = await AudioLibraryRepository(repo.db).track(track.id);
-      final duration = info?.durationMs;
+      final duration = durations[track.id];
       if (duration == null) {
         total = null;
       } else if (total != null) {
         total += duration;
       }
-      if (track.id == progress.locator.trackId) {
-        if (position != null) position += progress.locator.positionMs;
+      if (track.id == placeTrack) {
+        if (position != null) position += place?.read<int>('position_ms') ?? 0;
         reached = true;
       } else if (!reached) {
         if (duration == null) {
@@ -860,17 +947,14 @@ Future<void> exportLibraryTable(
       }
       if (duration != null &&
           duration > 0 &&
-          AudioStats(events.where((e) => e['trackId'] == track.id)).uniqueMs >=
+          AudioStats(byTrack[track.id] ?? const []).uniqueMs >=
               duration * .99) {
         finishedChapters++;
       }
     }
     final listened = events.where((e) => e['kind'] == 'listen').toList();
     final completed = events.where((e) => e['kind'] == 'completed').toList();
-    final status =
-        await repo.meta('audio-status-override:$id') ??
-        card?.payload?['status'] ??
-        'planned';
+    final status = statuses[id] ?? card?.payload?['status'] ?? 'planned';
     rows.add([
       id,
       card?.title ?? '',
@@ -892,7 +976,7 @@ Future<void> exportLibraryTable(
                 .add(Duration(milliseconds: listened.last['wallMs'] as int))
                 .toIso8601String(),
       completed.isEmpty ? '' : completed.last['at'],
-      progress.speed,
+      place?.read<double>('speed') ?? defaultSpeed,
       now.toUtc().toIso8601String(),
     ]);
   }
