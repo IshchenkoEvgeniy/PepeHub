@@ -24,6 +24,41 @@ String _singleByte(Uint8List bytes, String upper) => String.fromCharCodes([
   for (final b in bytes) b < 0x80 ? b : upper.codeUnitAt(b - 0x80),
 ]);
 
+const _known = {
+  'windows-1251',
+  'cp1251',
+  'windows-1252',
+  'cp1252',
+  'iso-8859-1',
+  'iso8859-1',
+  'latin1',
+  'latin-1',
+  'koi8-r',
+  'koi8-u',
+  'iso-8859-5',
+  'iso8859-5',
+  'cp866',
+  'ibm866',
+  'dos-866',
+  'utf-8',
+  'utf8',
+  'us-ascii',
+};
+
+/// XML names its encoding for certain, so a guess would show a wrong text.
+/// Plain text may only mention the word.
+void checkXmlEncoding(Uint8List bytes) {
+  final declared =
+      RegExp(r'''^\s*<\?xml[^>]*?encoding\s*=\s*["']?([a-z0-9_-]+)''')
+          .firstMatch(latin1.decode(bytes.take(1024).toList()).toLowerCase())
+          ?.group(1);
+  if (declared != null && !_known.contains(declared)) {
+    throw FormatException(
+      'Неподдерживаемая кодировка $declared. Сохраните книгу в UTF-8.',
+    );
+  }
+}
+
 /// Text of a book without a byte order mark, by its [declared] encoding.
 String decodeDeclaredText(Uint8List bytes, String? declared) =>
     switch (declared) {

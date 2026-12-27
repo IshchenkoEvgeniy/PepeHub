@@ -241,6 +241,7 @@ List<String> htmlParagraphs(
 }
 
 XmlDocument _xml(Uint8List bytes) {
+  checkXmlEncoding(bytes);
   final source = decodeBookText(bytes);
   if (source.contains('<!ENTITY') || source.contains('<!DOCTYPE')) {
     throw const FormatException('DTD и XML entities не поддерживаются');
