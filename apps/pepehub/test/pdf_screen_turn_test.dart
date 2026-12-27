@@ -99,6 +99,16 @@ void main() {
         expect(state.page, 1);
         expect(controller.visibleRect.bottom, closeTo(sheet.bottom, 4));
 
+        // With the margins cut off, the text is the page: one press back.
+        state.setState(() => state.cropMargins = true);
+        await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+        await settle();
+        expect(state.page, 2);
+        await tester.sendKeyEvent(LogicalKeyboardKey.pageUp);
+        await settle();
+        expect(state.page, 1);
+        state.setState(() => state.cropMargins = false);
+
         // Forward from the end of the last page finishes the book, though
         // its text is not known.
         for (var i = 0; i < 20 && !(state.finished as bool); i++) {

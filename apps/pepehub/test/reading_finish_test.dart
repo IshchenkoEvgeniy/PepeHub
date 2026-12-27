@@ -10,6 +10,8 @@ import 'package:pepehub/data/repository.dart';
 import 'package:pepehub/library/shelf_status.dart';
 import 'package:pepehub/media/asset_store.dart';
 import 'package:pepehub/reader/pdf_page_step.dart';
+import 'package:pepehub/reader/reader_bookmarks.dart';
+import 'package:pepehub/reader/reader_layout.dart';
 import 'package:pepehub/reader/reader_page.dart';
 import 'package:pepehub/reader/reader_viewport.dart';
 import 'package:pepehub/reader/reading_activity.dart';
@@ -114,6 +116,33 @@ void main() {
       });
     });
   }
+
+  testWidgets('a bookmark at the end of the book is on the screen', (
+    tester,
+  ) async {
+    await withReader(tester, 'scroll', (repo, asset, settle) async {
+      final area = tester.getRect(find.byType(ReaderViewport).first);
+      final dynamic state = tester.state(find.byType(ReaderPage));
+      final length = (state.document as ReaderDocument).texts.single.length;
+      for (var i = 0; i < 80 && state.offset != length; i++) {
+        await tester.dragFrom(area.center, const Offset(0, -350));
+        await tester.pump(const Duration(milliseconds: 100));
+        await tester.pump(const Duration(milliseconds: 500));
+      }
+      await settle();
+      expect(state.offset, length);
+      await tapReaderControl(tester, find.byTooltip('Сохранить закладку'));
+      await settle();
+      final saved = (await tester.runAsync(
+        () => ReaderBookmarkStore(repo, asset.hash).list(),
+      ))!.single;
+      expect(saved.offset, lessThan(length));
+      expect(
+        find.byKey(const ValueKey('reader-page-bookmark')),
+        findsOneWidget,
+      );
+    });
+  });
 
   testWidgets('a text that fits the screen is finished by a swipe', (
     tester,

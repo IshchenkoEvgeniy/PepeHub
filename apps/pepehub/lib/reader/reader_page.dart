@@ -998,6 +998,29 @@ class _ReaderPageState extends State<ReaderPage>
     }
   }
 
+  /// The beginning of the screen: the place to mark or to keep when the text
+  /// is laid out anew. At the end of the text [offset] says only that the end
+  /// was reached.
+  ({int chapter, int offset}) _screenPlace(ReaderDocument d) {
+    final top = viewportController.screenStart;
+    final text = d.texts[chapter];
+    if (offset < text.length || top == null) {
+      return (chapter: chapter, offset: offset);
+    }
+    if (identical(top.text, text)) {
+      return (chapter: chapter, offset: top.start.clamp(0, text.length));
+    }
+    final flow = _flowFor(d);
+    if (!identical(top.text, flow.text)) {
+      return (chapter: chapter, offset: offset);
+    }
+    final place = flow.locate(top.start);
+    // Another chapter means that the place has just been changed.
+    return place.chapter == chapter
+        ? (chapter: chapter, offset: place.offset.clamp(0, text.length))
+        : (chapter: chapter, offset: offset);
+  }
+
   /// The bookmark on the screen being read, if any.
   ReaderBookmark? _bookmarkHere(ReaderDocument d) {
     final range = viewportController.visibleRange.value;
@@ -1007,7 +1030,11 @@ class _ReaderPageState extends State<ReaderPage>
       if (bookmark.chapter >= d.texts.length) continue;
       if (flow == null && bookmark.chapter != chapter) continue;
       final at = (flow?.starts[bookmark.chapter] ?? 0) + bookmark.offset;
-      if (at >= range.start && (at < range.end || range.end == range.start)) {
+      final end = flow?.text.length ?? d.texts[chapter].length;
+      if (at >= range.start &&
+          (at < range.end ||
+              range.end == range.start ||
+              at == end && range.end == end)) {
         return bookmark;
       }
     }
@@ -1056,7 +1083,9 @@ class _ReaderPageState extends State<ReaderPage>
   Future<void> _quickBookmark() async {
     if (savingBookmark || document == null) return;
     viewportController.flushPosition();
-    final savedChapter = chapter, savedOffset = offset;
+    final (chapter: savedChapter, offset: savedOffset) = _screenPlace(
+      document!,
+    );
     final title = document!.book.chapters[savedChapter].title.trim();
     setState(() => savingBookmark = true);
     try {
@@ -1533,8 +1562,9 @@ class _ReaderPageState extends State<ReaderPage>
                                       // A page is one screen, as in a printed book.
                                       pageHeightFactor: 1,
                                       anchor: flow == null
-                                          ? offset
-                                          : flow.starts[chapter] + offset,
+                                          ? _screenPlace(d).offset
+                                          : flow.starts[chapter] +
+                                                _screenPlace(d).offset,
                                       preferences: preferences,
                                       onToggleControls: _toggleControls,
                                       onImage: _illustration,

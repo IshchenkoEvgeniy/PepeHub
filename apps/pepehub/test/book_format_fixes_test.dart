@@ -100,7 +100,129 @@ void main() {
     });
   });
 
+  group('places inside a chapter', () {
+    BookIllustration picture(EpubBook book, [int i = 0]) =>
+        book.chapters.first.illustrations[i];
+    String text(EpubBook book) => book.chapters.first.paragraphs.join('\n\n');
+
+    test('a link to an empty anchor leads to the text after it', () {
+      for (final anchor in ['<a id="x"/>', '<a id="x"></a>', '<a name="x"/>']) {
+        final book = parseEpub(
+          _epub([
+            '<html><body><p>Начало</p>$anchor<p>Цель</p><p id="y"/></body></html>',
+          ]),
+        );
+        final markup = book.chapters.single.markup;
+        expect(
+          markup.singleWhere((m) => m.anchor == 'x').start,
+          text(book).indexOf('Цель'),
+        );
+        // Nothing follows: the end of the chapter is the closest place.
+        expect(
+          markup.singleWhere((m) => m.anchor == 'y').end,
+          text(book).length,
+        );
+      }
+    });
+
+    test('an EPUB table of contents with an empty title names chapters', () {
+      final source = _epub(
+        [
+          '<html><body><p>Один</p></body></html>',
+          '<html><body><p>Два</p></body></html>',
+        ],
+        {
+          'nav.xhtml': utf8.encode(
+            '<html xmlns:epub="e"><head><title/></head><body><nav epub:type="toc"><ol><li><a href="c0.xhtml">Утро</a></li><li><a href="c1.xhtml">Вечер</a></li></ol></nav></body></html>',
+          ),
+          'b.opf': utf8.encode(
+            '<package xmlns:dc="http://purl.org/dc/elements/1.1/"><metadata><dc:title>Книга</dc:title></metadata><manifest><item id="n" href="nav.xhtml" properties="nav" media-type="application/xhtml+xml"/><item id="c0" href="c0.xhtml" media-type="application/xhtml+xml"/><item id="c1" href="c1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c0"/><itemref idref="c1"/></spine></package>',
+          ),
+        },
+      );
+      expect(parseEpub(source).chapters.map((c) => c.title), ['Утро', 'Вечер']);
+    });
+
+    test('a repeated picture is shown at every place', () {
+      final epub = parseEpub(
+        _epub(
+          [
+            '<html><body><p>Один</p><img src="a.png"/><p>Два</p><img src="a.png"/><p>Три</p></body></html>',
+          ],
+          {
+            'a.png': [1, 2, 3],
+          },
+        ),
+      );
+      final fb2 = parseTextBook(
+        _bytes(
+          _fb2(
+            '<p>Один</p><image l:href="#i"/><p>Два</p><image l:href="#i"/><p>Три</p>',
+            tail: '<binary id="i">AQID</binary>',
+          ),
+        ),
+        'a.fb2',
+      );
+      for (final book in [epub, fb2]) {
+        final places = book.chapters.first.illustrations.map((i) => i.offset);
+        expect(places, [text(book).indexOf('Два'), text(book).indexOf('Три')]);
+      }
+    });
+
+    test('an FB2 picture stays inside its paragraph or table', () {
+      EpubBook parse(String body) => parseTextBook(
+        _bytes(_fb2(body, tail: '<binary id="i">AQID</binary>')),
+        'a.fb2',
+      );
+      const image = '<image l:href="#i"/>';
+      var book = parse(
+        '<p>До</p><table><tr><td>Схема</td><td>$image</td></tr></table><p>После</p>',
+      );
+      expect(picture(book).offset, text(book).indexOf('Схема'));
+      book = parse('<p>До</p><p>Знак $image внутри</p><p>После</p>');
+      expect(
+        picture(book).offset,
+        inInclusiveRange(
+          text(book).indexOf('Знак'),
+          text(book).indexOf('внутри'),
+        ),
+      );
+      book = parse('<p>До</p><p>$image</p><p>После</p>');
+      expect(picture(book).offset, text(book).indexOf('После'));
+    });
+  });
+
   group('FB2', () {
+    test('paragraphs of a table cell stay apart', () {
+      final book = parseTextBook(
+        _bytes(
+          _fb2(
+            '<table><tr><td><p>Первый</p><p>Второй<a l:href="#n1" type="note">[1]</a></p></td><td>988</td></tr></table>',
+            tail: '<body name="notes"><section id="n1"><p>Сноска</p></section></body>',
+          ),
+        ),
+        'a.fb2',
+      );
+      final chapter = book.chapters.first;
+      expect(chapter.paragraphs, ['Первый Второй[1] │ 988']);
+      final note = chapter.footnotes.single;
+      expect(chapter.paragraphs.single.substring(note.start, note.end), '[1]');
+    });
+
+    test('hundreds of empty lines do not end the formatting', () {
+      final book = parseTextBook(
+        _bytes(
+          _fb2(
+            '${'<p>Строка</p><empty-line/>' * 400}<p><strong>Жирный</strong> конец</p>',
+          ),
+        ),
+        'a.fb2',
+      );
+      final chapter = book.chapters.first;
+      final at = chapter.paragraphs.join('\n\n').indexOf('Жирный');
+      expect(chapter.markup.any((m) => m.bold && m.start == at), isTrue);
+    });
+
     test('a zipped book is held to the limit of a plain one', () {
       final book = _bytes(
         _fb2(

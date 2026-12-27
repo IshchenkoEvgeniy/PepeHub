@@ -84,8 +84,15 @@ final _italicStyle = RegExp(r'font-style\s*:\s*italic');
 final _alignStyle = RegExp(r'text-align\s*:\s*(left|right|center|justify)');
 final _asideClass = RegExp(r'\b(note|tip|warning|caution|admonition)\b');
 
+/// Old books name places with `<a name>`.
+String? _anchorOf(dom.Element node) =>
+    node.attributes['id'] ??
+    (node.localName == 'a' ? node.attributes['name'] : null);
+
 List<BookMarkup> htmlMarkup(dom.Node root, String text) {
   final result = <BookMarkup>[];
+  // Anchors of elements without text lead to the text after them.
+  final waiting = <String>[];
   var cursor = 0;
   (int, int)? visit(dom.Node node, int depth) {
     if (depth > 256) return null;
@@ -99,6 +106,10 @@ List<BookMarkup> htmlMarkup(dom.Node root, String text) {
       }
       if (start < 0) return null;
       cursor = start + value.length;
+      for (final anchor in waiting) {
+        result.add(BookMarkup(start, cursor, anchor: anchor));
+      }
+      waiting.clear();
       return (start, cursor);
     }
     if (node is dom.Element &&
@@ -117,6 +128,10 @@ List<BookMarkup> htmlMarkup(dom.Node root, String text) {
       if (range == null) continue;
       start ??= range.$1;
       end = range.$2;
+    }
+    if (node is dom.Element && start == null) {
+      final anchor = _anchorOf(node);
+      if (anchor != null) waiting.add(anchor);
     }
     if (node is dom.Element && start != null && end != null) {
       final tag = node.localName ?? '';
@@ -153,7 +168,7 @@ List<BookMarkup> htmlMarkup(dom.Node root, String text) {
         if (parent.localName == 'ul' || parent.localName == 'ol') nesting++;
       }
       final href = tag == 'a' ? node.attributes['href'] : null;
-      final anchor = node.attributes['id'];
+      final anchor = _anchorOf(node);
       if (heading > 0 ||
           bold ||
           italic ||
@@ -188,6 +203,11 @@ List<BookMarkup> htmlMarkup(dom.Node root, String text) {
   }
 
   visit(root, 0);
+  if (text.isNotEmpty) {
+    for (final anchor in waiting) {
+      result.add(BookMarkup(text.length - 1, text.length, anchor: anchor));
+    }
+  }
   return result;
 }
 

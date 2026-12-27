@@ -127,7 +127,7 @@ const _voidTags = {
 
 /// XHTML may close any tag in place. An HTML parser takes «<title/>» for an
 /// opening tag and puts the whole page inside it.
-String _closeEmptyTags(String source) => !source.contains('/>')
+String closeEmptyElements(String source) => !source.contains('/>')
     ? source
     : source.replaceAllMapped(
         _emptyTag,
@@ -251,7 +251,7 @@ EpubBook parseEpub(
   int pictureBytes = maxBookPictures,
 }) {
   dom.Document page(String source) =>
-      html.parse(closeEmptyTags ? _closeEmptyTags(source) : source);
+      html.parse(closeEmptyTags ? closeEmptyElements(source) : source);
   if (bytes.length > 64 * 1024 * 1024) {
     throw const FormatException('EPUB превышает 64 МБ');
   }
@@ -412,7 +412,9 @@ EpubBook parseEpub(
         .firstOrNull;
     if (navItem != null) {
       final navPath = resolve(navItem.getAttribute('href') ?? '');
-      final navs = html.parse(read(navPath)).querySelectorAll('nav');
+      final navs = html
+          .parse(closeEmptyElements(read(navPath)))
+          .querySelectorAll('nav');
       final toc =
           navs
               .where(
@@ -543,7 +545,6 @@ EpubBook parseEpub(
           ({String href, String label, String sourceType, int start, int end})
         >[];
     final illustrations = <BookIllustration>[];
-    final imagePaths = <String>{};
     var buffer = StringBuffer();
     var flushedLength = 0;
     int position() =>
@@ -586,7 +587,7 @@ EpubBook parseEpub(
               node.attributes['xlink:href'] ??
               '',
         );
-        if (target != null && imagePaths.add(target)) {
+        if (target != null) {
           final bytes = artwork(target);
           if (bytes != null) {
             illustrations.add(

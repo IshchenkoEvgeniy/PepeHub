@@ -201,11 +201,10 @@ class _PdfReaderPageState extends State<PdfReaderPage>
   Future<void> _turn(int direction) async {
     if (!ready || navigating) return;
     final back = direction < 0;
-    final top = pdfScreenStep(
-      controller.visibleRect,
-      controller.layout.pageLayouts[page - 1],
-      back: back,
-    );
+    final at = page;
+    final edges = await _pageEdges(at);
+    if (!mounted || !ready || navigating || page != at) return;
+    final top = pdfScreenStep(controller.visibleRect, edges, back: back);
     if (top != null) {
       if (controlsVisible) setState(() => controlsVisible = false);
       activity?.touch();
@@ -218,12 +217,33 @@ class _PdfReaderPageState extends State<PdfReaderPage>
     }
     final from = page;
     await _go(page + direction, reading: true);
-    if (!back || !mounted || page == from || cropMargins) return;
+    if (!back || !mounted || page == from) return;
     // Going back shows the end of the previous page.
-    final sheet = controller.layout.pageLayouts[page - 1];
+    final sheet = await _pageEdges(page);
+    if (!mounted || navigating) return;
     final visible = controller.visibleRect;
     if (visible.height < sheet.height) {
       await _showTop(sheet.bottom - visible.height);
+    }
+  }
+
+  /// What is read of a page: with the margins cut off, only its content.
+  Future<Rect> _pageEdges(int at) async {
+    final layout = controller.layout.pageLayouts[at - 1];
+    if (!cropMargins || axisLocked) return layout;
+    try {
+      final content = await contentBounds.forPage(
+        await loadedPdfPage(document!, at),
+      );
+      if (content == null) return layout;
+      return Rect.fromLTRB(
+        layout.left + content.left * layout.width,
+        layout.top + content.top * layout.height,
+        layout.left + content.right * layout.width,
+        layout.top + content.bottom * layout.height,
+      );
+    } catch (_) {
+      return layout;
     }
   }
 

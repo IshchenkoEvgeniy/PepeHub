@@ -591,7 +591,6 @@ EpubBook parseTextBook(
       final text = previous.paragraphs.join('\n\n');
       final footnotes = <BookFootnote>[];
       final illustrations = <BookIllustration>[];
-      final seenImages = <String>{};
       final anchors = <XmlElement, int>{};
       final imageOffsets = <XmlElement, int>{};
       var paragraphOffset = 0;
@@ -605,8 +604,18 @@ EpubBook parseTextBook(
             }.contains(node.name.local) ||
             tables && node.name.local == 'tr') {
           final normalized = _fbBlockText(node);
+          final row = node.name.local == 'tr';
+          if (row || normalized.isEmpty) {
+            // A picture is not shown inside a cell: it goes above the row.
+            for (final e in node.descendants.whereType<XmlElement>()) {
+              if (e.name.local == 'image') imageOffsets[e] = paragraphOffset;
+            }
+          }
           if (normalized.isEmpty) return;
           final prefix = StringBuffer();
+          int here() =>
+              paragraphOffset +
+              collapseBookWhitespace(prefix.toString()).trimLeft().length;
           void walk(XmlNode child) {
             if (child is XmlElement && child.name.local == 'tr') {
               for (final (i, cell) in child.childElements.indexed) {
@@ -620,13 +629,17 @@ EpubBook parseTextBook(
               return;
             }
             if (child is XmlElement && child.name.local == 'a') {
-              anchors[child] =
-                  paragraphOffset +
-                  collapseBookWhitespace(prefix.toString()).trimLeft().length;
+              anchors[child] = here();
             }
+            if (!row && child is XmlElement && child.name.local == 'image') {
+              imageOffsets[child] = here();
+            }
+            final apart = row && _fbTextBlock(child);
+            if (apart) prefix.write(' ');
             for (final sub in child.children) {
               walk(sub);
             }
+            if (apart) prefix.write(' ');
           }
 
           walk(node);
@@ -684,8 +697,7 @@ EpubBook parseTextBook(
         }
         if (e.name.local == 'image' &&
             target.name.local == 'binary' &&
-            illustrations.length < maxChapterPictures &&
-            seenImages.add(id)) {
+            illustrations.length < maxChapterPictures) {
           if (!images.containsKey(id) &&
               target.innerText.length < maxBookPicture * 3 ~/ 2 &&
               imageBytes < pictureBytes) {
@@ -720,7 +732,7 @@ EpubBook parseTextBook(
         illustrations: illustrations,
         markup: htmlMarkup(
           html.parse(
-            source
+            closeEmptyElements(source)
                 .replaceAll('<title>', '<h2>')
                 .replaceAll('</title>', '</h2>')
                 .replaceAll('<emphasis>', '<em>')
@@ -1299,9 +1311,31 @@ String? _fbTitle(XmlElement node) {
 
 const _fbCellGap = '  │  ';
 
+bool _fbTextBlock(XmlNode node) =>
+    node is XmlElement &&
+    const {'p', 'v', 'subtitle', 'text-author'}.contains(node.name.local);
+
+/// The text of a table cell; its paragraphs do not run together.
+String _fbCellText(XmlElement cell) {
+  final out = StringBuffer();
+  void visit(XmlNode node) {
+    if (node is XmlText || node is XmlCDATA) {
+      out.write(node.value);
+      return;
+    }
+    final apart = _fbTextBlock(node);
+    if (apart) out.write(' ');
+    node.children.forEach(visit);
+    if (apart) out.write(' ');
+  }
+
+  visit(cell);
+  return out.toString();
+}
+
 String _fbBlockText(XmlElement e) => collapseBookWhitespace(
   e.name.local == 'tr'
-      ? e.childElements.map((cell) => cell.innerText).join(_fbCellGap)
+      ? e.childElements.map(_fbCellText).join(_fbCellGap)
       : e.innerText,
 ).trim();
 

@@ -45,6 +45,11 @@ class ReaderViewportController {
       ValueNotifier<({String text, List<ReaderSlice> pages, bool complete})?>(
         null,
       );
+
+  /// Where the screen begins, in [text] of the viewport. At the end of a book
+  /// the reported position is the end of the text, which is not a place to
+  /// return to.
+  ({String text, int start})? screenStart;
   Object? _owner;
   bool Function(int)? _seek;
   VoidCallback? _flush;
@@ -349,6 +354,7 @@ class _ReaderViewportState extends State<ReaderViewport> {
   @override
   void initState() {
     super.initState();
+    _reportStart(widget.anchor);
     _indexMarkup();
     _indexFootnotes();
     _indexNotes();
@@ -444,6 +450,7 @@ class _ReaderViewportState extends State<ReaderViewport> {
       pager!.jumpToPage(target);
     }
     setState(() => index = target);
+    _reportStart(anchor);
     _reportPage();
     if (!layoutComplete && list.length - target <= 8) _requestMorePages();
     return true;
@@ -703,8 +710,14 @@ class _ReaderViewportState extends State<ReaderViewport> {
     controller.charsPerScreen.value = lengths[lengths.length ~/ 2].toDouble();
   }
 
+  void _reportStart(int at) =>
+      widget.controller?.screenStart = (text: widget.text, start: at);
+
   void _reportPage() {
     final list = pages;
+    if (!widget.scrolling && list != null && list.isNotEmpty) {
+      _reportStart(list[index.clamp(0, list.length - 1)].start);
+    }
     if (list != null) _measureScreen(list);
     widget.controller?.screens.value = widget.compactFlow || list == null
         ? null
@@ -1033,6 +1046,7 @@ class _ReaderViewportState extends State<ReaderViewport> {
       setState(() => index = next);
       _reportPage();
     }
+    _reportStart(position.clamp(page.start, page.end));
     final bottom =
         layoutComplete &&
         widget.lastChapter &&
