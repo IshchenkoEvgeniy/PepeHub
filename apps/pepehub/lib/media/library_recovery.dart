@@ -1,5 +1,9 @@
 import 'dart:convert';
 import 'dart:io' show FileSystemException;
+import 'dart:isolate';
+
+import 'package:crypto/crypto.dart';
+import 'package:drift/drift.dart' show Variable;
 
 import '../data/database_schema.dart';
 import '../data/repository.dart';
@@ -167,25 +171,76 @@ Future<void> _restoreFileState(
   }
 }
 
-Future<void> recoverReadingRoot(
+/// Journals already read, by name and stamp; valid for one set of books.
+const readingJournalCachePrefix = 'reading-journals-read:';
+
+String readingJournalCacheKey(String path) =>
+    '$readingJournalCachePrefix${sha256.convert(utf8.encode(path))}';
+
+/// One device's own file of a day: nobody else replaces it, so its backup
+/// holds nothing the file itself lacks.
+final _deviceJournal = RegExp(r'reading-\d{4}-\d{2}-\d{2}-[a-f0-9]{8}\.json$');
+
+Future<Object?> _decodeJournal(String text) => text.length < 64 * 1024
+    ? Future.sync(() => jsonDecode(text))
+    : Isolate.run(() => jsonDecode(text));
+
+/// Reads the folder's reading journals that changed since the last check.
+/// Returns the names of damaged files: they are left alone and skipped.
+Future<List<String>> recoverReadingRoot(
   AssetStore assets,
   String path,
   List<String> ids,
 ) async {
   final repo = assets.repository;
   final library = ReadingLibrary(repo);
-  final failures = <String>[];
+  final failures = <String>[], damaged = <String>[];
   await repo.setMeta(
     'reading-recovery-error:$path',
     'Восстановление не завершено',
   );
+  final cacheKey = readingJournalCacheKey(path);
+  final books = await repo.db
+      .customSelect(
+        "SELECT book_id||':'||sha256 AS book FROM local_assets "
+        'WHERE book_id IN (SELECT value FROM json_each(?)) ORDER BY book',
+        variables: [Variable(jsonEncode(ids))],
+      )
+      .get();
+  // A new book may have its history in a journal read long ago.
+  final fingerprint =
+      '${sha256.convert(utf8.encode([for (final row in books) row.read<String>('book')].join('\n')))}';
+  var known = const <String, dynamic>{};
+  try {
+    final cached = await library.value(cacheKey);
+    if (cached['books'] == fingerprint) {
+      known = (cached['files'] as Map).cast<String, dynamic>();
+    }
+  } catch (_) {
+    // A damaged cache only costs reading the journals again.
+  }
+  final read = <String, String>{};
+  final intact = <String>{};
   for (final file in await supportFiles(path)) {
     // A '.partial' file is an unfinished write left by an interrupted save.
     if (!file.name.contains('reading-') || file.name.contains('.partial')) {
       continue;
     }
+    if (file.name.endsWith('.bak')) {
+      final original = file.name.substring(0, file.name.length - 4);
+      if (intact.contains(original) && _deviceJournal.hasMatch(original)) {
+        continue;
+      }
+    }
+    final stamp = file.stamp;
+    if (stamp != null && known[file.name] == stamp) {
+      read[file.name] = stamp;
+      intact.add(file.name);
+      continue;
+    }
     try {
-      final packet = jsonDecode(await file.read()) as Map<String, dynamic>;
+      final packet =
+          await _decodeJournal(await file.read()) as Map<String, dynamic>;
       if (packet['format'] != 'pepehub-reading-log' || packet['version'] != 1) {
         continue;
       }
@@ -196,6 +251,12 @@ Future<void> recoverReadingRoot(
           if (asset == null || !ids.contains(asset.bookId)) continue;
           session['bookId'] = asset.bookId;
           final key = 'reading-session:${session['id']}';
+          if (await repo.meta(
+                '${ReadingLibrary.changedSessionPrefix}${session['id']}',
+              ) !=
+              null) {
+            continue;
+          }
           final previous = await library.value(key);
           final end = DateTime.parse(session['endedAt'] as String);
           if (previous.isNotEmpty &&
@@ -281,14 +342,32 @@ Future<void> recoverReadingRoot(
           }
         }
       });
+      intact.add(file.name);
+      if (stamp != null) read[file.name] = stamp;
+    } on FormatException {
+      damaged.add(file.name);
+    } on TypeError {
+      damaged.add(file.name);
+    } on FileSystemException catch (e) {
+      // Broken text is damage; a file that cannot be opened now is not.
+      if (e.osError == null) {
+        damaged.add(file.name);
+      } else {
+        failures.add('${file.name}: ${describeError(e)}');
+      }
     } catch (e) {
       failures.add('${file.name}: ${describeError(e)}');
     }
   }
+  await repo.setMeta(
+    cacheKey,
+    jsonEncode({'books': fingerprint, 'files': read}),
+  );
   await repo.setMeta('reading-recovery-error:$path', failures.join('\n'));
   if (failures.isNotEmpty) {
     throw StateError(
       'Часть истории чтения не восстановлена. Журналы сохранены. ${failures.first}',
     );
   }
+  return damaged;
 }

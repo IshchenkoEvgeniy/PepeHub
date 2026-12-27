@@ -68,6 +68,24 @@ void main() {
     return op['entry'] as Map<String, dynamic>;
   }
 
+  test('editing a card note keeps the place the reader moved it to', () async {
+    final n = note();
+    await ReadingLibrary(local).saveNote(n);
+    await store.capture();
+    final id = (await store.pending()).single['entry']['id'] as String;
+    // Opening the book after a layout change moves the quote.
+    await ReadingLibrary(
+      local,
+    ).update('reading-note:${n.id}', {'chapter': 4, 'start': 100, 'end': 106});
+    await store.capture();
+    await store.edit(id, {
+      'tags': ['новая'],
+    });
+    final saved = await ReadingLibrary(local).value('reading-note:${n.id}');
+    expect(saved['tags'], ['новая']);
+    expect((saved['chapter'], saved['start'], saved['end']), (4, 100, 106));
+  });
+
   test('capture all reader note fields; durable retries survive restart and retain newer offline edits', () async {
     final n = note();
     await ReadingLibrary(local).saveNote(n);

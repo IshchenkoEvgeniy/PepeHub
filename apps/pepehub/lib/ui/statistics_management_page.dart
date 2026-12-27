@@ -341,10 +341,8 @@ class _StatisticsManagementPageState extends State<StatisticsManagementPage>
     if (edited == null) return;
     try {
       if (entry.automatic) {
-        await widget.repository.setMeta(
-          'reading-session:${entry.id}',
-          jsonEncode(edited),
-        );
+        await ReadingLibrary(widget.repository)
+            .replaceSession(entry.id, edited);
         await _refreshReadingLog(before);
         if (_readingLogDayChanged(before, edited)) {
           await _refreshReadingLog(edited);
@@ -619,10 +617,7 @@ class _StatisticsManagementPageState extends State<StatisticsManagementPage>
         '${titles[entry.payload['bookId']] ?? 'Книга'} · ${_dateLabel(entry.payload['startedAt'])}',
     remove: () async {
       if (entry.automatic) {
-        await widget.repository.db.customStatement(
-          'DELETE FROM metadata WHERE key=?',
-          ['reading-session:${entry.id}'],
-        );
+        await ReadingLibrary(widget.repository).deleteSession(entry.id);
       } else {
         await widget.repository.delete('session', entry.id);
       }
@@ -692,10 +687,7 @@ class _StatisticsManagementPageState extends State<StatisticsManagementPage>
       for (final entry in reading) {
         if (!keys.contains('reading:${entry.id}')) continue;
         if (entry.automatic) {
-          await widget.repository.db.customStatement(
-            'DELETE FROM metadata WHERE key=?',
-            ['reading-session:${entry.id}'],
-          );
+          await ReadingLibrary(widget.repository).deleteSession(entry.id);
         } else {
           await widget.repository.delete('session', entry.id);
         }

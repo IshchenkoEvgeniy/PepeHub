@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:crypto/crypto.dart';
 import 'package:drift/drift.dart' show Variable;
 
 import 'package:path/path.dart' as p;
@@ -24,7 +25,12 @@ const _hashStatePrefixes = [
 
 // Recovery logs retain original events and index fields. Only the selected
 // root/day crosses to this worker; parsing and encoding stay off the UI.
-String _encodePacket(Map<String, dynamic> packet) {
+//
+// Books read that day carry everything. Other books of the folder carry only
+// what the user changed: their text indexes would make every day's file grow
+// with the folder, and any device can build them from the books.
+String _encodePacket(Map<String, dynamic> packet, {bool onlyRead = false}) {
+  final read = packet['read'] as Set<String>;
   final metadata = packet['metadata'] as Map<String, String>;
   Map<String, dynamic> value(String key) =>
       jsonDecode(metadata[key] ?? '{}') as Map<String, dynamic>;
@@ -66,22 +72,32 @@ String _encodePacket(Map<String, dynamic> packet) {
     'day': packet['day'],
     'books': [
       for (final (id, hash) in assets)
-        {
-          'hash': hash,
-          for (final prefix in ['reader', 'reading-coverage', 'reading-index'])
-            prefix: value('$prefix:$hash'),
-          'dates': value('reading-dates:$id'),
-          // Optional fields: older versions ignore them.
-          // A plain page number (legacy key); the position is in 'reader'.
-          'pdfPage': metadata['pdf:$hash'],
-          'pdfView': value('pdf-view:$hash'),
-          'prefs': value('reading-book:$id'),
-          'bookmarks': bookmarks[hash] ?? const <String, Object?>{},
-          'notes': notes[hash] ?? const <Object?>[],
-        },
+        if (read.contains(id) ||
+            !onlyRead &&
+                (_carriedState(id, hash).any(metadata.containsKey) ||
+                    bookmarks.containsKey(hash) ||
+                    notes.containsKey(hash)))
+          {
+            'hash': hash,
+            for (final prefix in [
+              'reader',
+              'reading-coverage',
+              'reading-index',
+            ])
+              prefix: value('$prefix:$hash'),
+            'dates': value('reading-dates:$id'),
+            // Optional fields: older versions ignore them.
+            // A plain page number (legacy key); the position is in 'reader'.
+            'pdfPage': metadata['pdf:$hash'],
+            'pdfView': value('pdf-view:$hash'),
+            'prefs': value('reading-book:$id'),
+            'bookmarks': bookmarks[hash] ?? const <String, Object?>{},
+            'notes': notes[hash] ?? const <Object?>[],
+          },
     ],
     'sessions': [
-      for (final raw in packet['sessions'] as List<String>) jsonDecode(raw),
+      for (final raw in packet['sessions'] as List<String>)
+        _currentHash(jsonDecode(raw) as Map<String, dynamic>, assets),
     ],
     'manualSessions': [
       for (final (id, data) in manual)
@@ -90,11 +106,35 @@ String _encodePacket(Map<String, dynamic> packet) {
     ],
   });
   if (utf8.encode(text).length > 16 * 1024 * 1024) {
+    // The day's own history matters more than settings of other books.
+    if (!onlyRead) return _encodePacket(packet, onlyRead: true);
     throw StateError(
       'Журнал чтения превышает 16 МиБ; данные сохранены в приложении.',
     );
   }
   return text;
+}
+
+List<String> _carriedState(String id, String hash) => [
+  for (final prefix in _hashStatePrefixes)
+    if (prefix != 'reading-index') '$prefix:$hash',
+  'reading-dates:$id',
+  'reading-book:$id',
+];
+
+/// A session names the file it was read from. After the file was edited in
+/// place the journal names the current one, or no device could match it.
+Map<String, dynamic> _currentHash(
+  Map<String, dynamic> session,
+  List<(String, String)> assets,
+) {
+  final hashes = [
+    for (final (id, hash) in assets)
+      if (id == session['bookId']) hash,
+  ];
+  return hashes.isEmpty || hashes.contains(session['hash'])
+      ? session
+      : {...session, 'hash': hashes.first};
 }
 
 Future<List<Map<String, dynamic>>> _exportDays(
@@ -126,6 +166,14 @@ class ReadingLog {
     }
   }
 
+  /// Each device writes its own file of a day: with one name for all, the
+  /// device that saves last would drop what the others read that day.
+  Future<String> _device() async =>
+      '${sha256.convert(utf8.encode(await repository.deviceId()))}'.substring(
+        0,
+        8,
+      );
+
   Future<void> _export(Map<String, dynamic> session) async {
     final library = ReadingLibrary(repository);
     final day = readingDay(
@@ -156,7 +204,7 @@ class ReadingLog {
       final idsJson = jsonEncode(ids.toList());
       final automatic = await repository.db
           .customSelect(
-            'SELECT m.value FROM reading_statistics_sessions_v1 s JOIN metadata m ON m.key=s.key '
+            'SELECT m.value,s.book_id FROM reading_statistics_sessions_v1 s JOIN metadata m ON m.key=s.key '
             'WHERE s.book_id IN (SELECT value FROM json_each(?)) AND s.start_ms>=? AND s.start_ms<?',
             variables: [Variable(idsJson), Variable(from), Variable(until)],
           )
@@ -175,15 +223,20 @@ class ReadingLog {
             variables: [Variable(idsJson)],
           )
           .get();
+      final read = <String>{
+        session['bookId'] as String,
+        for (final row in automatic) row.read<String>('book_id'),
+        for (final row in manual)
+          (jsonDecode(row.read<String>('payload')) as Map)['bookId'] as String,
+      };
       final assets = [
         for (final row in rows)
           (row.read<String>('book_id'), row.read<String>('sha256')),
       ];
       final keys = [
         for (final (id, hash) in assets) ...[
-          for (final prefix in _hashStatePrefixes) '$prefix:$hash',
-          'reading-dates:$id',
-          'reading-book:$id',
+          ..._carriedState(id, hash),
+          if (read.contains(id)) 'reading-index:$hash',
         ],
       ];
       final hashesJson = jsonEncode([for (final (_, hash) in assets) hash]);
@@ -211,6 +264,7 @@ class ReadingLog {
           .get();
       final packet = <String, dynamic>{
         'day': day,
+        'read': read,
         'assets': assets,
         'metadata': {
           for (final row in metadata)
@@ -228,7 +282,8 @@ class ReadingLog {
         'notes': [for (final row in notes) row.read<String>('value')],
       };
       final text = await Isolate.run(() => _encodePacket(packet));
-      final path = root['path'] as String, name = 'reading-$day.json';
+      final path = root['path'] as String,
+          name = 'reading-$day-${await _device()}.json';
       if (path.startsWith('content:')) {
         await audioFolderChannel.invokeMethod<void>('readingJournal', {
           'root': path,

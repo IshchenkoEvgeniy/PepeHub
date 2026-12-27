@@ -376,6 +376,8 @@ Future<void> migrateReaderLayout(
         final start = (note.value['start'] as num?)?.toInt();
         final end = (note.value['end'] as num?)?.toInt();
         if (chapter == null || start == null || end == null) continue;
+        // A quote from another file has no place in this text.
+        if (chapter < 0) continue;
         final a = map.at(chapter, start);
         var b = map.at(chapter, end);
         if (b.chapter != a.chapter) {

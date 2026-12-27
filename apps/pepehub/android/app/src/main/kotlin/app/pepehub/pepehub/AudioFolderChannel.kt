@@ -147,7 +147,7 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                             val files = mutableListOf<Map<String, Any>>()
                             fun walk(parent: Uri, prefix: String, depth: Int) {
                                 check(depth <= 5) { "Слишком глубокая папка данных" }
-                                context.contentResolver.query(Docs.buildChildDocumentsUriUsingTree(parent, Docs.getDocumentId(parent)), arrayOf(Docs.Document.COLUMN_DOCUMENT_ID, Docs.Document.COLUMN_DISPLAY_NAME, Docs.Document.COLUMN_MIME_TYPE, Docs.Document.COLUMN_SIZE), null, null, null)?.use { cursor ->
+                                context.contentResolver.query(Docs.buildChildDocumentsUriUsingTree(parent, Docs.getDocumentId(parent)), arrayOf(Docs.Document.COLUMN_DOCUMENT_ID, Docs.Document.COLUMN_DISPLAY_NAME, Docs.Document.COLUMN_MIME_TYPE, Docs.Document.COLUMN_SIZE, Docs.Document.COLUMN_LAST_MODIFIED), null, null, null)?.use { cursor ->
                                     while (cursor.moveToNext()) {
                                         val name = cursor.getString(1) ?: continue
                                         if (depth == 0 && name != ".pepehub") continue
@@ -158,7 +158,12 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                                         } else if (name.endsWith(".json") || name.endsWith(".json.bak")) {
                                             check(files.size < 100000) { "Слишком много журналов" }
                                             val size = cursor.getLong(3)
-                                            if (size in 1..16 * 1024 * 1024) files.add(mapOf("uri" to uri.toString(), "name" to path, "size" to size))
+                                            if (size in 1..16 * 1024 * 1024) files.add(buildMap {
+                                                put("uri", uri.toString())
+                                                put("name", path)
+                                                put("size", size)
+                                                if (!cursor.isNull(4)) put("modified", cursor.getLong(4))
+                                            })
                                         }
                                     }
                                 } ?: error("Не удалось прочитать данные папки")
@@ -351,7 +356,7 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                                     }
                                     directory = child ?: Docs.createDocument(context.contentResolver, directory, Docs.Document.MIME_TYPE_DIR, name) ?: error("Не удалось создать каталог журнала")
                                 }
-                                check(if (call.method == "readingJournal") finalName == "reading-$day.json" else Regex("^events-([a-f0-9]{64}|[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-f0-9]{8})?)[.]json$").matches(finalName)) { "Некорректное имя журнала" }
+                                check(if (call.method == "readingJournal") Regex("^reading-$day(-[a-f0-9]{8})?[.]json$").matches(finalName) else Regex("^events-([a-f0-9]{64}|[0-9]{4}-[0-9]{2}-[0-9]{2}(-[a-f0-9]{8})?)[.]json$").matches(finalName)) { "Некорректное имя журнала" }
                                 var found = false
                                 context.contentResolver.query(Docs.buildChildDocumentsUriUsingTree(directory, Docs.getDocumentId(directory)), arrayOf(Docs.Document.COLUMN_DISPLAY_NAME), null, null, null)?.use { while (it.moveToNext()) if (it.getString(0) == finalName) found = true }
                                 if (found && !replace) return@work null

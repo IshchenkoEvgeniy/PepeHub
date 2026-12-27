@@ -124,9 +124,16 @@ class NoteStore extends ActivityStore {
     'tags': n.tags,
     'characters': n.characters,
     'color': n.color,
-    'anchor':
-        prior?['anchor'] ??
-        {'hash': n.hash, 'chapter': n.chapter, 'start': n.start, 'end': n.end},
+    // The reader moves a quote when the text layout changes, so its own place
+    // wins. A quote without a place here keeps the one it arrived with.
+    'anchor': prior != null && (prior['kind'] == 'markdown' || n.chapter < 0)
+        ? prior['anchor']
+        : {
+            'hash': n.hash,
+            'chapter': n.chapter,
+            'start': n.start,
+            'end': n.end,
+          },
     'origin': prior?['origin'] ?? 'app-reader',
     'updatedAt': n.updated,
     'deleted': false,

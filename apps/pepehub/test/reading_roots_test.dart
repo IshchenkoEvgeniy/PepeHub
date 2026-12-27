@@ -82,8 +82,7 @@ void main() {
       // A new modification time is a changed file: it is hashed again.
       await file.setLastModified(stamp.add(const Duration(minutes: 1)));
       await roots.refresh((await roots.list()).single);
-      final hashes = (await assets.list()).map((a) => a.hash).toSet();
-      expect(hashes, hasLength(2));
+      expect((await assets.list()).single.hash, isNot(first));
       // The cache never shows up as a folder, and leaves with its folder.
       expect(await roots.list(), hasLength(1));
       await roots.disconnect((await roots.list()).single);

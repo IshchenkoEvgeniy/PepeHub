@@ -58,4 +58,21 @@ void main() {
       expect((await library.value('reader:book'))['textOffset'], expected);
     },
   );
+
+  test('a quote without a place in the text stays without one', () async {
+    final bytes = fixture();
+    final before = ReaderDocument(parseEpub(bytes, legacyProjection: true));
+    final after = ReaderDocument(parseEpub(bytes));
+    final db = AppDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final library = ReadingLibrary(Repository(db));
+    await library.update('reading-note:note', {
+      'hash': 'book',
+      'chapter': -1,
+      'start': 0,
+      'end': 0,
+    });
+    await migrateReaderLayout(library, 'book', after, () async => before);
+    expect((await library.value('reading-note:note'))['chapter'], -1);
+  });
 }

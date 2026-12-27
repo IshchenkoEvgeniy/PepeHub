@@ -6,10 +6,11 @@ import 'package:path/path.dart' as p;
 import '../audio/audio_folder.dart';
 
 /// Read portable state one bounded file at a time, including recovery backups.
-Future<List<({String name, Future<String> Function() read})>> supportFiles(
-  String root,
-) async {
-  final result = <({String name, Future<String> Function() read})>[];
+/// `stamp` changes with the file (size and time); null when it is unknown.
+Future<List<({String name, String? stamp, Future<String> Function() read})>>
+supportFiles(String root) async {
+  final result =
+      <({String name, String? stamp, Future<String> Function() read})>[];
   if (root.startsWith('content:')) {
     final rows =
         await audioFolderChannel.invokeListMethod<dynamic>('supportFiles', {
@@ -24,6 +25,9 @@ Future<List<({String name, Future<String> Function() read})>> supportFiles(
       );
       result.add((
         name: row['name'] as String,
+        stamp: row['modified'] is num
+            ? '${row['size']}:${(row['modified'] as num).toInt()}'
+            : null,
         read: () async {
           var size = 0;
           return utf8.decoder
@@ -51,12 +55,13 @@ Future<List<({String name, Future<String> Function() read})>> supportFiles(
           !(entry.path.endsWith('.json') || entry.path.endsWith('.json.bak'))) {
         continue;
       }
-      final size = await entry.length();
+      final stat = await entry.stat(), size = stat.size;
       if (size <= 0 || size > 16 * 1024 * 1024) continue;
       result.add((
         name: p
             .relative(entry.path, from: directory.path)
             .replaceAll('\\', '/'),
+        stamp: '$size:${stat.modified.millisecondsSinceEpoch}',
         read: entry.readAsString,
       ));
       if (result.length > 100000) throw StateError('Слишком много журналов');

@@ -77,56 +77,58 @@ void main() {
     ]);
     expect(errors, isEmpty);
   });
-  test('three hours create compact events and one day log with one backup', () async {
-    final dir = await Directory.systemTemp.createTemp('reading-log-');
-    final db = AppDatabase(NativeDatabase.memory());
-    try {
-      final repo = Repository(db), lib = ReadingLibrary(Repository(db));
-      await lib.update('reading-library-root:test', {
-        'path': dir.path,
-        'bookIds': ['b'],
-        'title': 'Books',
-      });
-      var now = DateTime(2026, 9, 19, 8);
-      final errors = <Object>[];
-      final a = ReadingActivity(
-        repo,
-        bookId: 'b',
-        hash: 'h',
-        length: 100000,
-        clock: () => now,
-        export: ReadingLog(repo).export,
-        onError: errors.add,
-      );
-      await a.start(0, runTimer: false);
-      for (var i = 0; i < 180; i++) {
-        now = now.add(const Duration(minutes: 1));
-        a.touch();
-        await a.checkpoint();
+  test(
+    'three hours create compact events and one day log with one backup',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('reading-log-');
+      final db = AppDatabase(NativeDatabase.memory());
+      try {
+        final repo = Repository(db), lib = ReadingLibrary(Repository(db));
+        await lib.update('reading-library-root:test', {
+          'path': dir.path,
+          'bookIds': ['b'],
+          'title': 'Books',
+        });
+        var now = DateTime(2026, 9, 19, 8);
+        final errors = <Object>[];
+        final a = ReadingActivity(
+          repo,
+          bookId: 'b',
+          hash: 'h',
+          length: 100000,
+          clock: () => now,
+          export: ReadingLog(repo).export,
+          onError: errors.add,
+        );
+        await a.start(0, runTimer: false);
+        for (var i = 0; i < 180; i++) {
+          now = now.add(const Duration(minutes: 1));
+          a.touch();
+          await a.checkpoint();
+        }
+        await a.pause('background');
+        await a.close();
+        final saved = (await lib.entries('reading-session:')).values.single;
+        expect(readingTotals([saved]).milliseconds, 10800000);
+        expect(saved['events'], hasLength(3));
+        expect(saved['spans'], hasLength(1));
+        final files = await Directory(
+          '${dir.path}/.pepehub/reading/logs/2026-09-19',
+        ).list().toList();
+        expect(files.length, 2);
+        final packet = jsonDecode(
+          await (files.singleWhere((f) => f.path.endsWith('.json')) as File)
+              .readAsString(),
+        );
+        expect(packet['sessions'], hasLength(1));
+        expect(packet['sessions'][0]['closed'], true);
+        expect(errors, isEmpty);
+      } finally {
+        await db.close();
+        await dir.delete(recursive: true);
       }
-      await a.pause('background');
-      await a.close();
-      final saved = (await lib.entries('reading-session:')).values.single;
-      expect(readingTotals([saved]).milliseconds, 10800000);
-      expect(saved['events'], hasLength(3));
-      expect(saved['spans'], hasLength(1));
-      final files = await Directory(
-        '${dir.path}/.pepehub/reading/logs/2026-09-19',
-      ).list().toList();
-      expect(files.length, 2);
-      final packet = jsonDecode(
-        await File(
-          '${dir.path}/.pepehub/reading/logs/2026-09-19/reading-2026-09-19.json',
-        ).readAsString(),
-      );
-      expect(packet['sessions'], hasLength(1));
-      expect(packet['sessions'][0]['closed'], true);
-      expect(errors, isEmpty);
-    } finally {
-      await db.close();
-      await dir.delete(recursive: true);
-    }
-  });
+    },
+  );
   test(
     'calendar splits midnight and custom range excludes inactive gap',
     () async {
@@ -261,7 +263,10 @@ void main() {
       await lib.update('reading-session:session', packet);
       await ReadingLog(repo).export(packet);
       expect(calls.single.method, 'readingJournal');
-      expect(calls.single.arguments['name'], 'reading-2026-09-19.json');
+      expect(
+        calls.single.arguments['name'],
+        matches(r'^reading-2026-09-19-[a-f0-9]{8}\.json$'),
+      );
       expect(calls.single.arguments['replace'], true);
     },
   );

@@ -206,6 +206,23 @@ class ReadingLibrary {
     );
   }
 
+  /// Marks a session the user deleted or corrected on this device. Older
+  /// copies of it in folder journals must not bring the previous record back.
+  static const changedSessionPrefix = 'reading-session-changed:';
+
+  Future<void> deleteSession(String id) => repository.db.transaction(() async {
+    await repository.setMeta('$changedSessionPrefix$id', 'deleted');
+    await repository.db.customStatement('DELETE FROM metadata WHERE key=?', [
+      'reading-session:$id',
+    ]);
+  });
+
+  Future<void> replaceSession(String id, Map<String, dynamic> session) =>
+      repository.db.transaction(() async {
+        await repository.setMeta('$changedSessionPrefix$id', 'edited');
+        await repository.setMeta('reading-session:$id', jsonEncode(session));
+      });
+
   Future<void> update(String key, Map<String, dynamic> changes) =>
       repository.db.transaction(() async {
         await repository.setMeta(

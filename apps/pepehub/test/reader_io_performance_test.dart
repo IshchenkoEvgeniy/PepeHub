@@ -178,9 +178,11 @@ void main() {
               .toIso8601String()
               .substring(0, 10);
           final packet = jsonDecode(
-            await File(
-              '${root.path}/.pepehub/reading/logs/$day/reading-$day.json',
-            ).readAsString(),
+            await (Directory('${root.path}/.pepehub/reading/logs/$day')
+                        .listSync()
+                        .single
+                    as File)
+                .readAsString(),
           );
           expect((packet['sessions'] as List).map((s) => s['id']), [
             'selected',
