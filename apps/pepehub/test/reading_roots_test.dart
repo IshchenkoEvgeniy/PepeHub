@@ -82,7 +82,11 @@ void main() {
       // A new modification time is a changed file: it is hashed again.
       await file.setLastModified(stamp.add(const Duration(minutes: 1)));
       await roots.refresh((await roots.list()).single);
-      expect((await assets.list()).single.hash, isNot(first));
+      // Nothing in it matches the former text, so it is another book.
+      expect(
+        (await assets.list()).map((a) => a.hash).where((h) => h != first),
+        hasLength(1),
+      );
       // The cache never shows up as a folder, and leaves with its folder.
       expect(await roots.list(), hasLength(1));
       await roots.disconnect((await roots.list()).single);

@@ -98,6 +98,9 @@ String _encodePacket(Map<String, dynamic> packet, {bool onlyRead = false}) {
             'notes': notes[hash] ?? const <Object?>[],
           },
     ],
+    // Optional: sessions deleted or corrected on this device, so that older
+    // files of the folder do not bring their former state back.
+    'changed': packet['changed'] ?? const <String, String>{},
     'sessions': [
       for (final raw in packet['sessions'] as List<String>)
         _currentHash(jsonDecode(raw) as Map<String, dynamic>, assets),
@@ -176,6 +179,22 @@ class ReadingLog {
         0,
         8,
       );
+
+  Future<Map<String, String>> _changes() async {
+    const prefix = ReadingLibrary.changedSessionPrefix;
+    final marks = await repository.metadataPrefixes([prefix]);
+    final manual = await repository.db
+        .customSelect(
+          "SELECT id FROM records WHERE type='session' AND deleted=1",
+        )
+        .get();
+    return {
+      for (final row in manual) row.read<String>('id'): 'deleted',
+      for (final MapEntry(:key, :value) in marks.entries)
+        if (!value.endsWith(ReadingLibrary.remoteChange))
+          key.substring(prefix.length): value,
+    };
+  }
 
   Future<void> _export(Map<String, dynamic> session) async {
     final library = ReadingLibrary(repository);
@@ -283,6 +302,7 @@ class ReadingLog {
             (row.read<String>('key'), row.read<String>('value')),
         ],
         'notes': [for (final row in notes) row.read<String>('value')],
+        'changed': await _changes(),
       };
       final text = await Isolate.run(() => _encodePacket(packet));
       final path = root['path'] as String,

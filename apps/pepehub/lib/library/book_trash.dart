@@ -3,6 +3,7 @@ import 'package:drift/drift.dart' show Variable;
 import '../data/database_schema.dart';
 import '../data/repository.dart';
 import '../reader/reading_book_visibility.dart';
+import '../reader/reading_state_move.dart';
 import 'purged_books.dart';
 
 /// A book or audiobook removed from PepeHub and kept in the trash.
@@ -129,13 +130,34 @@ class BookTrash {
   /// bindings, shelf settings and the personal library's service record for
   /// the file. Cards the user added to the library, statistics and notes stay.
   /// Audio editions, tracks and positions go too, so reconnecting the folder
-  /// later adds the files as new books.
-  Future<void> purge(Iterable<String> ids) async {
+  /// later adds the files as new books. [withNotes] also deletes notes,
+  /// bookmarks and progress; statistics stay in any case.
+  Future<void> purge(Iterable<String> ids, {bool withNotes = false}) async {
     final selected = ids.toSet();
     if (selected.isEmpty) return;
     await repository.db.transaction(() async {
       for (final id in selected) {
-        if ((await repository.record(id))?.payload?['format'] != 'audio') {
+        final audio =
+            (await repository.record(id))?.payload?['format'] == 'audio';
+        if (withNotes && audio) {
+          await repository.db.customStatement(
+            "UPDATE records SET deleted=1,revision=revision+1 WHERE type='audio_note' "
+            "AND deleted=0 AND json_valid(payload) AND json_extract(payload,'\$.bookId')=?",
+            [id],
+          );
+        }
+        if (withNotes && !audio) {
+          final files = await repository.db
+              .customSelect(
+                'SELECT sha256 FROM local_assets WHERE book_id=?',
+                variables: [Variable(id)],
+              )
+              .get();
+          await eraseReadingState(repository, id, [
+            for (final row in files) row.read<String>('sha256'),
+          ]);
+        }
+        if (!audio) {
           await repository.db.customStatement(
             "INSERT OR REPLACE INTO metadata(key,value) SELECT ?||sha256,'1' FROM local_assets WHERE book_id=?",
             [purgedFilePrefix, id],

@@ -11,6 +11,7 @@ import '../data/repository.dart';
 import '../audio/audio_roots.dart';
 import '../audio/audio_sidecar.dart';
 import '../reader/reading_library.dart';
+import '../reader/reading_state_move.dart';
 import 'asset_store.dart';
 import 'support_files.dart';
 import '../diagnostics/user_message.dart';
@@ -127,19 +128,29 @@ Future<List<String>> recoverAudioRoot(AssetStore assets, AudioRoot root) async {
 Future<void> _restoreFileState(
   Repository repo,
   LocalAsset asset,
-  Map book,
-) async {
+  Map book, {
+  bool replacePlace = false,
+}) async {
   final hash = asset.hash;
   Future<void> setIfAbsent(String key, String value) async {
     if (await repo.meta(key) == null) await repo.setMeta(key, value);
   }
 
+  if (replacePlace) {
+    for (final key in ['pdf', 'pdf-view', 'reader-layout-version']) {
+      await repo.db.customStatement('DELETE FROM metadata WHERE key=?', [
+        '$key:$hash',
+      ]);
+    }
+  }
   if (book['pdfPage'] case final String page when int.tryParse(page) != null) {
     await setIfAbsent('pdf:$hash', page);
   }
-  if (book['layout'] case final String layout
-      when int.tryParse(layout) != null) {
-    await setIfAbsent('reader-layout-version:$hash', layout);
+  // Journals of older versions name the layout only in the text index.
+  final layout =
+      book['layout'] ?? (book['reading-index'] as Map?)?['layoutVersion'];
+  if (int.tryParse('$layout') != null) {
+    await setIfAbsent('reader-layout-version:$hash', '$layout');
   }
   if (book['pdfView'] case final Map view when view.isNotEmpty) {
     await setIfAbsent('pdf-view:$hash', jsonEncode(view));
@@ -173,6 +184,12 @@ Future<void> _restoreFileState(
       );
     }
   }
+}
+
+/// Whether the first ISO time is after the second; no time is the oldest.
+bool _later(String a, String b) {
+  final x = DateTime.tryParse(a), y = DateTime.tryParse(b);
+  return x != null && (y == null || x.isAfter(y));
 }
 
 /// Journals already read, by name and stamp; valid for one set of books.
@@ -249,21 +266,50 @@ Future<List<String>> recoverReadingRoot(
         continue;
       }
       await repo.db.transaction(() async {
+        final changed = packet['changed'] is Map
+            ? packet['changed'] as Map
+            : const <String, Object?>{};
+        // A change made on this device wins over one made elsewhere.
+        Future<bool> ownChange(String id) async {
+          final mark = await repo.meta(
+            '${ReadingLibrary.changedSessionPrefix}$id',
+          );
+          return mark != null && !mark.endsWith(ReadingLibrary.remoteChange);
+        }
+
+        for (final MapEntry(:key, :value) in changed.entries) {
+          if (value != 'deleted' || await ownChange('$key')) continue;
+          await repo.db.customStatement('DELETE FROM metadata WHERE key=?', [
+            'reading-session:$key',
+          ]);
+          final manual = await repo.record('$key');
+          if (manual?.type == 'session') await repo.delete('session', '$key');
+          await repo.setMeta(
+            '${ReadingLibrary.changedSessionPrefix}$key',
+            'deleted${ReadingLibrary.remoteChange}',
+          );
+        }
         for (final raw in packet['sessions'] as List) {
           final session = Map<String, dynamic>.from(raw as Map);
           final asset = await assets.byHash(session['hash'] as String);
           if (asset == null || !ids.contains(asset.bookId)) continue;
           session['bookId'] = asset.bookId;
           final key = 'reading-session:${session['id']}';
-          if (await repo.meta(
-                '${ReadingLibrary.changedSessionPrefix}${session['id']}',
-              ) !=
-              null) {
+          final markKey =
+              '${ReadingLibrary.changedSessionPrefix}${session['id']}';
+          final mark = await repo.meta(markKey);
+          final corrected =
+              changed[session['id']] == 'edited' &&
+              (mark == null || mark == 'edited${ReadingLibrary.remoteChange}');
+          if (corrected) {
+            await repo.setMeta(markKey, 'edited${ReadingLibrary.remoteChange}');
+          } else if (mark != null) {
             continue;
           }
           final previous = await library.value(key);
           final end = DateTime.parse(session['endedAt'] as String);
-          if (previous.isNotEmpty &&
+          if (!corrected &&
+              previous.isNotEmpty &&
               !end.isAfter(DateTime.parse(previous['endedAt'] as String))) {
             continue;
           }
@@ -297,7 +343,11 @@ Future<List<String>> recoverReadingRoot(
           if (hash == null || id == null) continue;
           final asset = await assets.byHash(hash);
           if (asset == null || !ids.contains(asset.bookId)) continue;
-          if (await repo.record(id) != null) continue;
+          if (await repo.record(id) != null ||
+              await repo.meta('${ReadingLibrary.changedSessionPrefix}$id') !=
+                  null) {
+            continue;
+          }
           saved['bookId'] = asset.bookId;
           await repo.put('session', id, saved);
         }
@@ -310,9 +360,27 @@ Future<List<String>> recoverReadingRoot(
           // device has never opened: on the device that wrote the log a note
           // deleted later must not come back from an older day's packet.
           // Packets are read newest first, so the newest copy wins.
-          if (await repo.meta('reader:$hash') == null &&
-              await repo.meta('pdf:$hash') == null) {
-            await _restoreFileState(repo, asset, book);
+          //
+          // Several devices write a file for the same day, and each names the
+          // place it knows: until the book is opened here, the latest wins.
+          final place = book['reader'] is Map
+              ? book['reader'] as Map
+              : const {};
+          final placeAt = '${place['updatedAt'] ?? ''}';
+          final erased = await repo.meta('$erasedStateKey:$hash');
+          if (erased != null && !_later(placeAt, erased)) continue;
+          final current = await library.value('reader:$hash');
+          final currentAt = '${current['updatedAt'] ?? ''}';
+          final replace =
+              current.isNotEmpty &&
+              await repo.meta('$restoredPositionKey:$hash') == currentAt &&
+              _later(placeAt, currentAt);
+          if (replace ||
+              current.isEmpty && await repo.meta('pdf:$hash') == null) {
+            await _restoreFileState(repo, asset, book, replacePlace: replace);
+            if (place.isNotEmpty) {
+              await repo.setMeta('$restoredPositionKey:$hash', placeAt);
+            }
           }
           for (final prefix in [
             'reader',
@@ -323,7 +391,8 @@ Future<List<String>> recoverReadingRoot(
             final key = '$prefix:$hash';
             if (value is Map &&
                 value.isNotEmpty &&
-                await repo.meta(key) == null) {
+                (replace && prefix != 'reading-index' ||
+                    await repo.meta(key) == null)) {
               await repo.setMeta(
                 key,
                 jsonEncode(

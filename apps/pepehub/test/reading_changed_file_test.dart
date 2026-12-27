@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pepehub/reader/reading_library.dart';
 import 'package:pepehub/reader/reading_log.dart';
 
 import 'support/reading_root.dart';
@@ -22,15 +23,18 @@ void main() {
 
   test('a file edited in place stays the same book', () {
     return withReadingFolder((folder) async {
-      final file = await File('${folder.path}/a.txt').writeAsString('one');
+      final text = [for (var i = 1; i < 30; i++) 'word ' * (i * i % 23 + 1)]
+          .join('\n\n');
+      final file = await File('${folder.path}/a.txt').writeAsString(text);
       final device = await ReadingDevice.open(folder);
       try {
         await device.scan();
         final before = await device.book('a.txt');
+        await ReadingLibrary(device.repo).index(device.assets, before);
         await fill(device, before.hash, before.bookId);
         final session = readingSession('s', before);
         await device.repo.setMeta('reading-session:s', jsonEncode(session));
-        await file.writeAsString('one, with a new cover');
+        await file.writeAsString('$text\n\nA corrected ending.');
         final root = await device.scan();
         final after = await device.book('a.txt');
         expect(after.bookId, before.bookId);

@@ -237,6 +237,7 @@ class _HiddenDeletedPageState extends State<HiddenDeletedPage> {
         if (row.card case final card?) card.item.id,
     ];
     if (books.isNotEmpty) {
+      var withNotes = false;
       final confirmed = await showDialog<bool>(
         context: context,
         builder: (context) => AlertDialog(
@@ -246,9 +247,36 @@ class _HiddenDeletedPageState extends State<HiddenDeletedPage> {
                 ? 'Удалить «${books.single.title}» навсегда?'
                 : 'Удалить навсегда книги из корзины (${books.length})?',
           ),
-          content: const Text(
-            'Прогресс, заметки, закладки и история чтения этих книг будут '
-            'удалены без возможности вернуть. Файлы на устройстве не трогаются.',
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Из корзины вернуть будет нельзя. Файлы на устройстве не '
+                'трогаются, статистика останется.'
+                '${books.any((b) => b.audio) ? ' Позиция прослушивания аудиокниг удаляется в любом случае.' : ''}',
+              ),
+              const SizedBox(height: 12),
+              StatefulBuilder(
+                builder: (context, setChoice) => CheckboxListTile(
+                  key: const ValueKey('purge-with-notes'),
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: withNotes,
+                  onChanged: (value) =>
+                      setChoice(() => withNotes = value == true),
+                  title: const Text(
+                    'Удалить также заметки, закладки и прогресс',
+                  ),
+                  subtitle: const Text(
+                    'С галочкой цитаты исчезнут и из карточки Библиотеки. '
+                    'Без неё заметки и прогресс книги вернутся, если снова '
+                    'добавить тот же файл. Копии в журналах папки и на '
+                    'других устройствах не удаляются.',
+                  ),
+                ),
+              ),
+            ],
           ),
           actions: [
             TextButton(
@@ -267,7 +295,9 @@ class _HiddenDeletedPageState extends State<HiddenDeletedPage> {
         ),
       );
       if (confirmed != true || !mounted) return;
-      await _run(() => _bookTrash.purge(books.map((b) => b.id)));
+      await _run(
+        () => _bookTrash.purge(books.map((b) => b.id), withNotes: withNotes),
+      );
     }
     if (cards.isNotEmpty && mounted) {
       setState(() => _deleting = true);

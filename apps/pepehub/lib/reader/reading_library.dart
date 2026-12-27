@@ -211,6 +211,10 @@ class ReadingLibrary {
   /// copies of it in folder journals must not bring the previous record back.
   static const changedSessionPrefix = 'reading-session-changed:';
 
+  /// Ends the mark of a change made on another device: it can be changed there
+  /// again, while a change made here is final for this device.
+  static const remoteChange = ':remote';
+
   Future<void> deleteSession(String id) => repository.db.transaction(() async {
     await repository.setMeta('$changedSessionPrefix$id', 'deleted');
     await repository.db.customStatement('DELETE FROM metadata WHERE key=?', [

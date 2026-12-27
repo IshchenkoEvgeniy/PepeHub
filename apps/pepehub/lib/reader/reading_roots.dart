@@ -20,6 +20,9 @@ import '../library/book_trash.dart';
 import 'book_archive.dart';
 import 'book_formats.dart';
 import 'reading_book_visibility.dart';
+import 'reading_library.dart';
+import 'reading_log.dart';
+import 'same_book.dart';
 import 'reading_state_move.dart';
 import '../diagnostics/user_message.dart';
 
@@ -360,6 +363,31 @@ class ReadingRoots {
       }
     }
     progress?.check();
+    // A file whose content changed is compared with the former one before
+    // anything is written: it may as well be another book under the same name.
+    final edited = <String, LocalAsset>{};
+    final unreadable = <String>{};
+    final former = await assets.repository.meta(key);
+    final replaced = former == null
+        ? const <String, String>{}
+        : await _booksByPath(key, jsonDecode(former) as Map);
+    for (final file in candidates) {
+      progress?.check();
+      final old = await _formerFile(file, replaced[file.name], scannedHashes);
+      if (old == null) continue;
+      switch (await _sameBook(old, file)) {
+        case true:
+          edited[file.hash] = old;
+        case false:
+          break;
+        case null:
+          // Perhaps still being copied: the book waits for the whole file.
+          unreadable.add(file.hash);
+          unseen.add(file.name.replaceAll('\\', '/'));
+          warnings.add('${file.name}: файл изменился и пока не читается');
+      }
+    }
+    progress?.check();
     progress?.update(phase: 'Сохранение', done: total, cancellable: false);
     await assets.repository.db.transaction(() async {
       final previous = await assets.repository.meta(key);
@@ -368,14 +396,12 @@ class ReadingRoots {
         ids.addAll((jsonDecode(previous) as Map)['bookIds'].cast<String>());
       }
       final knownIds = ids.toSet();
-      final replaced = previous == null
-          ? const <String, String>{}
-          : await _booksByPath(key, jsonDecode(previous) as Map);
       final purged = await assets.repository.metadataPrefixes([
         BookTrash.purgedFilePrefix,
       ]);
       for (final file in candidates) {
         final hash = file.hash, format = file.format, size = file.size;
+        if (unreadable.contains(hash)) continue;
         var existing = await assets.byHash(hash);
         final purgedKey = '${BookTrash.purgedFilePrefix}$hash';
         if (purged.containsKey(purgedKey)) {
@@ -385,11 +411,9 @@ class ReadingRoots {
             [purgedKey],
           );
         }
-        existing ??= await _editedInPlace(
-          file,
-          replaced[file.name],
-          scannedHashes,
-        );
+        if (existing == null && edited[hash] != null) {
+          existing = await _moveToEdited(edited[hash]!, hash, size);
+        }
         if (existing != null &&
             (await assets.repository.record(existing.bookId))
                     ?.payload?['format'] ==
@@ -536,6 +560,17 @@ class ReadingRoots {
           }),
         );
       }
+      // The journals of earlier days name the former file; no other device
+      // could match them to the present one.
+      for (final old in edited.values) {
+        try {
+          await ReadingLog(assets.repository).exportAll(bookId: old.bookId);
+        } catch (e) {
+          warnings.add(
+            '${old.filename}: журнал чтения не обновлён: ${describeError(e)}',
+          );
+        }
+      }
     } finally {
       assets.repository.notifyExternalChange();
     }
@@ -609,15 +644,14 @@ class ReadingRoots {
     return result;
   }
 
-  /// The book whose file was edited in place (metadata, cover): its place on
-  /// disk is the same and its former content is nowhere in the folder. The
-  /// reading state moves to the new content.
-  Future<LocalAsset?> _editedInPlace(
+  /// The file that lay at the place of [file] with another content, if that
+  /// content is nowhere in the folder now.
+  Future<LocalAsset?> _formerFile(
     ({String name, String path, String format, String hash, int size}) file,
     String? bookId,
     Set<String> scannedHashes,
   ) async {
-    if (bookId == null) return null;
+    if (bookId == null || await assets.byHash(file.hash) != null) return null;
     final repo = assets.repository;
     if ((await repo.record(bookId))?.deleted != false) return null;
     final files = await assets.localBookAssets(bookId);
@@ -628,12 +662,68 @@ class ReadingRoots {
         await assets.managedBookCopy(old) != null) {
       return null;
     }
-    await moveReadingState(repo, bookId, from: old.hash, to: file.hash);
+    return old;
+  }
+
+  /// Whether [file] is an edition of the book in [old] (metadata, cover,
+  /// corrections) rather than another book; null when it cannot be read.
+  Future<bool?> _sameBook(
+    LocalAsset old,
+    ({String name, String path, String format, String hash, int size}) file,
+  ) async {
+    final library = ReadingLibrary(assets.repository);
+    final before = await library.value('reading-index:${old.hash}');
+    await library.index(
+      assets,
+      LocalAsset(
+        id: old.id,
+        bookId: old.bookId,
+        filename: p.basename(file.name),
+        path: file.path,
+        hash: file.hash,
+        bytes: file.size,
+      ),
+    );
+    final after = await library.value('reading-index:${file.hash}');
+    if (after['error'] != null) {
+      await assets.repository.db.customStatement(
+        'DELETE FROM metadata WHERE key=?',
+        ['reading-index:${file.hash}'],
+      );
+      return null;
+    }
+    return sameBookIndex(
+      before,
+      after,
+      sameCover: await _sameFile(before['cover'], after['cover']),
+    );
+  }
+
+  static Future<bool> _sameFile(Object? a, Object? b) async {
+    if (a is! String || b is! String) return false;
+    try {
+      return listEquals(
+        await File(a).readAsBytes(),
+        await File(b).readAsBytes(),
+      );
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  /// The reading state of [old] moves to its new content.
+  Future<LocalAsset?> _moveToEdited(
+    LocalAsset old,
+    String hash,
+    int bytes,
+  ) async {
+    final repo = assets.repository;
+    await moveReadingState(repo, old.bookId, from: old.hash, to: hash);
     await repo.db.customStatement(
       'UPDATE local_assets SET sha256=?,bytes=? WHERE id=?',
-      [file.hash, file.size, old.id],
+      [hash, bytes, old.id],
     );
-    return assets.byHash(file.hash);
+    return assets.byHash(hash);
   }
 
   Future<LocalAsset> forReading(LocalAsset asset) async {
