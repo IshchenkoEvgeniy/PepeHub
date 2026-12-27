@@ -395,6 +395,17 @@ class ReadingRoots {
         // A temporarily missing file stays associated with its root and retains its notes/history.
         ids.addAll((jsonDecode(previous) as Map)['bookIds'].cast<String>());
       }
+      // Deleted for good: these ids will never have a file again.
+      final erased = {
+        for (final row
+            in await assets.repository.db
+                .customSelect(
+                  "SELECT id FROM records WHERE type='book' AND deleted=1",
+                )
+                .get())
+          row.read<String>('id'),
+      };
+      ids.removeWhere(erased.contains);
       final knownIds = ids.toSet();
       final purged = await assets.repository.metadataPrefixes([
         BookTrash.purgedFilePrefix,
@@ -491,7 +502,15 @@ class ReadingRoots {
           ...?((jsonDecode(previous) as Map)['presentBookIds'] as List?)
               ?.cast<String>(),
       };
-      for (final id in missing.where((id) => !other.contains(id))) {
+      final reported =
+          previous != null &&
+          (jsonDecode(previous) as Map)['presentBookIds'] != null;
+      // Books lost long ago are already marked; only new losses are reported.
+      final marked = await ReadingBookVisibility(assets.repository)
+          .deletedIds();
+      for (final id in missing.where(
+        (id) => !other.contains(id) && !marked.contains(id),
+      )) {
         if (await assets.restoreManagedBookCopy(id)) {
           await ReadingBookVisibility(assets.repository).available(id);
         } else {
@@ -519,7 +538,11 @@ class ReadingRoots {
             'unsupported': folder.unsupportedFiles + notBooks,
             'duplicates': duplicates,
             'errors': warnings.length,
-            'missing': missing.length,
+            'missing': missing
+                .where(
+                  (id) => reported ? before.contains(id) : !marked.contains(id),
+                )
+                .length,
           },
           'bookIds': ids,
           'presentBookIds': [
@@ -545,19 +568,12 @@ class ReadingRoots {
       );
     }
     try {
+      final notes = <String>[];
       final damaged = await recoverReadingRoot(assets, path, ids);
       if (damaged.isNotEmpty) {
-        final saved = jsonDecode((await assets.repository.meta(key))!) as Map;
-        await assets.repository.setMeta(
-          key,
-          jsonEncode({
-            ...saved,
-            'warnings': [
-              ...warnings,
-              'Повреждённые файлы истории пропущены (${damaged.length}): '
-                  '${damaged.take(3).join(', ')}',
-            ],
-          }),
+        notes.add(
+          'Повреждённые файлы истории пропущены (${damaged.length}): '
+          '${damaged.take(3).join(', ')}',
         );
       }
       // The journals of earlier days name the former file; no other device
@@ -566,10 +582,20 @@ class ReadingRoots {
         try {
           await ReadingLog(assets.repository).exportAll(bookId: old.bookId);
         } catch (e) {
-          warnings.add(
+          notes.add(
             '${old.filename}: журнал чтения не обновлён: ${describeError(e)}',
           );
         }
+      }
+      if (notes.isNotEmpty) {
+        final saved = jsonDecode((await assets.repository.meta(key))!) as Map;
+        await assets.repository.setMeta(
+          key,
+          jsonEncode({
+            ...saved,
+            'warnings': [...warnings, ...notes],
+          }),
+        );
       }
     } finally {
       assets.repository.notifyExternalChange();

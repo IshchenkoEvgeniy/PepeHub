@@ -5,19 +5,24 @@ import 'package:archive/archive.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' show Response;
+import 'package:http/testing.dart';
 import 'package:path/path.dart' as p;
 import 'package:pepehub/audio/audio_folder.dart';
 import 'package:pepehub/data/database.dart';
 import 'package:pepehub/data/repository.dart';
 import 'package:pepehub/library/book_trash.dart';
+import 'package:pepehub/library/library_service.dart';
 import 'package:pepehub/media/asset_store.dart';
 import 'package:pepehub/media/import_folder.dart';
 import 'package:pepehub/reader/reader_bookmarks.dart';
+import 'package:pepehub/reader/reading_book_actions.dart';
 import 'package:pepehub/reader/reading_book_visibility.dart';
 import 'package:pepehub/reader/reading_library.dart';
 import 'package:pepehub/reader/reading_roots.dart';
 import 'package:pepehub/reader/reading_statistics_data.dart';
 import 'package:pepehub/storage/folder_files.dart';
+import 'package:pepehub/ui/hidden_deleted_page.dart';
 import 'package:pepehub/ui/library_page.dart';
 import 'package:pepehub/ui/reading_book_page.dart';
 import 'package:pepehub/ui/reading_roots_page.dart';
@@ -395,6 +400,94 @@ void main() {
     expect(find.text('03 Верное название'), findsNothing);
     await tester.pumpWidget(const SizedBox());
     await tester.runAsync(db.close);
+  });
+
+  test('a book is reported missing once, a purged one never again', () {
+    return withReadingFolder((folder) async {
+      final device = await ReadingDevice.open(folder);
+      try {
+        for (final name in ['a', 'b', 'c']) {
+          await File('${folder.path}/$name.txt').writeAsString('Книга $name.');
+        }
+        await device.scan();
+        final lost = (await device.book('a.txt')).bookId;
+        final purged = (await device.book('b.txt')).bookId;
+        await File('${folder.path}/a.txt').delete();
+        await File('${folder.path}/b.txt').delete();
+        expect((await device.scan()).report!['missing'], 2);
+        final trash = BookTrash(device.repo);
+        await trash.move([purged]);
+        await trash.purge([purged]);
+        final root = await device.scan();
+        expect(root.report!['missing'], 0);
+        expect(await device.repo.meta('reading-deleted:$lost'), '1');
+        expect(await device.repo.meta('reading-deleted:$purged'), isNull);
+        final ids = jsonDecode((await device.repo.meta(root.key))!)['bookIds'];
+        expect(ids, contains(lost));
+        expect(ids, isNot(contains(purged)));
+      } finally {
+        await device.close();
+      }
+    });
+  });
+
+  testWidgets('a failed deletion of files is shown with the way back', (
+    tester,
+  ) async {
+    late Directory temp;
+    final db = AppDatabase(NativeDatabase.memory());
+    final repo = Repository(db);
+    late LibraryService library;
+    await tester.runAsync(() async {
+      temp = await Directory.systemTemp.createTemp('reading-delete-');
+      final assets = AssetStore(repo, Directory('${temp.path}/m'));
+      library = LibraryService(
+        repo,
+        MockClient((_) async => Response('', 404)),
+        assets: assets,
+      );
+      final books = await Directory('${temp.path}/books').create();
+      for (final name in ['a', 'b']) {
+        await File('${books.path}/$name.txt').writeAsString('Книга $name.');
+      }
+      await ReadingRoots(assets)
+          .connect(await scanAudioFolder(books.path, books: true));
+      await ReadingBookActions(assets).hideMany([
+        for (final book in await repo.records('book')) book.id,
+      ], hidden: true);
+      // Not the file that was connected: it is not deleted.
+      await File('${books.path}/b.txt').writeAsString('Другой текст.');
+    });
+    await tester.pumpWidget(
+      MaterialApp(home: HiddenDeletedPage(library: library, initialTab: 0)),
+    );
+    final dynamic state = tester.state(find.byType(HiddenDeletedPage));
+    await ready(tester, () => !(state.loading as bool));
+    await tester.pump();
+    await tester.longPress(find.text('a'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('b'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('hidden-delete')));
+    await ready(
+      tester,
+      () =>
+          find.byKey(const ValueKey('delete-with-files')).evaluate().isNotEmpty,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('delete-with-files')));
+    await ready(
+      tester,
+      () => !(state.busy as bool) && (state.trashBooks as List).length == 1,
+    );
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(state.error, isNotNull);
+    expect(find.text('Вернуть'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(() async {
+      await db.close();
+      await temp.delete(recursive: true);
+    });
   });
 
   testWidgets('a file of an unknown format does not close the folders page', (

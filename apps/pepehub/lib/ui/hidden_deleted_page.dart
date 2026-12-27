@@ -195,6 +195,7 @@ class _HiddenDeletedPageState extends State<HiddenDeletedPage> {
     // No progress bar: the deletion dialog opens first.
     setState(() => _deleting = true);
     List<String> moved = const [];
+    String? failure;
     try {
       moved = await deleteBooksToTrash(context, assets, [
         for (final file in targets)
@@ -206,12 +207,23 @@ class _HiddenDeletedPageState extends State<HiddenDeletedPage> {
           ),
       ]);
     } catch (e) {
-      if (mounted) error = readingBookActionMessage(e);
+      failure = readingBookActionMessage(e);
     } finally {
       if (mounted) setState(() => _deleting = false);
     }
     if (!mounted) return;
     await _load();
+    if (!mounted) return;
+    if (failure != null) {
+      // Loading the lists clears the message; the books before the failed one
+      // are already in the trash.
+      setState(() => error = failure);
+      final trashed = {for (final book in trashBooks) book.id};
+      moved = [
+        for (final file in targets)
+          if (trashed.contains(file.id)) file.id,
+      ];
+    }
     if (mounted) showMovedToTrash(context, assets, moved, onRestored: _load);
   }
 
