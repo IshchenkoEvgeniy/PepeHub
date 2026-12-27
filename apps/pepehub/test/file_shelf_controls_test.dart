@@ -405,6 +405,7 @@ void main() {
           await repo.setMeta(
             'reading-index:hash-$i',
             jsonEncode({
+              'metadataVersion': 2,
               'title': 'Книга ${i.toString().padLeft(4, '0')}',
               'authors': ['Фёдор'],
               'length': 10000,
@@ -509,6 +510,7 @@ void main() {
           await repo.setMeta(
             'reading-index:h-$i',
             jsonEncode({
+              'metadataVersion': 2,
               'title': title,
               'authors': ['Фёдор'],
               'length': 10000,

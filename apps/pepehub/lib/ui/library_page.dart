@@ -71,7 +71,6 @@ import 'audio_catalog_dialog.dart';
 import 'audio_roots_page.dart';
 import '../reader/reader_page.dart';
 import '../reader/book_formats.dart';
-import '../reader/text_book.dart' show currentBookLayout;
 import '../reader/pdf_reader_page.dart';
 import '../reader/reading_roots.dart';
 import '../reader/reading_shelf_sources.dart';
@@ -955,14 +954,8 @@ class _LibraryPageState extends State<LibraryPage> {
             .where(
               (a) =>
                   ids.contains(a.bookId) &&
-                  (!readingIndex.containsKey(a.hash) ||
-                      bookFormat(a.filename) == 'txt' &&
-                          readingIndex[a.hash]?['layoutVersion'] !=
-                              currentBookLayout &&
-                          readingIndex[a.hash]?['error'] == null ||
-                      bookFormat(a.filename) == 'pdf' &&
-                          readingIndex[a.hash]?['pdfCoverVersion'] == null &&
-                          readingIndex[a.hash]?['error'] == null),
+                  !_indexTried.contains(a.hash) &&
+                  ReadingLibrary.needsIndex(readingIndex[a.hash], a.filename),
             )
             .toList();
         if (missing.isNotEmpty) _indexBooks(missing);
@@ -977,11 +970,16 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   }
 
+  /// Contents already looked at since the shelf was opened or its folders were
+  /// checked, so an unreadable file is not tried in a loop.
+  final _indexTried = <String>{};
+
   Future<void> _indexBooks(List<LocalAsset> files) async {
     setState(() => indexing = true);
     try {
       for (final file in files) {
         if (!mounted) break;
+        _indexTried.add(file.hash);
         await readingLibrary.index(widget.assets!, file);
       }
       if (mounted) await _reload();
@@ -1013,7 +1011,9 @@ class _LibraryPageState extends State<LibraryPage> {
   String _title(LibraryRecord b) {
     if (!reading) return b.title;
     final title = _textInfo(b)['title'] as String? ?? b.title;
-    if (readingPrefs[b.id]?['title'] != null) return title;
+    if ((readingPrefs[b.id]?['overrides'] as Map?)?['title'] != null) {
+      return title;
+    }
     final filename = p.posix.basename(_sourcePath(b));
     final prefix = _filenamePrefix.firstMatch(filename)?.group(1);
     if (prefix == null || _titlePrefix.hasMatch(title)) {
@@ -2336,23 +2336,19 @@ class _LibraryPageState extends State<LibraryPage> {
     FolderScanOutcome outcome;
     try {
       var added = 0, missing = 0, errors = 0, checked = 0;
+      final failed = <String>[];
       if (readingSection) {
         final store = ReadingRoots(assets);
         final all = await store.list();
         final list = all.where((r) => r.key == selectedRoot).toList();
         final roots = list.isEmpty ? all : list;
-        for (final (index, root) in roots.indexed) {
-          progress.update(
-            title: roots.length == 1
-                ? 'Проверка «${root.title}»'
-                : 'Папка ${index + 1} из ${roots.length}: ${root.title}',
-          );
-          final result = await store.refresh(root, progress: progress);
-          checked++;
-          added += (result.report?['added'] as num? ?? 0).toInt();
-          missing += (result.report?['missing'] as num? ?? 0).toInt();
-          errors += result.warnings.length;
-        }
+        final result = await store.refreshEach(roots, progress: progress);
+        checked = result.checked;
+        added = result.added;
+        missing = result.missing;
+        errors = result.errors;
+        failed.addAll(result.failed);
+        _indexTried.clear();
       } else {
         final store = AudioRoots(assets);
         final all = await store.list();
@@ -2364,10 +2360,16 @@ class _LibraryPageState extends State<LibraryPage> {
                 ? 'Проверка «${root.title}»'
                 : 'Папка ${index + 1} из ${roots.length}: ${root.title}',
           );
-          final result = await store.refresh(root, progress: progress);
-          checked++;
-          added += result.added;
-          errors += result.warnings.length;
+          try {
+            final result = await store.refresh(root, progress: progress);
+            checked++;
+            added += result.added;
+            errors += result.warnings.length;
+          } on FolderScanCancelled {
+            rethrow;
+          } catch (e) {
+            failed.add('«${root.title}»: ${describeError(e)}');
+          }
         }
       }
       final changes = [
@@ -2375,13 +2377,19 @@ class _LibraryPageState extends State<LibraryPage> {
         if (missing > 0) 'пропало: $missing',
         if (errors > 0) 'не прочитано: $errors',
       ].join(', ');
-      outcome = FolderScanOutcome(
-        checked == 0
-            ? 'Папки не подключены. Подключите их в «Папки библиотеки».'
-            : changes.isEmpty
-            ? 'Изменений нет'
-            : 'Папки проверены: $changes',
-      );
+      outcome = failed.isNotEmpty
+          ? FolderScanOutcome(
+              '${failed.join('\n')}\nОстальные папки проверены: $checked'
+              '${changes.isEmpty ? '' : ' ($changes)'}',
+              failed: true,
+            )
+          : FolderScanOutcome(
+              checked == 0
+                  ? 'Папки не подключены. Подключите их в «Папки библиотеки».'
+                  : changes.isEmpty
+                  ? 'Изменений нет'
+                  : 'Папки проверены: $changes',
+            );
     } on FolderScanCancelled {
       outcome = const FolderScanOutcome(
         'Проверка отменена. Библиотека не изменилась.',

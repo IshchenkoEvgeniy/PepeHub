@@ -2,6 +2,7 @@ import 'package:drift/drift.dart' show Variable;
 
 import '../data/database_schema.dart';
 import '../data/repository.dart';
+import '../reader/reading_book_visibility.dart';
 import 'purged_books.dart';
 
 /// A book or audiobook removed from PepeHub and kept in the trash.
@@ -30,6 +31,10 @@ class BookTrash {
   const BookTrash(this.repository);
 
   static const removedAtPrefix = 'book-shelf-removed-at:';
+
+  /// Contents of books deleted for good: a folder refresh passes them over,
+  /// only choosing the folder or the file again adds them.
+  static const purgedFilePrefix = 'reading-purged-file:';
   static const retentionKey = 'book-trash-retention-days';
 
   /// Retention starts no earlier than this, so updating the app never deletes
@@ -56,10 +61,14 @@ class BookTrash {
     await repository.db.transaction(() async {
       for (final id in selected) {
         final book = await repository.record(id);
-        await repository.restoreRemovedShelfBook(
-          id,
-          audio: book?.payload?['format'] == 'audio',
-        );
+        final audio = book?.payload?['format'] == 'audio';
+        final files = ReadingBookVisibility(repository);
+        final missing =
+            !audio &&
+            await repository.meta('${ReadingBookVisibility.prefix}$id') == '1';
+        await repository.restoreRemovedShelfBook(id, audio: audio);
+        // Its file is still gone: the book returns to «Файл не найден».
+        if (missing) await files.deleted(id);
         await repository.db.customStatement(
           'DELETE FROM metadata WHERE key=?',
           ['$removedAtPrefix$id'],
@@ -126,6 +135,12 @@ class BookTrash {
     if (selected.isEmpty) return;
     await repository.db.transaction(() async {
       for (final id in selected) {
+        if ((await repository.record(id))?.payload?['format'] != 'audio') {
+          await repository.db.customStatement(
+            "INSERT OR REPLACE INTO metadata(key,value) SELECT ?||sha256,'1' FROM local_assets WHERE book_id=?",
+            [purgedFilePrefix, id],
+          );
+        }
         await repository.delete('book', id);
         await repository.db.customStatement(
           'DELETE FROM local_assets WHERE book_id=?',

@@ -122,6 +122,15 @@ class _ReadingRootsPageState extends State<ReadingRootsPage> {
 
   bool get scanning => activeReadingScan.value != null;
 
+  /// Null for a file of a format this version does not open.
+  static String? _formatOf(String filename) {
+    try {
+      return bookFormat(filename);
+    } on FormatException {
+      return null;
+    }
+  }
+
   Future<void> _reload() async {
     try {
       final values = await store.list();
@@ -131,7 +140,7 @@ class _ReadingRootsPageState extends State<ReadingRootsPage> {
           .get();
       final formatOf = <String, String>{
         for (final row in rows)
-          row.read<String>('book_id'): bookFormat(row.read<String>('filename')),
+          row.read<String>('book_id'): ?_formatOf(row.read<String>('filename')),
       };
       final inTrash = {
         for (final book in await BookTrash(widget.assets.repository).list())
@@ -256,14 +265,12 @@ class _ReadingRootsPageState extends State<ReadingRootsPage> {
   }
 
   Future<void> _refreshAll() => _scan('Обновление папок', (progress) async {
-    final list = [...roots];
-    for (final (index, root) in list.indexed) {
-      progress.update(
-        title: list.length == 1
-            ? 'Обновление «${root.title}»'
-            : 'Папка ${index + 1} из ${list.length}: ${root.title}',
+    final result = await store.refreshEach([...roots], progress: progress);
+    if (result.failed.isNotEmpty) {
+      throw StateError(
+        '${result.failed.join('\n')}\n'
+        'Остальные папки обновлены: ${result.checked}',
       );
-      await store.refresh(root, progress: progress);
     }
     return null;
   });

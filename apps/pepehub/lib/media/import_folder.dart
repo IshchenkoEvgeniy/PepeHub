@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../audio/audio_folder.dart';
 import '../data/repository.dart';
+import '../diagnostics/user_message.dart';
 import '../reader/reading_log.dart';
 import '../storage/folder_files.dart';
 import 'asset_store.dart';
@@ -230,29 +231,42 @@ class ImportFolder {
 
   Future<int> copyExisting({
     void Function(int done, int total)? onProgress,
+    List<String>? failures,
   }) async {
     if (await load() == null) {
       throw StateError('Сначала выберите папку импорта');
     }
     await check();
     final ids = await candidates();
-    var done = 0;
+    final failed = failures ?? <String>[];
+    var done = 0, copied = 0;
     for (final id in ids) {
-      final rows = await repo.db
-          .customSelect(
-            'SELECT * FROM local_assets WHERE book_id=?',
-            variables: [Variable(id)],
-          )
-          .get();
-      for (final row in rows) {
-        await placeBook(LocalAsset.fromRow(row));
+      try {
+        final rows = await repo.db
+            .customSelect(
+              'SELECT * FROM local_assets WHERE book_id=?',
+              variables: [Variable(id)],
+            )
+            .get();
+        for (final row in rows) {
+          await placeBook(LocalAsset.fromRow(row));
+        }
+        copied++;
+      } catch (e) {
+        // The folder itself is gone: nothing else can be copied either.
+        await check();
+        final title = (await repo.record(id))?.title ?? '';
+        failed.add('«$title»: ${describeError(e)}');
       }
       done++;
       onProgress?.call(done, ids.length);
     }
     if (ids.isNotEmpty) await ReadingLog(repo).exportAll();
     repo.notifyExternalChange();
-    return done;
+    if (failures == null && failed.isNotEmpty) {
+      throw StateError(failed.join('\n'));
+    }
+    return copied;
   }
 }
 

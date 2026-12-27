@@ -454,7 +454,7 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                             check(uri in allowed || singleDocument || (tree != null && context.contentResolver.persistedUriPermissions.any { it.uri == tree && it.isReadPermission })) {
                                 if (tree == null && uri !in allowed) "Нет доступа к файлу книги. Выберите его заново." else "Доступ к папке потерян. Подключите её заново."
                             }
-                            check(streams.size < 4) { "Слишком много открытых файлов" }
+                            check(streams.size < 16) { "Слишком много открытых файлов" }
                             val input = context.contentResolver.openInputStream(document) ?: error("Не удалось открыть файл")
                             val token = UUID.randomUUID().toString()
                             streams[token] = input
@@ -577,9 +577,7 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
             return true
         }
         work(result) {
-            streams.values.forEach { it.close() }
-            streams.clear()
-            allowed.clear()
+            // Files being read (a cover, an open book) stay open: every reader closes its own.
             val files = mutableListOf<Map<String, Any>>()
             val visited = mutableSetOf<String>()
             var count = 0
@@ -615,8 +613,8 @@ class AudioFolderChannel(contextSource: android.content.Context, messenger: Bina
                 val cursor = try {
                     context.contentResolver.query(children, columns, null, null, null) ?: error("Папка недоступна: $prefix")
                 } catch (e: Exception) {
-                    // One closed subfolder does not end the search for audiobooks.
-                    if (books || prefix.isEmpty()) throw e
+                    // One closed subfolder does not end the search.
+                    if (prefix.isEmpty()) throw e
                     skipped.add(prefix)
                     continue
                 }

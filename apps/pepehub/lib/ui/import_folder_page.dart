@@ -72,7 +72,9 @@ class _ImportFolderPageState extends State<ImportFolderPage> {
   });
 
   Future<void> _copy() => _run(() async {
+    final failures = <String>[];
     final copied = await store.copyExisting(
+      failures: failures,
       onProgress: (value, limit) {
         if (mounted) {
           setState(() {
@@ -82,7 +84,9 @@ class _ImportFolderPageState extends State<ImportFolderPage> {
         }
       },
     );
-    message = 'Скопировано книг: $copied. Прогресс и история сохранены.';
+    message =
+        'Скопировано книг: $copied. Прогресс и история сохранены.'
+        '${failures.isEmpty ? '' : '\nНе скопировано (${failures.length}):\n${failures.take(10).join('\n')}'}';
   });
 
   Future<void> _clear() => _run(() async {

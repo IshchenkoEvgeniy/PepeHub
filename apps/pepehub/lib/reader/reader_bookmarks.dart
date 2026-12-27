@@ -58,9 +58,14 @@ class ReaderBookmarkStore {
 
   Future<List<ReaderBookmark>> list() async {
     final entries = await ReadingLibrary(repository).entries(_prefix);
-    final values = [
-      for (final data in entries.values) ReaderBookmark.fromJson(data),
-    ];
+    final values = <ReaderBookmark>[];
+    for (final data in entries.values) {
+      try {
+        values.add(ReaderBookmark.fromJson(data));
+      } on FormatException {
+        continue; // One damaged bookmark does not hide the others.
+      }
+    }
     values.sort((a, b) {
       final compared = a.createdAt.compareTo(b.createdAt);
       return compared == 0 ? a.id.compareTo(b.id) : compared;

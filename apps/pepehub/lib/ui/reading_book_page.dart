@@ -46,6 +46,11 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
   String? cover, started, finished, error;
   String status = 'planned';
   Uint8List? pickedCover;
+
+  /// What the card showed when opened, and the fields already set by hand.
+  Map<String, String> _shown = const {};
+  Set<String> _overridden = const {};
+  String? _shownCover;
   bool loading = true, saving = false;
   bool startEdited = false, endEdited = false, statusEdited = false;
   ReadingPlanData? plan;
@@ -88,7 +93,15 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
         series.text = info['series'] as String? ?? '';
         number.text = '${info['seriesNumber'] ?? ''}';
         description.text = info['description'] as String? ?? '';
-        cover = info['cover'] as String?;
+        cover = _shownCover = info['cover'] as String?;
+        _overridden = {for (final key in overrides.keys) '$key'};
+        _shown = {
+          'title': title.text,
+          'authors': authors.text,
+          'series': series.text,
+          'seriesNumber': number.text,
+          'description': description.text,
+        };
         started = info['startedAt'] as String?;
         finished = info['finishedAt'] as String?;
         status = info['status'] as String? ?? 'planned';
@@ -187,17 +200,23 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
         await file.writeAsBytes(pickedCover!, flush: true);
         cover = file.path;
       }
+      bool edited(String key, TextEditingController field) =>
+          _overridden.contains(key) || field.text != _shown[key];
       await library.saveDetails(widget.book.id, {
-        'title': title.text,
-        'authors': authors.text
-            .split(';')
-            .map((s) => s.trim())
-            .where((s) => s.isNotEmpty)
-            .toList(),
-        'series': series.text.trim(),
-        'seriesNumber': number.text.trim(),
-        'description': description.text.trim(),
-        'cover': cover,
+        // Only what was changed: the rest keeps following the file.
+        if (edited('title', title)) 'title': title.text,
+        if (edited('authors', authors))
+          'authors': authors.text
+              .split(';')
+              .map((s) => s.trim())
+              .where((s) => s.isNotEmpty)
+              .toList(),
+        if (edited('series', series)) 'series': series.text.trim(),
+        if (edited('seriesNumber', number)) 'seriesNumber': number.text.trim(),
+        if (edited('description', description))
+          'description': description.text.trim(),
+        if (_overridden.contains('cover') || cover != _shownCover)
+          'cover': cover,
         if (startEdited) 'startedAt': started,
         if (endEdited) 'finishedAt': finished,
         if (statusEdited) 'status': status,

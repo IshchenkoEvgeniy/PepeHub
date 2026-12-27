@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:file_selector/file_selector.dart' show XFile;
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
@@ -14,6 +15,7 @@ import '../media/library_folder_preference.dart';
 import '../media/library_recovery.dart';
 import '../data/repository.dart';
 import '../library/book_trash.dart';
+import 'book_archive.dart';
 import 'book_formats.dart';
 import 'reading_book_visibility.dart';
 import 'reading_state_move.dart';
@@ -100,6 +102,42 @@ class ReadingRoots {
     ReadingRoot root, {
     ReadingScanProgress? progress,
   }) => connectFromScan(root.path, progress: progress);
+
+  /// Checks the folders one by one: one on a disconnected drive does not hold
+  /// up the others and is named in `failed`.
+  Future<
+    ({int checked, int added, int missing, int errors, List<String> failed})
+  >
+  refreshEach(List<ReadingRoot> roots, {ReadingScanProgress? progress}) async {
+    var checked = 0, added = 0, missing = 0, errors = 0;
+    final failed = <String>[];
+    for (final (index, root) in roots.indexed) {
+      progress?.update(
+        title: roots.length == 1
+            ? 'Проверка «${root.title}»'
+            : 'Папка ${index + 1} из ${roots.length}: ${root.title}',
+      );
+      try {
+        final result = await refresh(root, progress: progress);
+        checked++;
+        added += (result.report?['added'] as num? ?? 0).toInt();
+        missing += (result.report?['missing'] as num? ?? 0).toInt();
+        errors += result.warnings.length;
+      } on ReadingScanCancelled {
+        rethrow;
+      } catch (e) {
+        failed.add('«${root.title}»: ${describeError(e)}');
+      }
+    }
+    return (
+      checked: checked,
+      added: added,
+      missing: missing,
+      errors: errors,
+      failed: failed,
+    );
+  }
+
   Future<ReadingRoot> connectFromScan(
     String path, {
     ReadingScanProgress? progress,
@@ -176,7 +214,17 @@ class ReadingRoots {
     final ids = <String>[];
     final present = <String>{};
     final warnings = <String>[];
-    var added = 0, updated = 0, duplicates = 0;
+    // What this check could not see is neither present nor missing.
+    final unseen = <String>{};
+    var added = 0, updated = 0, duplicates = 0, notBooks = 0;
+    if (folder.skipped.isNotEmpty) {
+      if (!skipUnreadable) {
+        throw StateError('Нет доступа к папке «${folder.skipped.first}»');
+      }
+      for (final name in folder.skipped) {
+        warnings.add('$name: папка недоступна');
+      }
+    }
     final scannedHashes = <String>{};
     final candidates =
         <({String name, String path, String format, String hash, int size})>[];
@@ -195,7 +243,10 @@ class ReadingRoots {
     } catch (_) {
       // A damaged cache only costs a full re-hash.
     }
-    final nextCache = <String, Map<String, Object>>{};
+    final nextCache = <String, Map<String, dynamic>>{
+      for (final e in cached.entries)
+        if (folder.skipped.any((s) => e.key.startsWith('$s/'))) e.key: e.value,
+    };
     progress?.update(
       phase: 'Проверка файлов',
       done: 0,
@@ -251,12 +302,22 @@ class ReadingRoots {
             declaredSize > 0 && actualBytes != declaredSize) {
           throw StateError('Файл изменился: ${file.name}');
         }
+        final notBook =
+            _plainZip(file.name) &&
+            (known != null && hit?['hash'] == hash && hit?['book'] is bool
+                ? hit!['book'] == false
+                : !await _holdsOneFb2(file));
         if (stamp != null) {
           nextCache[file.name] = {
             'stamp': stamp,
             'bytes': actualBytes,
             'hash': hash,
+            if (_plainZip(file.name)) 'book': !notBook,
           };
+        }
+        if (notBook) {
+          notBooks++;
+          continue;
         }
         if (!scannedHashes.add(hash)) {
           duplicates++;
@@ -271,6 +332,7 @@ class ReadingRoots {
         ));
       } catch (e) {
         if (!skipUnreadable) rethrow;
+        unseen.add(file.name.replaceAll('\\', '/'));
         warnings.add('${file.name}: ${describeError(e)}');
       }
     }
@@ -286,11 +348,25 @@ class ReadingRoots {
       final replaced = previous == null
           ? const <String, String>{}
           : await _booksByPath(key, jsonDecode(previous) as Map);
+      final purged = await assets.repository.metadataPrefixes([
+        BookTrash.purgedFilePrefix,
+      ]);
       for (final file in candidates) {
         final hash = file.hash, format = file.format, size = file.size;
-        final existing =
-            await assets.byHash(hash) ??
-            await _editedInPlace(file, replaced[file.name], scannedHashes);
+        var existing = await assets.byHash(hash);
+        final purgedKey = '${BookTrash.purgedFilePrefix}$hash';
+        if (purged.containsKey(purgedKey)) {
+          if (existing == null && previous != null && !restoreRemoved) continue;
+          await assets.repository.db.customStatement(
+            'DELETE FROM metadata WHERE key=?',
+            [purgedKey],
+          );
+        }
+        existing ??= await _editedInPlace(
+          file,
+          replaced[file.name],
+          scannedHashes,
+        );
         if (existing != null &&
             (await assets.repository.record(existing.bookId))
                     ?.payload?['format'] ==
@@ -342,10 +418,33 @@ class ReadingRoots {
           .where((r) => r.key != key)
           .expand((r) => r.availableIds)
           .toSet();
-      for (final id in ids.where(
-        (id) =>
-            warnings.isEmpty && !present.contains(id) && !other.contains(id),
-      )) {
+      final paths = warnings.isEmpty
+          ? const <String, String>{}
+          : await assets.repository.metadataPrefixes(['reading-source-path:']);
+      bool uncertain(String id) {
+        if (warnings.isEmpty) return false;
+        try {
+          final source = jsonDecode(paths['reading-source-path:$id'] ?? '');
+          if (source is! Map || source['root'] != path) return true;
+          final name = '${source['relativePath']}';
+          return unseen.contains(name) ||
+              folder.skipped.any((s) => name.startsWith('$s/'));
+        } on FormatException {
+          return true;
+        }
+      }
+
+      final missing = [
+        for (final id in ids)
+          if (!present.contains(id) && !uncertain(id)) id,
+      ];
+      final gone = missing.toSet();
+      final before = {
+        if (previous != null)
+          ...?((jsonDecode(previous) as Map)['presentBookIds'] as List?)
+              ?.cast<String>(),
+      };
+      for (final id in missing.where((id) => !other.contains(id))) {
         if (await assets.restoreManagedBookCopy(id)) {
           await ReadingBookVisibility(assets.repository).available(id);
         } else {
@@ -370,15 +469,20 @@ class ReadingRoots {
             'supported': folder.files.length,
             'added': added,
             'updated': updated,
-            'unsupported': folder.unsupportedFiles,
+            'unsupported': folder.unsupportedFiles + notBooks,
             'duplicates': duplicates,
             'errors': warnings.length,
-            'missing': warnings.isEmpty
-                ? ids.where((id) => !present.contains(id)).length
-                : 0,
+            'missing': missing.length,
           },
           'bookIds': ids,
-          'presentBookIds': present.toList(),
+          'presentBookIds': [
+            ...present,
+            for (final id in ids)
+              if (!present.contains(id) &&
+                  !gone.contains(id) &&
+                  before.contains(id))
+                id,
+          ],
         }),
       );
       await assets.repository.setMeta(cacheKey, jsonEncode(nextCache));
@@ -416,6 +520,24 @@ class ReadingRoots {
       key,
       jsonDecode((await assets.repository.meta(key))!) as Map<String, dynamic>,
     );
+  }
+
+  static bool _plainZip(String name) {
+    final lower = name.toLowerCase();
+    return lower.endsWith('.zip') && !lower.endsWith('.fb2.zip');
+  }
+
+  /// A plain ZIP is a book only when it packs a single FB2.
+  static Future<bool> _holdsOneFb2(XFile file) async {
+    final bytes = await file.readAsBytes();
+    try {
+      return BookArchive(bytes).entries.keys
+              .where((name) => name.toLowerCase().endsWith('.fb2'))
+              .length ==
+          1;
+    } catch (_) {
+      return false;
+    }
   }
 
   /// Books the previous scan found in this folder only, by relative path.

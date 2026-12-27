@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:drift/drift.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/services.dart' show PlatformException;
 
 import 'package:path/path.dart' as p;
 
@@ -231,6 +232,22 @@ class ReadingLibrary {
         );
       });
 
+  /// Whether the shelf data of a file is absent, outdated or came from another
+  /// device without its cover. A damaged book is tried once per version, a book
+  /// that could not be read, again and again.
+  static bool needsIndex(Map<String, dynamic>? index, String filename) {
+    if (index == null || index.isEmpty) return true;
+    if (index['error'] != null) {
+      return index['errorRetry'] == true ||
+          index['errorLayout'] != currentBookLayout;
+    }
+    if (index['needsCoverRefresh'] == true) return true;
+    final format = bookFormat(filename);
+    if (format == 'pdf') return index['pdfCoverVersion'] != 1;
+    return index['metadataVersion'] != 2 ||
+        format == 'txt' && index['layoutVersion'] != currentBookLayout;
+  }
+
   /// One index per content hash; scanning never copies the source book.
   Future<void> index(
     AssetStore store,
@@ -239,18 +256,7 @@ class ReadingLibrary {
   }) async {
     final key = 'reading-index:${asset.hash}';
     final oldIndex = await shelfInfo(asset.hash);
-    if (!retry &&
-        oldIndex.isNotEmpty &&
-        oldIndex['needsCoverRefresh'] != true &&
-        (bookFormat(asset.filename) != 'txt' ||
-            oldIndex['layoutVersion'] == currentBookLayout) &&
-        (bookFormat(asset.filename) == 'pdf' ||
-            oldIndex['metadataVersion'] == 2) &&
-        (bookFormat(asset.filename) != 'pdf' ||
-            oldIndex['pdfCoverVersion'] == 1 ||
-            oldIndex['error'] != null)) {
-      return;
-    }
+    if (!retry && !needsIndex(oldIndex, asset.filename)) return;
     File? temporaryPdf;
     try {
       if (bookFormat(asset.filename) == 'pdf') {
@@ -417,7 +423,14 @@ class ReadingLibrary {
       });
     } catch (e) {
       // Retain a usable index when a disconnected folder makes a retry fail.
-      await update(key, {'error': describeError(e)});
+      await update(key, {
+        'error': describeError(e),
+        'errorLayout': currentBookLayout,
+        'errorRetry':
+            e is FileSystemException ||
+            e is PlatformException ||
+            e is StateError,
+      });
       if (retry) rethrow;
     } finally {
       if (temporaryPdf != null && await temporaryPdf.exists()) {
@@ -471,12 +484,20 @@ class ReadingLibrary {
           ],
         )
         .get();
-    final result = [
-      for (final row in rows)
-        ReadingNote.fromJson(
-          jsonDecode(row.read<String>('value')) as Map<String, dynamic>,
-        ),
-    ];
+    final result = <ReadingNote>[];
+    for (final row in rows) {
+      try {
+        result.add(
+          ReadingNote.fromJson(
+            jsonDecode(row.read<String>('value')) as Map<String, dynamic>,
+          ),
+        );
+      } on FormatException {
+        continue; // One damaged note does not hide the others.
+      } on TypeError {
+        continue;
+      }
+    }
     result.sort((a, b) => b.updated.compareTo(a.updated));
     return result;
   }
@@ -519,8 +540,10 @@ class ReadingLibrary {
     String bookId,
     Map<String, dynamic> overrides,
   ) async {
-    final title = (overrides['title'] as String? ?? '').trim();
-    if (title.isEmpty) throw ArgumentError('Укажите название книги');
+    final title = (overrides['title'] as String?)?.trim();
+    if (overrides.containsKey('title') && (title ?? '').isEmpty) {
+      throw ArgumentError('Укажите название книги');
+    }
     final dates = {...await value('reading-dates:$bookId'), ...overrides};
     final start = DateTime.tryParse(dates['startedAt'] as String? ?? '')
             ?.toLocal(),
@@ -536,7 +559,7 @@ class ReadingLibrary {
       throw ArgumentError('Завершение не может быть раньше начала');
     }
     await update('reading-book:$bookId', {
-      'overrides': {...overrides, 'title': title},
+      'overrides': {...overrides, 'title': ?title},
     });
   }
 

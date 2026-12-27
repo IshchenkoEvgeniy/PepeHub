@@ -94,9 +94,8 @@ Future<AudioFolder> scanAudioFolder(
         found.add(entry);
       }
     } on FileSystemException {
-      // One closed folder does not end the search for audiobooks. Reading
-      // folders treat what is not found as deleted: there it does.
-      if (depth == 0 || books) rethrow;
+      // One closed folder does not end the search; its books are not missing.
+      if (depth == 0) rethrow;
       skipped.add(
         p.relative(directory.path, from: root.path).replaceAll('\\', '/'),
       );

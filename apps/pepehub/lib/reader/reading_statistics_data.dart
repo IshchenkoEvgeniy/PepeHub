@@ -114,7 +114,7 @@ void _read(SendPort ready) {
       }
       shown.sort(
         (a, b) =>
-            (b['startedAt'] as String).compareTo(a['startedAt'] as String),
+            '${b['startedAt'] ?? ''}'.compareTo('${a['startedAt'] ?? ''}'),
       );
       final all = readingTotals(sessions, bookId: book);
       ReadingTotals? previousPeriod;
@@ -170,6 +170,12 @@ void _read(SendPort ready) {
   });
 }
 
+DateTime? _time(Object? value) => value is DateTime
+    ? value
+    : value is String
+    ? DateTime.tryParse(value)
+    : null;
+
 List<Map<String, dynamic>> prepareReadingSessions(
   List<Map<String, dynamic>> rows,
 ) => [
@@ -179,16 +185,15 @@ List<Map<String, dynamic>> prepareReadingSessions(
       'events': const [],
       'ranges': const [],
       'spans': [
-        for (final span in row['spans'] as List? ?? [])
-          {
-            ...span as Map,
-            'start': span['start'] is DateTime
-                ? span['start']
-                : DateTime.parse(span['start'] as String),
-            'end': span['end'] is DateTime
-                ? span['end']
-                : DateTime.parse(span['end'] as String),
-          },
+        // A damaged interval is left out, the rest still counts.
+        if (row['spans'] case final List<dynamic> spans)
+          for (final span in spans)
+            if (span is Map)
+              if ((_time(span['start']), _time(span['end'])) case (
+                final start?,
+                final end?,
+              ))
+                {...span, 'start': start, 'end': end},
       ],
     },
 ];
