@@ -15,6 +15,7 @@ import 'package:pepehub/reader/reader_viewport.dart';
 import 'package:pepehub/reader/reading_activity.dart';
 import 'package:pepehub/reader/reading_library.dart';
 import 'package:pepehub/reader/text_book.dart';
+import 'package:pepehub/ui/reading_book_page.dart';
 
 import 'support/reader_controls.dart';
 
@@ -29,6 +30,7 @@ void main() {
     )
     body, {
     Future<void> Function(Repository repo, LocalAsset asset)? prepare,
+    int paragraphs = 20,
   }) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.display.size = const Size(390, 844);
@@ -47,7 +49,7 @@ void main() {
       final source = File('${temp.path}/book.txt');
       await source.writeAsString(
         List.generate(
-          20,
+          paragraphs,
           (i) => 'Абзац $i. ${'Море было спокойным, и мы плыли дальше. ' * 6}',
         ).join('\n\n'),
       );
@@ -112,6 +114,30 @@ void main() {
       });
     });
   }
+
+  testWidgets('a text that fits the screen is finished by a swipe', (
+    tester,
+  ) async {
+    await withReader(tester, 'scroll', paragraphs: 1, (
+      repo,
+      asset,
+      settle,
+    ) async {
+      final area = tester.getRect(find.byType(ReaderViewport).first);
+      for (var i = 0; i < 2; i++) {
+        await tester.dragFrom(area.center, const Offset(0, -300));
+        await settle();
+      }
+      final fraction = await tester.runAsync(() async {
+        final library = ReadingLibrary(repo);
+        return readingFraction(
+          await library.value('reading-index:${asset.hash}'),
+          await library.value('reader:${asset.hash}'),
+        );
+      });
+      expect(fraction, 1);
+    });
+  });
 
   testWidgets('a quote without a place does not break the reader panel', (
     tester,
@@ -188,6 +214,116 @@ void main() {
       expect((await overrides())['status'], 'planned');
       await read(0, 500);
       expect((await overrides()).containsKey('status'), isFalse);
+    });
+
+    test('a mark given way leaves no date of the former reading', () async {
+      await read(0, 1000);
+      await setShelfStatus(repo, book, 'finished');
+      book = (await repo.record(book.id))!;
+      // The book page writes only its own fields.
+      await library.saveDetails(book.id, {
+        'status': 'planned',
+        'finishedAt': null,
+      });
+      await read(0, 500);
+      expect((await overrides()).containsKey('status'), isFalse);
+      expect(
+        (await library.value('reading-dates:${book.id}'))['finishedAt'],
+        isNull,
+      );
+      final payload = (await repo.record(book.id))!.payload!;
+      expect(payload['status'], 'planned');
+      expect(payload['finishedAt'], isNull);
+    });
+
+    test('the end reached in haste counts once it is stayed on', () async {
+      for (final (seconds, finished) in [(1, false), (30, true)]) {
+        var now = DateTime(2026, 12, 1, 10);
+        final activity = ReadingActivity(
+          repo,
+          bookId: book.id,
+          hash: 'h$seconds',
+          length: 1000,
+          clock: () => now,
+        );
+        await activity.start(0, runTimer: false);
+        now = now.add(const Duration(seconds: 30));
+        activity.move(900);
+        now = now.add(const Duration(seconds: 1));
+        activity.move(1000);
+        now = now.add(Duration(milliseconds: seconds * 1000 - 500));
+        await activity.close();
+        expect(activity.reachedEnd, finished, reason: '$seconds s');
+      }
+    });
+
+    test('pages without text count as reading and can be finished', () async {
+      await setShelfStatus(repo, book, 'planned');
+      var now = DateTime(2026, 12, 1, 10);
+      final activity = ReadingActivity(
+        repo,
+        bookId: book.id,
+        hash: 'scan',
+        length: 0,
+        clock: () => now,
+      );
+      await activity.start(0, runTimer: false);
+      now = now.add(const Duration(seconds: 30));
+      activity.move(0, chapterEnded: true);
+      await activity.checkpoint();
+      expect((await overrides()).containsKey('status'), isFalse);
+      activity.finish();
+      await activity.close();
+      expect(
+        (await library.value('reading-dates:${book.id}'))['finishedAt'],
+        isNotNull,
+      );
+    });
+
+    testWidgets('«finished» in the book page sets the date', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      Future<void> until(bool Function() done) async {
+        for (var i = 0; i < 100 && !done(); i++) {
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 20)),
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+        }
+        expect(done(), isTrue);
+      }
+
+      Future<void> mark(String label) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            key: UniqueKey(),
+            home: ReadingBookPage(repository: repo, book: book),
+          ),
+        );
+        final dynamic state = tester.state(find.byType(ReadingBookPage));
+        await until(() => !(state.loading as bool));
+        await tester.ensureVisible(find.text(label).first);
+        await tester.tap(find.text(label).first);
+        await tester.pump();
+        await tester.ensureVisible(find.text('Сохранить карточку'));
+        await tester.tap(find.text('Сохранить карточку'));
+        await tester.pump();
+        await until(() => !(state.saving as bool));
+      }
+
+      await mark('Завершена');
+      var saved = (await tester.runAsync(overrides))!;
+      expect(saved['status'], 'finished');
+      expect(saved['finishedAt'], isNotNull);
+      expect(
+        (await tester.runAsync(() => repo.record(book.id)))!.payload!['status'],
+        'finished',
+      );
+      await mark('Новая');
+      saved = (await tester.runAsync(overrides))!;
+      expect(saved['finishedAt'], isNull);
+      await tester.pumpWidget(const SizedBox());
     });
 
     test('«started» stays until the end, which sets the date', () async {

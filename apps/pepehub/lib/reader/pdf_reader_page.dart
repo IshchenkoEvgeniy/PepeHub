@@ -212,6 +212,10 @@ class _PdfReaderPageState extends State<PdfReaderPage>
       await _showTop(top);
       return;
     }
+    if (!back && page == count) {
+      if (!finished) await _finish();
+      return;
+    }
     final from = page;
     await _go(page + direction, reading: true);
     if (!back || !mounted || page == from || cropMargins) return;
@@ -1994,12 +1998,13 @@ class _PdfReaderPageState extends State<PdfReaderPage>
   }
 
   Future<void> _finish() async {
-    activity?.move(
-      (textIndex['length'] as num?)?.toInt() ?? 0,
-      chapterEnded: true,
-    );
     setState(() => finished = true);
     await _save();
+    // The last page may have no text, or its text may not be known yet.
+    await activityStart;
+    activity
+      ?..move((textIndex['length'] as num?)?.toInt() ?? 0, chapterEnded: true)
+      ..finish();
   }
 
   Future<void> _close() async {

@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 import 'package:path/path.dart' as p;
 
 import '../data/repository.dart';
+import '../library/shelf_status.dart';
 import '../media/asset_store.dart';
 import '../reader/reading_activity.dart';
 import '../reader/reading_library.dart';
@@ -53,6 +54,9 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
   String? _shownCover;
   bool loading = true, saving = false;
   bool startEdited = false, endEdited = false, statusEdited = false;
+
+  /// Another status was chosen on this page.
+  bool statusChanged = false;
   ReadingPlanData? plan;
   ReadingForecast? _forecast;
   ReadingTotals _totals = ReadingTotals();
@@ -202,7 +206,7 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
       }
       bool edited(String key, TextEditingController field) =>
           _overridden.contains(key) || field.text != _shown[key];
-      await library.saveDetails(widget.book.id, {
+      final details = {
         // Only what was changed: the rest keeps following the file.
         if (edited('title', title)) 'title': title.text,
         if (edited('authors', authors))
@@ -220,6 +224,15 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
         if (startEdited) 'startedAt': started,
         if (endEdited) 'finishedAt': finished,
         if (statusEdited) 'status': status,
+      };
+      final repo = widget.repository;
+      await repo.db.transaction(() async {
+        final book = await repo.record(widget.book.id);
+        // The same mark as from the shelf menu; the dates chosen here follow.
+        if (statusChanged && book?.payload != null) {
+          await setShelfStatus(repo, book!, status);
+        }
+        await library.saveDetails(widget.book.id, details);
       });
       if (mounted && ModalRoute.of(context)?.isCurrent == true) {
         Navigator.pop(context);
@@ -332,8 +345,13 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
     ],
     selected: status,
     onSelect: (v) => setState(() {
+      if (v == status) return;
       status = v;
-      statusEdited = true;
+      statusEdited = statusChanged = true;
+      endEdited = true;
+      finished = v == 'finished'
+          ? finished ?? DateTime.now().toIso8601String()
+          : null;
     }),
   );
 

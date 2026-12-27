@@ -536,8 +536,17 @@ class ReadingLibrary {
     overrides.remove('status');
     if (overrides['finishedAt'] == null) overrides.remove('finishedAt');
     await update(key, {'overrides': overrides});
-    // The date of an earlier reading does not belong to this one.
-    if (finished) await update('reading-dates:$bookId', {'finishedAt': null});
+    // The date and the mark of an earlier reading do not belong to this one.
+    await update('reading-dates:$bookId', {'finishedAt': null});
+    final payload = (await repository.record(bookId))?.payload;
+    if (payload != null &&
+        const ['finished', 'paused', 'abandoned'].contains(payload['status'])) {
+      await repository.put('book', bookId, {
+        ...payload,
+        'status': 'planned',
+        'finishedAt': null,
+      });
+    }
   }
 
   Future<void> saveDetails(

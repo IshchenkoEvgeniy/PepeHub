@@ -988,6 +988,9 @@ class _ReaderViewportState extends State<ReaderViewport> {
     _updateScrolledPosition();
   }
 
+  /// The reader went on from the last screen of the last chapter.
+  bool passedEnd = false;
+
   void _updateScrolledPosition() {
     if (!interacted || pages == null || !scroll!.hasClients) return;
     positionUpdateTimer?.cancel();
@@ -1030,11 +1033,13 @@ class _ReaderViewportState extends State<ReaderViewport> {
       setState(() => index = next);
       _reportPage();
     }
-    final atEnd =
+    final bottom =
         layoutComplete &&
         widget.lastChapter &&
-        pixels > 0 &&
         pixels >= scroll!.position.maxScrollExtent - 1;
+    if (!bottom) passedEnd = false;
+    // A text that fits the screen ends only when it is swiped past.
+    final atEnd = bottom && (pixels > 0 || passedEnd);
     widget.onPosition(
       atEnd ? widget.text.length : position.clamp(page.start, page.end),
     );
@@ -1054,6 +1059,7 @@ class _ReaderViewportState extends State<ReaderViewport> {
         if (!widget.lastChapter) {
           widget.onChapter(1);
         } else {
+          passedEnd = true;
           widget.onPosition(widget.text.length);
         }
         return;
@@ -1946,6 +1952,7 @@ class _ReaderViewportState extends State<ReaderViewport> {
     }
     if (delta > 0 && widget.lastChapter) {
       // A swipe past the last page ends the book, like a tap there.
+      passedEnd = true;
       widget.onPosition(widget.text.length);
       return;
     }

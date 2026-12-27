@@ -33,12 +33,20 @@ class ReadingActivity {
   int sampleActiveMs = 0, speedActiveMs = 0, speedChars = 0, speedMoves = 0;
   bool sampleEligible = true;
   bool reachedEnd = false;
+
+  /// Pages without text were turned: nothing to count, but reading went on.
+  bool _pagesRead = false;
+
+  /// The end was reached sooner than its text could be read. The text counts
+  /// once the reader has stayed there: no further move will report it.
+  bool _endPending = false;
   bool suspended = false, idle = false, closed = false;
   Timer? timer;
   Timer? jumpCheckpoint;
   Future<void> writes = Future.value();
   final _failedParts = <String, Map<String, dynamic>>{};
   static const idleLimit = Duration(minutes: 2);
+  static const _minimumReading = Duration(seconds: 2);
   ReadingActivity(
     this.repository, {
     required this.bookId,
@@ -139,6 +147,14 @@ class ReadingActivity {
   void tick() {
     if (closed || suspended || idle) return;
     final now = clock();
+    if (_endPending && now.difference(positionAt) >= _minimumReading) {
+      _endPending = false;
+      final eligible = sampleEligible;
+      sampleEligible = false;
+      move(length, chapterEnded: true);
+      sampleEligible = eligible;
+      return;
+    }
     final deadline = lastTouch.add(idleLimit);
     final until = now.isAfter(deadline) ? deadline : now;
     if (until.isAfter(accounted)) {
@@ -194,9 +210,20 @@ class ReadingActivity {
     if (closed) return;
     tick();
     to = to.clamp(0, length);
+    _endPending = false;
     final now = clock(),
         seconds = clock().difference(positionAt).inMilliseconds / 1000;
     final delta = to - position;
+    if (!jump && !suspended && !idle && to == length && delta > 0) {
+      if (seconds < 2) {
+        _endPending = true;
+        touch();
+        return;
+      }
+    }
+    if (length == 0 && chapterEnded && !jump && !suspended && seconds >= 2) {
+      _pagesRead = true;
+    }
     // Fast page flipping and deliberate jumps do not imply reading skipped text.
     if (!jump &&
         !suspended &&
@@ -243,6 +270,15 @@ class ReadingActivity {
         checkpoint(significant: true);
       }
     }
+  }
+
+  /// The reader says the book is read, whatever was counted.
+  void finish() {
+    if (closed) return;
+    tick();
+    reachedEnd = true;
+    _event('finish', clock());
+    checkpoint(significant: true);
   }
 
   Future<void> pause(String reason) async {
@@ -322,7 +358,7 @@ class ReadingActivity {
         )
         .firstOrNull?['start'];
     final finished = reachedEnd;
-    final readOn = finished || fresh + repeated > 0;
+    final readOn = finished || _pagesRead || fresh + repeated > 0;
     final finishedAt = accounted.toUtc().toIso8601String();
     final next = writes.then((_) async {
       await repository.db.transaction(() async {

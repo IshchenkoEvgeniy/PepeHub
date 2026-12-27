@@ -98,6 +98,19 @@ void main() {
         await settle();
         expect(state.page, 1);
         expect(controller.visibleRect.bottom, closeTo(sheet.bottom, 4));
+
+        // Forward from the end of the last page finishes the book, though
+        // its text is not known.
+        for (var i = 0; i < 20 && !(state.finished as bool); i++) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.pageDown);
+          await settle();
+        }
+        expect(state.page, 3);
+        expect(state.finished, isTrue);
+        expect(
+          await tester.runAsync(() => repo.meta('reading-dates:pdf')),
+          contains('finishedAt":"2'),
+        );
       } finally {
         await tester.pumpWidget(const SizedBox.shrink());
         if (state != null) {
