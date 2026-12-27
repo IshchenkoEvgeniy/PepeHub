@@ -230,6 +230,116 @@ class ReaderSpacingRebase implements ReaderAnchorMap {
   }
 }
 
+/// A layout that adds paragraphs (tables, lost chapters) or drops repeated
+/// ones. Paragraphs found once in both texts tie them together; what lies
+/// between two ties is matched in order.
+class ReaderChangedRebase implements ReaderAnchorMap {
+  @override
+  final ReaderDocument before, after;
+  final _old = <({int chapter, int start, String text})>[],
+      _new = <({int chapter, int start, String text})>[];
+
+  /// For each old paragraph, its new one or the one that follows its place.
+  late final List<({int index, bool same})> _match;
+  ReaderChangedRebase(this.before, this.after) {
+    for (final (document, list) in [(before, _old), (after, _new)]) {
+      for (final (c, chapter) in document.book.chapters.indexed) {
+        var start = 0;
+        for (final text in chapter.paragraphs) {
+          list.add((chapter: c, start: start, text: text));
+          start += text.length + chapter.paragraphSeparator.length;
+        }
+      }
+    }
+    Map<String, int> once(List<({int chapter, int start, String text})> list) {
+      final places = <String, int>{};
+      for (final (i, p) in list.indexed) {
+        places.update(p.text, (_) => -1, ifAbsent: () => i);
+      }
+      return places..removeWhere((_, i) => i < 0);
+    }
+
+    final a = once(_old), b = once(_new);
+    final ties = <(int, int)>[
+      for (final MapEntry(:key, :value) in a.entries)
+        if (b[key] case final target?) (value, target),
+    ];
+    // The longest run of ties in the same order in both texts.
+    final tails = <int>[], previous = List.filled(ties.length, -1);
+    for (var i = 0; i < ties.length; i++) {
+      var low = 0, high = tails.length;
+      while (low < high) {
+        final middle = (low + high) >> 1;
+        if (ties[tails[middle]].$2 < ties[i].$2) {
+          low = middle + 1;
+        } else {
+          high = middle;
+        }
+      }
+      if (low > 0) previous[i] = tails[low - 1];
+      if (low == tails.length) {
+        tails.add(i);
+      } else {
+        tails[low] = i;
+      }
+    }
+    final chain = <(int, int)>[];
+    for (var i = tails.isEmpty ? -1 : tails.last; i >= 0; i = previous[i]) {
+      chain.add(ties[i]);
+    }
+    if (chain.isEmpty) throw StateError('Текст книги изменился');
+    final match = <({int index, bool same})>[];
+    var from = 0;
+    for (final (oldTie, newTie) in [
+      ...chain.reversed,
+      (_old.length, _new.length),
+    ]) {
+      while (match.length < oldTie) {
+        final text = _old[match.length].text;
+        var at = from;
+        while (at < newTie && _new[at].text != text) {
+          at++;
+        }
+        final same = at < newTie;
+        if (same) from = at + 1;
+        match.add((index: same ? at : from, same: same));
+      }
+      if (oldTie < _old.length) {
+        match.add((index: newTie, same: true));
+        from = newTie + 1;
+      }
+    }
+    _match = match;
+  }
+
+  @override
+  ({int chapter, int offset}) at(int chapter, int offset) {
+    chapter = chapter.clamp(0, before.texts.length - 1);
+    var low = 0, high = _old.length;
+    while (low < high) {
+      final middle = (low + high) >> 1, p = _old[middle];
+      if (p.chapter < chapter || p.chapter == chapter && p.start <= offset) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    final index = (low - 1).clamp(0, _old.length - 1);
+    final old = _old[index], match = _match[index];
+    if (match.index >= _new.length) {
+      return (chapter: after.texts.length - 1, offset: after.texts.last.length);
+    }
+    final next = _new[match.index];
+    if (!match.same) return (chapter: next.chapter, offset: next.start);
+    final within = (offset - old.start).clamp(
+      0,
+      after.texts[next.chapter].length - next.start,
+    );
+    // The end of a chapter may now be the middle of one.
+    return (chapter: next.chapter, offset: next.start + within);
+  }
+}
+
 class _ChainedRebase implements ReaderAnchorMap {
   final ReaderAnchorMap first, second;
   _ChainedRebase(this.first, this.second);
@@ -241,6 +351,20 @@ class _ChainedRebase implements ReaderAnchorMap {
   ({int chapter, int offset}) at(int chapter, int offset) {
     final middle = first.at(chapter, offset);
     return second.at(middle.chapter, middle.offset);
+  }
+}
+
+/// The book as [layout] showed it. A book that layout could not open has no
+/// places counted in it: saved ones came from another device and stay.
+Future<ReaderDocument> _former(
+  Future<ReaderDocument> Function(int layout) load,
+  int layout,
+  ReaderDocument next,
+) async {
+  try {
+    return await load(layout);
+  } on FormatException {
+    return next;
   }
 }
 
@@ -281,7 +405,7 @@ Future<void> migrateReaderLayout(
   if (hasData) {
     final layout2 = from >= 3
         ? (sourceLayout != null
-              ? await sourceLayout(from)
+              ? await _former(sourceLayout, from, next)
               : prior == null
               ? next
               : await prior())
@@ -291,10 +415,17 @@ Future<void> migrateReaderLayout(
         if (layout2.texts.join() == next.texts.join()) {
           split = ReaderLinearRebase(layout2, next);
         } else {
-          try {
-            split = ReaderParagraphRebase(layout2, next);
-          } on StateError {
-            split = ReaderSpacingRebase(layout2, next);
+          for (final rebase in [
+            ReaderParagraphRebase.new,
+            ReaderSpacingRebase.new,
+            ReaderChangedRebase.new,
+          ]) {
+            try {
+              split = rebase(layout2, next);
+              break;
+            } on StateError {
+              continue;
+            }
           }
         }
       } on StateError {

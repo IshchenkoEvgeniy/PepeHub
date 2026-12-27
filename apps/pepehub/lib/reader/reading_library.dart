@@ -14,7 +14,7 @@ import '../data/repository.dart';
 import '../media/asset_store.dart';
 import '../media/verified_stream_copy.dart';
 import 'book_formats.dart';
-import 'epub.dart' show EpubBook;
+import 'epub.dart' show EpubBook, indexedBookPictures;
 import 'reader_layout.dart';
 import 'reader_rebase.dart';
 import 'text_book.dart';
@@ -52,7 +52,7 @@ _parseIndexedText(
     throw StateError('Файл изменился. Обновите папку книг.');
   }
   return (
-    book: parseTextBook(bytes, name),
+    book: parseTextBook(bytes, name, pictureBytes: indexedBookPictures),
     previous: refreshTxt && sourceLayout != currentBookLayout
         ? parseTextBook(
             bytes,

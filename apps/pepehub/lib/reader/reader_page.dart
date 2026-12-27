@@ -30,7 +30,6 @@ import '../ui/reading_statistics_page.dart';
 import 'epub.dart';
 import 'reader_resources.dart';
 import 'reader_rebase.dart';
-import 'book_formats.dart';
 import 'reader_layout_frame.dart';
 import 'reader_shortcuts.dart';
 import 'reader_progress_panel.dart';
@@ -348,19 +347,13 @@ class _ReaderPageState extends State<ReaderPage>
 
       final parsed = widget.suppliedDocument ?? await load();
       if (widget.suppliedDocument == null) {
-        final format = bookFormat(asset.filename);
         await migrateReaderLayout(
           library,
           asset.hash,
           parsed,
           () => load(legacy: true, layout: 2),
-          previous: const ['fb2', 'txt', 'rtf'].contains(format)
-              ? () => load(layout: 2)
-              : null,
-          prior: format == 'txt' ? () => load(layout: 3) : null,
-          sourceLayout: const ['txt', 'rtf'].contains(format)
-              ? (layout) => load(layout: layout)
-              : null,
+          previous: () => load(layout: 2),
+          sourceLayout: (layout) => load(layout: layout),
         );
       }
       final raw = await widget.repository.meta(positionKey);

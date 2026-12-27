@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -46,7 +47,13 @@ class BookArchive {
       entries[name] = entry;
     }
   }
-  Uint8List read(String name, {int limit = 16 * 1024 * 1024}) {
+
+  /// Pictures are not [counted] in the limit for text: they have their own.
+  Uint8List read(
+    String name, {
+    int limit = 16 * 1024 * 1024,
+    bool counted = true,
+  }) {
     final entry = entries[name];
     if (entry == null || entry.file == null || entry.uncompressedSize > limit) {
       throw FormatException('Нет раздела $name или превышен лимит');
@@ -63,8 +70,8 @@ class BookArchive {
       output.add(input.toUint8List());
     }
     final bytes = output.bytes.takeBytes();
-    decoded += bytes.length;
-    if (decoded > 32 * 1024 * 1024 ||
+    if (counted) decoded += bytes.length;
+    if (decoded > math.max(32 * 1024 * 1024, limit) ||
         bytes.length != entry.uncompressedSize ||
         getCrc32(bytes) != entry.crc32) {
       throw const FormatException('Повреждённый или слишком большой ZIP');

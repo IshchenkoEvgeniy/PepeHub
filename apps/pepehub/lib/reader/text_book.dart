@@ -3,7 +3,6 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:typed_data';
 
-import 'package:enough_convert/enough_convert.dart';
 import 'package:crypto/crypto.dart';
 import 'package:html/dom.dart' as dom;
 import 'package:html/parser.dart' as html;
@@ -13,6 +12,7 @@ import 'package:xml/xml.dart';
 
 import '../audio/audio_folder.dart';
 import 'book_archive.dart';
+import 'book_encodings.dart';
 import 'book_formats.dart';
 import 'epub.dart';
 import 'rtf.dart';
@@ -25,7 +25,9 @@ import 'rtf.dart';
 /// 6: single-line TXT paragraphs keep their original separator and exact text.
 /// 7: require indentation to distinguish single-line paragraphs from hard wraps.
 /// 8: RTF paragraphs ended by a backslash at the end of a line.
-const currentBookLayout = 8;
+/// 9: EPUB pages with self-closed tags; FB2 tables; DOCX frames once and
+/// chapters by headings.
+const currentBookLayout = 9;
 
 Future<EpubBook> loadTextBook(
   String path,
@@ -75,13 +77,13 @@ Future<EpubBook> _loadTextBook(
       final relative = bookResourcePath(p.basename(path), href);
       if (relative == null ||
           localImages.containsKey(href) ||
-          localImages.length >= 64) {
+          localImages.length >= maxChapterPictures) {
         continue;
       }
       final resource = File(p.join(p.dirname(path), relative));
       if (!resource.existsSync()) continue;
       final size = resource.lengthSync();
-      if (size > 4 * 1024 * 1024 || total + size > 12 * 1024 * 1024) continue;
+      if (size > maxBookPicture || total + size > maxBookPictures) continue;
       total += size;
       localImages[href] = resource.readAsBytesSync();
     }
@@ -148,34 +150,10 @@ String decodeBookText(Uint8List bytes) {
     final declared = RegExp('(?:encoding|charset)\\s*=\\s*["\']?([a-z0-9_-]+)')
         .firstMatch(prefix)
         ?.group(1);
-    result = switch (declared) {
-      'windows-1251' || 'cp1251' => const Windows1251Codec().decode(bytes),
-      'windows-1252' || 'cp1252' => const Windows1252Codec().decode(bytes),
-      'koi8-r' => const Koi8rCodec().decode(bytes),
-      'koi8-u' => const Koi8uCodec().decode(bytes),
-      null ||
-      'utf-8' ||
-      'utf8' ||
-      'us-ascii' => _utf8OrCyrillic(bytes, allowFallback: declared == null),
-      _ => throw FormatException(
-        'Неподдерживаемая кодировка $declared. Сохраните книгу в UTF-8.',
-      ),
-    };
+    result = decodeDeclaredText(bytes, declared);
   }
   result = result.replaceFirst(RegExp('^\uFEFF'), '');
-  if (RegExp(r'[\x00-\x08\x0b\x0c\x0e-\x1f]').hasMatch(result)) {
-    throw const FormatException('Файл содержит двоичные данные');
-  }
-  return result;
-}
-
-String _utf8OrCyrillic(Uint8List bytes, {required bool allowFallback}) {
-  try {
-    return utf8.decode(bytes);
-  } on FormatException {
-    if (!allowFallback) rethrow;
-    return const Windows1251Codec().decode(bytes);
-  }
+  return dropControlCharacters(result);
 }
 
 List<String> htmlParagraphs(
@@ -270,6 +248,150 @@ XmlDocument _xml(Uint8List bytes) {
   return XmlDocument.parse(source);
 }
 
+typedef _DocxBlock = ({
+  String text,
+  int? level,
+  List<BookMarkup> markup,
+  List<BookIllustration> images,
+});
+
+/// Word writes a drawing twice: for itself and, as a fallback, for old
+/// versions. Only one of them is content.
+bool _docxFallback(XmlElement e) =>
+    e.name.local == 'Fallback' &&
+    (e.parentElement?.childElements.any((s) => s.name.local == 'Choice') ??
+        false);
+
+/// Paragraphs in reading order; the text of a frame follows the paragraph
+/// that holds the frame.
+Iterable<XmlElement> _docxParagraphs(XmlElement node, int layout) sync* {
+  if (layout < 9) {
+    yield* node.descendants.whereType<XmlElement>().where(
+      (e) => e.name.local == 'p',
+    );
+    return;
+  }
+  for (final child in node.childElements) {
+    if (_docxFallback(child)) continue;
+    if (child.name.local == 'p') yield child;
+    yield* _docxParagraphs(child, layout);
+  }
+}
+
+/// What belongs to [node] itself, without the paragraphs of its frames.
+Iterable<XmlElement> _docxOwn(XmlElement node) sync* {
+  for (final child in node.childElements) {
+    if (child.name.local == 'p' || _docxFallback(child)) continue;
+    yield child;
+    yield* _docxOwn(child);
+  }
+}
+
+/// Heading levels by style id. Word translates ids («1» in a Russian one) but
+/// keeps the name «heading 1»; own styles inherit it.
+Map<String, int> _docxHeadings(BookArchive zip) {
+  if (!zip.entries.containsKey('word/styles.xml')) return const {};
+  final own = <String, int>{}, parents = <String, String>{};
+  try {
+    for (final style in _xml(
+      zip.read('word/styles.xml'),
+    ).descendants.whereType<XmlElement>()) {
+      if (style.name.local != 'style') continue;
+      String? value(XmlElement? e, String name) =>
+          e?.attributes.where((a) => a.name.local == name).firstOrNull?.value;
+      final id = value(style, 'styleId');
+      if (id == null) continue;
+      XmlElement? child(String name) =>
+          style.childElements.where((e) => e.name.local == name).firstOrNull;
+      final level = RegExp(
+        r'^heading ([1-6])$',
+        caseSensitive: false,
+      ).firstMatch(value(child('name'), 'val') ?? '');
+      if (level != null) own[id] = int.parse(level.group(1)!);
+      final parent = value(child('basedOn'), 'val');
+      if (parent != null) parents[id] = parent;
+    }
+  } on FormatException {
+    // Styles are optional: the text is still readable.
+    return const {};
+  }
+  final result = {...own};
+  for (final id in parents.keys) {
+    var at = id;
+    for (var depth = 0; depth < 16 && !own.containsKey(at); depth++) {
+      at = parents[at] ?? '';
+    }
+    if (own[at] case final level?) result[id] = level;
+  }
+  return result;
+}
+
+/// Splits the document at its highest heading level used more than once.
+List<EpubChapter> _docxChapters(
+  List<_DocxBlock> blocks,
+  String title, {
+  required bool split,
+}) {
+  final counts = <int, int>{};
+  for (final block in blocks) {
+    if (block.level case final level?) {
+      counts[level] = (counts[level] ?? 0) + 1;
+    }
+  }
+  final levels = counts.keys.toList()..sort();
+  final top = !split
+      ? null
+      : levels.where((l) => counts[l]! > 1).firstOrNull ?? levels.firstOrNull;
+  final result = <EpubChapter>[];
+  var label = title;
+  var paragraphs = <String>[], markup = <BookMarkup>[];
+  var images = <BookIllustration>[];
+  var start = 0;
+  void flush() {
+    if (paragraphs.isEmpty) return;
+    result.add(
+      EpubChapter(
+        'section-${result.length}',
+        label,
+        paragraphs,
+        markup: markup,
+        illustrations: images,
+      ),
+    );
+    paragraphs = [];
+    markup = [];
+    images = [];
+    start = 0;
+  }
+
+  for (final block in blocks) {
+    if (top != null && block.level != null && block.level! <= top) {
+      flush();
+      label = block.text.length > 200
+          ? '${block.text.substring(0, 199)}…'
+          : block.text;
+    }
+    for (final image in block.images) {
+      images.add(BookIllustration(image.label, image.bytes, offset: start));
+    }
+    if (block.text.isEmpty) continue;
+    paragraphs.add(block.text);
+    markup.addAll([
+      for (final m in block.markup)
+        BookMarkup(
+          start + m.start,
+          start + m.end,
+          bold: m.bold,
+          italic: m.italic,
+          heading: m.heading,
+        ),
+    ]);
+    start += block.text.length + 2;
+  }
+  flush();
+  return result;
+}
+
 EpubBook parseTextBook(
   Uint8List bytes,
   String filename, {
@@ -278,6 +400,7 @@ EpubBook parseTextBook(
   int layout = currentBookLayout,
   dom.Document? parsedHtml,
   String? preparedHtml,
+  int pictureBytes = maxBookPictures,
 }) {
   if (bytes.isEmpty || bytes.length > 64 * 1024 * 1024) {
     throw const FormatException('Недопустимый размер книги');
@@ -288,7 +411,12 @@ EpubBook parseTextBook(
     throw const FormatException('Текстовый файл превышает 16 МБ');
   }
   if (format == 'epub') {
-    return parseEpub(bytes, legacyProjection: legacyProjection);
+    return parseEpub(
+      bytes,
+      legacyProjection: legacyProjection,
+      closeEmptyTags: layout >= 9,
+      pictureBytes: pictureBytes,
+    );
   }
   var title = p.basenameWithoutExtension(filename);
   final authors = <String>[];
@@ -318,6 +446,7 @@ EpubBook parseTextBook(
   }
 
   if (format == 'fb2') {
+    final tables = layout >= 9;
     if (filename.toLowerCase().endsWith('.zip')) {
       final zip = BookArchive(bytes);
       final matches = zip.entries.keys
@@ -326,7 +455,7 @@ EpubBook parseTextBook(
       if (matches.length != 1) {
         throw const FormatException('FB2.ZIP должен содержать одну книгу FB2');
       }
-      bytes = zip.read(matches.single);
+      bytes = zip.read(matches.single, limit: 64 * 1024 * 1024);
     }
     final doc = _xml(bytes);
     if (doc.rootElement.name.local != 'FictionBook') {
@@ -468,15 +597,23 @@ EpubBook parseTextBook(
       void indexParagraphs(XmlElement node) {
         if (node.name.local == 'image') imageOffsets[node] = paragraphOffset;
         if (const {
-          'p',
-          'v',
-          'subtitle',
-          'text-author',
-        }.contains(node.name.local)) {
-          final normalized = collapseBookWhitespace(node.innerText).trim();
+              'p',
+              'v',
+              'subtitle',
+              'text-author',
+            }.contains(node.name.local) ||
+            tables && node.name.local == 'tr') {
+          final normalized = _fbBlockText(node);
           if (normalized.isEmpty) return;
           final prefix = StringBuffer();
           void walk(XmlNode child) {
+            if (child is XmlElement && child.name.local == 'tr') {
+              for (final (i, cell) in child.childElements.indexed) {
+                if (i > 0) prefix.write(_fbCellGap);
+                walk(cell);
+              }
+              return;
+            }
             if (child is XmlText) {
               prefix.write(child.value);
               return;
@@ -533,7 +670,7 @@ EpubBook parseTextBook(
             (e.getAttribute('type') == 'note' || noteBody || noteId) &&
             footnotes.length < 2048) {
           final label = collapseBookWhitespace(e.innerText).trim();
-          final content = _fbParagraphs(target).join('\n\n');
+          final content = _fbParagraphs(target, tables: tables).join('\n\n');
           final start = anchors[e] ?? -1;
           if (start >= 0 && content.isNotEmpty && content.length <= 32000) {
             if (start + label.length <= text.length &&
@@ -546,16 +683,16 @@ EpubBook parseTextBook(
         }
         if (e.name.local == 'image' &&
             target.name.local == 'binary' &&
-            illustrations.length < 64 &&
+            illustrations.length < maxChapterPictures &&
             seenImages.add(id)) {
           if (!images.containsKey(id) &&
-              target.innerText.length < 6 * 1024 * 1024 &&
-              imageBytes < 12 * 1024 * 1024) {
+              target.innerText.length < maxBookPicture * 3 ~/ 2 &&
+              imageBytes < pictureBytes) {
             try {
               final bytes = base64Decode(
                 target.innerText.replaceAll(RegExp(r'\s'), ''),
               );
-              if (imageBytes + bytes.length <= 12 * 1024 * 1024) {
+              if (imageBytes + bytes.length <= pictureBytes) {
                 images[id] = bytes;
                 imageBytes += bytes.length;
               }
@@ -619,7 +756,7 @@ EpubBook parseTextBook(
               heading == null || heading.isEmpty
                   ? 'Раздел ${chapters.length + 1}'
                   : heading,
-              _fbParagraphs(node),
+              _fbParagraphs(node, tables: tables),
             );
             attachResources(
               node.childElements.toList(),
@@ -627,7 +764,7 @@ EpubBook parseTextBook(
               before,
             );
           } else {
-            loose.addAll(_fbParagraphs(node));
+            loose.addAll(_fbParagraphs(node, tables: tables));
           }
         }
         chapter(sections.isEmpty ? title : 'Примечания', loose);
@@ -636,7 +773,9 @@ EpubBook parseTextBook(
       // Paragraphs keep their document order; only chapter boundaries differ
       // from layout 2, so saved anchors can be rebased paragraph by paragraph.
       void emit(String label, List<XmlElement> nodes) {
-        final paragraphs = [for (final node in nodes) ..._fbParagraphs(node)];
+        final paragraphs = [
+          for (final node in nodes) ..._fbParagraphs(node, tables: tables),
+        ];
         if (paragraphs.isEmpty) return;
         final before = chapters.length;
         chapter(label, paragraphs);
@@ -747,9 +886,6 @@ EpubBook parseTextBook(
         /* Optional thumbnail. */
       }
     }
-    final paragraphs = <String>[];
-    final rich = <BookMarkup>[];
-    final illustrations = <BookIllustration>[];
     final relationships = <String, String>{};
     if (zip.entries.containsKey('word/_rels/document.xml.rels')) {
       for (final e in _xml(
@@ -763,15 +899,15 @@ EpubBook parseTextBook(
         }
       }
     }
-    var illustrationBytes = 0;
-    var paragraphStart = 0;
-    for (final para in doc.descendants.whereType<XmlElement>().where(
-      (e) => e.name.local == 'p',
-    )) {
-      final buffer = StringBuffer();
-      for (final image in para.descendants.whereType<XmlElement>().where(
-        (e) => e.name.local == 'blip',
-      )) {
+    final headings = layout >= 9 ? _docxHeadings(zip) : const <String, int>{};
+    final blocks = <_DocxBlock>[];
+    var illustrationBytes = 0, pictures = 0;
+    for (final para in _docxParagraphs(doc.rootElement, layout)) {
+      final content = layout >= 9
+          ? _docxOwn(para).toList()
+          : para.descendants.whereType<XmlElement>().toList();
+      final images = <BookIllustration>[];
+      for (final image in content.where((e) => e.name.local == 'blip')) {
         final id = image.attributes
             .where((a) => a.name.local == 'embed')
             .firstOrNull
@@ -782,101 +918,78 @@ EpubBook parseTextBook(
             : bookResourcePath('word/document.xml', target);
         if (path == null ||
             !zip.entries.containsKey(path) ||
-            illustrations.length >= 64) {
+            pictures >= maxChapterPictures ||
+            illustrationBytes + zip.entries[path]!.uncompressedSize >
+                pictureBytes) {
           continue;
         }
         try {
-          final bytes = zip.read(path, limit: 4 * 1024 * 1024);
-          if (illustrationBytes + bytes.length > 12 * 1024 * 1024) continue;
+          final bytes = zip.read(path, limit: maxBookPicture, counted: false);
           illustrationBytes += bytes.length;
-          illustrations.add(
-            BookIllustration(
-              'Иллюстрация ${illustrations.length + 1}',
-              bytes,
-              offset: paragraphStart,
-            ),
-          );
+          images.add(BookIllustration('Иллюстрация ${++pictures}', bytes));
         } on FormatException {
           /* Unsupported optional image. */
         }
       }
-      for (final e in para.descendants.whereType<XmlElement>()) {
+      final buffer = StringBuffer();
+      for (final e in content) {
         if (e.name.local == 't') buffer.write(e.innerText);
         if (const {'tab', 'br', 'cr'}.contains(e.name.local)) buffer.write(' ');
       }
       final text = buffer.toString().trim();
+      final markup = <BookMarkup>[];
+      int? level;
       if (text.isNotEmpty) {
-        paragraphs.add(text);
-        final headingStyle = para.descendants
-            .whereType<XmlElement>()
-            .where((e) => e.name.local == 'pStyle')
-            .firstOrNull;
-        final headingName =
-            headingStyle?.attributes
+        final style =
+            content
+                .where((e) => e.name.local == 'pStyle')
+                .firstOrNull
+                ?.attributes
                 .where((a) => a.name.local == 'val')
                 .firstOrNull
                 ?.value ??
             '';
-        final heading = RegExp(
+        final named = RegExp(
           r'heading([1-6])',
           caseSensitive: false,
-        ).firstMatch(headingName);
-        if (heading != null) {
-          rich.add(
-            BookMarkup(
-              paragraphStart,
-              paragraphStart + text.length,
-              heading: int.parse(heading.group(1)!),
-            ),
-          );
+        ).firstMatch(style);
+        level =
+            headings[style] ??
+            (named == null ? null : int.parse(named.group(1)!));
+        if (level != null) {
+          markup.add(BookMarkup(0, text.length, heading: level));
         }
         var cursor = 0;
-        for (final run in para.descendants.whereType<XmlElement>().where(
-          (e) => e.name.local == 'r',
-        )) {
-          final value = run.descendants
-              .whereType<XmlElement>()
+        for (final run in content.where((e) => e.name.local == 'r')) {
+          final parts = layout >= 9
+              ? _docxOwn(run).toList()
+              : run.descendants.whereType<XmlElement>().toList();
+          final value = parts
               .where((e) => e.name.local == 't')
               .map((e) => e.innerText)
               .join();
           final at = text.indexOf(value, cursor);
           if (value.isEmpty || at < 0) continue;
           cursor = at + value.length;
-          bool enabled(String name) =>
-              run.descendants.whereType<XmlElement>().any(
-                (e) =>
-                    e.name.local == name &&
-                    !e.attributes.any(
-                      (a) =>
-                          a.name.local == 'val' &&
-                          const {'0', 'false', 'off'}.contains(a.value),
-                    ),
-              );
-          rich.add(
-            BookMarkup(
-              paragraphStart + at,
-              paragraphStart + cursor,
-              bold: enabled('b'),
-              italic: enabled('i'),
-            ),
+          bool enabled(String name) => parts.any(
+            (e) =>
+                e.name.local == name &&
+                !e.attributes.any(
+                  (a) =>
+                      a.name.local == 'val' &&
+                      const {'0', 'false', 'off'}.contains(a.value),
+                ),
+          );
+          markup.add(
+            BookMarkup(at, cursor, bold: enabled('b'), italic: enabled('i')),
           );
         }
-        paragraphStart += text.length + 2;
+      }
+      if (text.isNotEmpty || images.isNotEmpty) {
+        blocks.add((text: text, level: level, markup: markup, images: images));
       }
     }
-    chapter(title, paragraphs);
-    if (chapters.isNotEmpty) {
-      final previous = chapters.removeLast();
-      chapters.add(
-        EpubChapter(
-          previous.path,
-          previous.title,
-          previous.paragraphs,
-          markup: rich,
-          illustrations: illustrations,
-        ),
-      );
-    }
+    chapters.addAll(_docxChapters(blocks, title, split: layout >= 9));
   } else if (format == 'html' || format == 'md') {
     var source = preparedHtml ?? decodeBookText(bytes);
     if (format == 'md' && preparedHtml == null) {
@@ -949,7 +1062,7 @@ EpubBook parseTextBook(
         }
         if (node is dom.Element &&
             node.localName == 'img' &&
-            pictures.length < 64) {
+            pictures.length < maxChapterPictures) {
           final src = node.attributes['src'] ?? '';
           Uint8List? image = localImages[src];
           if (src.startsWith('data:image/')) {
@@ -960,8 +1073,8 @@ EpubBook parseTextBook(
             }
           }
           if (image != null &&
-              image.length <= 4 * 1024 * 1024 &&
-              total + image.length <= 12 * 1024 * 1024) {
+              image.length <= maxBookPicture &&
+              total + image.length <= pictureBytes) {
             total += image.length;
             pictures.add(
               BookIllustration(
@@ -1183,14 +1296,23 @@ String? _fbTitle(XmlElement node) {
   return text.length > 200 ? '${text.substring(0, 199)}…' : text;
 }
 
-List<String> _fbParagraphs(XmlElement root) {
+const _fbCellGap = '  │  ';
+
+String _fbBlockText(XmlElement e) => collapseBookWhitespace(
+  e.name.local == 'tr'
+      ? e.childElements.map((cell) => cell.innerText).join(_fbCellGap)
+      : e.innerText,
+).trim();
+
+List<String> _fbParagraphs(XmlElement root, {bool tables = true}) {
   final output = <String>[];
   void visit(XmlElement e, int depth) {
     if (depth > 256) {
       throw const FormatException('Слишком глубокая структура FB2');
     }
-    if (const {'p', 'v', 'subtitle', 'text-author'}.contains(e.name.local)) {
-      final text = collapseBookWhitespace(e.innerText).trim();
+    if (const {'p', 'v', 'subtitle', 'text-author'}.contains(e.name.local) ||
+        tables && e.name.local == 'tr') {
+      final text = _fbBlockText(e);
       if (text.isNotEmpty) output.add(text);
     } else {
       for (final child in e.childElements) {

@@ -95,6 +95,47 @@ class BookIllustration {
   const BookIllustration(this.label, this.bytes, {this.offset = 0});
 }
 
+/// Pictures of one book, one picture and one chapter. A book is at most 64 MB
+/// itself, so its own pictures fit; the limits stop an unpacking bomb.
+const maxBookPictures = 64 * 1024 * 1024;
+const maxBookPicture = 16 * 1024 * 1024;
+const maxChapterPictures = 512;
+
+/// The shelf needs the text and the cover; pictures only prove that a book
+/// made of them is not empty.
+const indexedBookPictures = 12 * 1024 * 1024;
+
+final _emptyTag = RegExp(
+  '<([A-Za-z][A-Za-z0-9:._-]*)((?:[^<>"\']|"[^"]*"|\'[^\']*\')*)/>',
+);
+const _voidTags = {
+  'area',
+  'base',
+  'br',
+  'col',
+  'embed',
+  'hr',
+  'img',
+  'input',
+  'link',
+  'meta',
+  'param',
+  'source',
+  'track',
+  'wbr',
+};
+
+/// XHTML may close any tag in place. An HTML parser takes «<title/>» for an
+/// opening tag and puts the whole page inside it.
+String _closeEmptyTags(String source) => !source.contains('/>')
+    ? source
+    : source.replaceAllMapped(
+        _emptyTag,
+        (m) => _voidTags.contains(m[1]!.toLowerCase())
+            ? m[0]!
+            : '<${m[1]}${m[2]}></${m[1]}>',
+      );
+
 /// Resolve only resources inside the archive, never filesystem/network paths.
 String? bookResourcePath(String base, String href) {
   final uri = Uri.tryParse(href);
@@ -200,7 +241,17 @@ class _LimitedBytes implements Sink<List<int>> {
 }
 
 /// EPUB text with bounded local resources. Never extracts archive paths or loads remote resources.
-EpubBook parseEpub(Uint8List bytes, {bool legacyProjection = false}) {
+///
+/// [closeEmptyTags] is off for layouts before 9, which lost the text after
+/// «<title/>»; saved places of those layouts are read with it off.
+EpubBook parseEpub(
+  Uint8List bytes, {
+  bool legacyProjection = false,
+  bool closeEmptyTags = true,
+  int pictureBytes = maxBookPictures,
+}) {
+  dom.Document page(String source) =>
+      html.parse(closeEmptyTags ? _closeEmptyTags(source) : source);
   if (bytes.length > 64 * 1024 * 1024) {
     throw const FormatException('EPUB превышает 64 МБ');
   }
@@ -235,7 +286,7 @@ EpubBook parseEpub(Uint8List bytes, {bool legacyProjection = false}) {
     if (entry == null || entry.file == null) {
       throw FormatException('В EPUB отсутствует $name');
     }
-    const limit = 4 * 1024 * 1024;
+    final limit = picture ? maxBookPicture : 4 * 1024 * 1024;
     final counts = !picture && !counted.contains(name);
     if (entry.uncompressedSize > limit ||
         counts && decoded + entry.uncompressedSize > 32 * 1024 * 1024) {
@@ -423,8 +474,7 @@ EpubBook parseEpub(Uint8List bytes, {bool legacyProjection = false}) {
   Uint8List? artwork(String path) {
     if (resourceCache.containsKey(path)) return resourceCache[path];
     // Asked before unpacking: what is not shown costs nothing.
-    if (resourceBytes + (files[path]?.uncompressedSize ?? 0) >
-        12 * 1024 * 1024) {
+    if (resourceBytes + (files[path]?.uncompressedSize ?? 0) > pictureBytes) {
       return null;
     }
     try {
@@ -463,7 +513,7 @@ EpubBook parseEpub(Uint8List bytes, {bool legacyProjection = false}) {
     if (mediaType != 'application/xhtml+xml' && mediaType != 'text/html') {
       continue;
     }
-    final document = html.parse(read(path));
+    final document = page(read(path));
     if (legacyProjection) {
       for (final node in document.querySelectorAll('svg,nav')) {
         node.remove();
@@ -528,7 +578,7 @@ EpubBook parseEpub(Uint8List bytes, {bool legacyProjection = false}) {
       }
       if (node is dom.Element &&
           (tag == 'img' || tag == 'image') &&
-          illustrations.length < 64) {
+          illustrations.length < maxChapterPictures) {
         final target = bookResourcePath(
           path,
           node.attributes['src'] ??
@@ -619,7 +669,7 @@ EpubBook parseEpub(Uint8List bytes, {bool legacyProjection = false}) {
       try {
         final target = footnoteTargets.putIfAbsent(
           targetPath,
-          () => html.parse(read(targetPath)),
+          () => page(read(targetPath)),
         );
         if (footnoteTargets.length > 8) {
           footnoteTargets.remove(footnoteTargets.keys.first);

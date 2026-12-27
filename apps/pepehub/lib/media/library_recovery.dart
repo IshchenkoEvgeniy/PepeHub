@@ -137,6 +137,10 @@ Future<void> _restoreFileState(
   if (book['pdfPage'] case final String page when int.tryParse(page) != null) {
     await setIfAbsent('pdf:$hash', page);
   }
+  if (book['layout'] case final String layout
+      when int.tryParse(layout) != null) {
+    await setIfAbsent('reader-layout-version:$hash', layout);
+  }
   if (book['pdfView'] case final Map view when view.isNotEmpty) {
     await setIfAbsent('pdf-view:$hash', jsonEncode(view));
   }

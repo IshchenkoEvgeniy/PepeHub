@@ -218,8 +218,9 @@ void applyBookCss(dom.Document document, Iterable<String> stylesheets) {
           node.attributes['style'] =
               '$declarations;${node.attributes['style'] ?? ''}';
         }
-      } on FormatException {
-        /* Unsupported selector. */
+      } catch (_) {
+        // «a:hover», «p:nth-of-type(2)»: the selector engine throws errors of
+        // several kinds. One rule less must not cost the reader the book.
       }
     }
   }

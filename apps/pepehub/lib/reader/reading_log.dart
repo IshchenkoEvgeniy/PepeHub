@@ -21,6 +21,7 @@ const _hashStatePrefixes = [
   'reading-index',
   'pdf',
   'pdf-view',
+  'reader-layout-version',
 ];
 
 // Recovery logs retain original events and index fields. Only the selected
@@ -90,6 +91,8 @@ String _encodePacket(Map<String, dynamic> packet, {bool onlyRead = false}) {
             // A plain page number (legacy key); the position is in 'reader'.
             'pdfPage': metadata['pdf:$hash'],
             'pdfView': value('pdf-view:$hash'),
+            // Positions, notes and bookmarks count in this text layout.
+            'layout': metadata['reader-layout-version:$hash'],
             'prefs': value('reading-book:$id'),
             'bookmarks': bookmarks[hash] ?? const <String, Object?>{},
             'notes': notes[hash] ?? const <Object?>[],

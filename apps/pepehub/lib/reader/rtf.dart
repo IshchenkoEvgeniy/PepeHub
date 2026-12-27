@@ -17,7 +17,12 @@ String rtfText(
   final source = latin1.decode(bytes);
   if (!source.startsWith(r'{\rtf1')) throw const FormatException('Это не RTF');
   final output = StringBuffer();
-  final stack = <({bool skip, int uc, int cp, bool bold, bool italic})>[];
+  final stack =
+      <({bool skip, int uc, int cp, bool bold, bool italic, bool fonts})>[];
+  // A document of an English Windows declares 1252 and marks its Cyrillic
+  // with the character set of the font.
+  final fontPages = <int, int>{};
+  var fonts = false, ansi = 1252, font = 0, defaultFont = 0;
   var bold = false, italic = false;
   var skip = false, uc = 1, cp = 1252, fallback = 0, i = 0;
   String decode(int value) =>
@@ -66,7 +71,14 @@ String rtfText(
       if (stack.length >= 256) {
         throw const FormatException('Слишком глубокий RTF');
       }
-      stack.add((skip: skip, uc: uc, cp: cp, bold: bold, italic: italic));
+      stack.add((
+        skip: skip,
+        uc: uc,
+        cp: cp,
+        bold: bold,
+        italic: italic,
+        fonts: fonts,
+      ));
       continue;
     }
     if (ch == '}') {
@@ -77,6 +89,8 @@ String rtfText(
       cp = state.cp;
       bold = state.bold;
       italic = state.italic;
+      if (fonts && !state.fonts) cp = fontPages[defaultFont] ?? ansi;
+      fonts = state.fonts;
       continue;
     }
     if (stack.isEmpty) {
@@ -138,7 +152,18 @@ String rtfText(
     if (word == 'plain') {
       bold = false;
       italic = false;
+      cp = fontPages[defaultFont] ?? ansi;
     }
+    if (word == 'deff' && number != null) defaultFont = number;
+    if (word == 'fonttbl') fonts = true;
+    if (word == 'f' && number != null) {
+      if (fonts) {
+        font = number;
+      } else {
+        cp = fontPages[number] ?? ansi;
+      }
+    }
+    if (word == 'fcharset' && fonts && number == 204) fontPages[font] = 1251;
     if (destinations.contains(word)) {
       skip = true;
       continue;
@@ -156,7 +181,7 @@ String rtfText(
           'RTF: поддерживаются кодировки Windows-1251/1252 и Unicode',
         );
       }
-      cp = number!;
+      cp = ansi = number!;
     }
     if (word == 'uc') {
       if (number == null || number < 0 || number > 16) {
