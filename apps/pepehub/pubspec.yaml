@@ -54,6 +54,7 @@ flutter:
     - assets/pets/rooms/
     - assets/pets/icons/
     - assets/pets/decor/
+    - assets/changelog.json
     - assets/reminders/windows-reminder.ps1
     - assets/fonts/Lora-OFL.txt
     - assets/fonts/Manrope-OFL.txt

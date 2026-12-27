@@ -256,8 +256,21 @@ try {
     }
     $notes = [IO.File]::ReadAllText($NotesFile)
     if ($notes.Trim().Length -eq 0) { throw 'Заметки пустые.' }
-    if ($notes.Length -gt 8000) { throw "Заметки длиннее 8000 символов ($($notes.Length)). Сократите их." }
+    # Installed versions refuse an update with longer notes. The update window then
+    # gets a short text; the full one is in the app's history and on GitHub.
+    $feedNotesFile = $NotesFile
+    if ($notes.Length -gt 8000) {
+        $feedNotesFile = $NotesFile -replace '\.md$', '_SHORT.md'
+        if (-not (Test-Path -LiteralPath $feedNotesFile)) {
+            throw "Заметки длиннее 8000 символов ($($notes.Length)). Добавьте краткую версию для окна обновления: $feedNotesFile"
+        }
+        $feedLength = [IO.File]::ReadAllText($feedNotesFile).Trim().Length
+        if ($feedLength -eq 0 -or $feedLength -gt 7900) { throw "Краткие заметки должны быть от 1 до 7900 символов, сейчас $feedLength." }
+        Write-Note "Для окна обновления: $([IO.Path]::GetFileName($feedNotesFile)), $feedLength символов."
+    }
     Write-Note "Заметки: $([IO.Path]::GetFileName($NotesFile)), $($notes.Length) символов."
+    # The update window shows the notes of every version.
+    Invoke-Native 'История обновлений' 'node' @((Join-Path $PSScriptRoot 'changelog.ts'))
 
     # ------------------------------------------------------------------
     Write-Step 'Сборка Windows x64'
@@ -279,8 +292,9 @@ try {
 
     # ------------------------------------------------------------------
     Write-Step 'Упаковка и подпись'
-    Invoke-Script 'Подготовка пакетов' 'prepare-update.ps1' @('-NotesFile', $NotesFile)
+    Invoke-Script 'Подготовка пакетов' 'prepare-update.ps1' @('-NotesFile', $feedNotesFile)
     $output = Join-Path $releaseRoot "dist\online\$newVersion-$newBuild"
+    if ($feedNotesFile -ne $NotesFile) { Copy-Item -LiteralPath $NotesFile -Destination (Join-Path $output 'notes-full.md') -Force }
     Invoke-Native 'Подпись манифеста' 'node' @((Join-Path $PSScriptRoot 'publish-update.ts'))
     $catalog = [IO.File]::ReadAllText((Join-Path $output 'artifacts.json')) | ConvertFrom-Json
     $assets = @()
@@ -365,7 +379,7 @@ try {
         if ($includeChanges) {
             Get-Git @('add', '--all') | Out-Null
         } else {
-            Get-Git @('add', '--', $releasePubspec, $NotesFile) | Out-Null
+            Get-Git @('add', '--', $releasePubspec, $NotesFile, $feedNotesFile, (Join-Path $releaseApp 'assets\changelog.json')) | Out-Null
         }
         $staged = @(Get-Git @('diff', '--cached', '--name-only') | Where-Object { $_ })
         if ($staged.Count -eq 0) {

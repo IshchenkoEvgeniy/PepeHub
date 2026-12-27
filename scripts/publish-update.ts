@@ -137,7 +137,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     const notes = existsSync(path.join(directory, 'notes.md')) ? readFileSync(path.join(directory, 'notes.md'), 'utf8') : `Обновление PepeHub ${version[1]}, сборка ${version[2]}.`;
     const release = await createUpdateManifest(directory, notes, new Date(), undefined, process.argv.includes('--android-only'));
     console.log(`Signed update manifest ready: ${directory}`);
-    if (process.argv.includes('--publish')) await publish(directory, release, notes);
+    if (process.argv.includes('--publish')) {
+      // The page of the release has room for the full list.
+      const full = path.join(directory, 'notes-full.md');
+      await publish(directory, release, existsSync(full) ? readFileSync(full, 'utf8') : notes);
+    }
     else console.log('Nothing uploaded. Use --publish after reviewing the packages and notes.');
   } catch (error) { console.error(error instanceof Error ? describeError(error) : 'Release preparation failed'); process.exitCode = 1; }
 }

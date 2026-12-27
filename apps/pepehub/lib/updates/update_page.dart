@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../ui/audio_mini_player.dart';
 import '../ui/settings_components.dart';
+import 'changelog_page.dart';
 import 'update_service.dart';
 
 class UpdatePage extends StatelessWidget {
@@ -182,6 +183,20 @@ class UpdatePage extends StatelessWidget {
             title: Text(app == null ? 'PepeHub' : 'PepeHub ${app.version}'),
             subtitle: Text(_checked(context)),
           ),
+          SettingsLink(
+            title: 'История обновлений',
+            subtitle: 'Что изменилось в каждой версии',
+            icon: Icons.history,
+            onTap: () => Navigator.push<void>(
+              context,
+              MaterialPageRoute(
+                builder: (_) => ChangelogPage(
+                  installed: app?.version,
+                  available: asset == null ? null : release,
+                ),
+              ),
+            ),
+          ),
         ],
       ),
       if (phase == UpdatePhase.checking || phase == UpdatePhase.preparing)
@@ -225,7 +240,7 @@ class UpdatePage extends StatelessWidget {
                 children: [
                   Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
-                    child: Text(release.notes),
+                    child: ReleaseNotes(release.notes),
                   ),
                 ],
               ),
