@@ -114,23 +114,18 @@ extension _LibraryPageLibraryActions on _LibraryPageState {
       );
       if (!mounted || choice == null) return;
       if (choice == 'link') {
-        final id = await showDialog<String>(
-          context: context,
-          builder: (context) => SimpleDialog(
-            title: const Text('Карточка библиотеки'),
-            children: [
-              for (final entry in personalLibrary.entries.where(
-                (e) => e.state == 'synced' && e.sourceBookId == null,
-              ))
-                SimpleDialogOption(
-                  onPressed: () => Navigator.pop(context, entry.item.id),
-                  child: Text(
-                    '${entry.item.title}\n${entry.item.authors}\n${entry.item.path}',
-                  ),
-                ),
-            ],
-          ),
-        );
+        final id = await pickLibraryCard(context, [
+          for (final entry in personalLibrary.entries)
+            if (entry.state == 'synced' && entry.sourceBookId == null)
+              (
+                id: entry.item.id,
+                title: entry.item.title,
+                details: [
+                  if (entry.item.authors.isNotEmpty) entry.item.authors,
+                  entry.item.path,
+                ].join('\n'),
+              ),
+        ]);
         if (id != null && mounted) {
           final target = personalLibrary.entries
               .where((e) => e.item.id == id)

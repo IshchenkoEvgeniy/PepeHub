@@ -100,6 +100,7 @@ import '../library/personal_library.dart';
 import '../library/library_features.dart';
 import 'library_data_page.dart';
 import 'library_card_actions.dart';
+import 'library_card_picker.dart';
 import 'library_work_page.dart';
 import 'library_metadata_editor.dart';
 import '../diagnostics/user_message.dart';
@@ -976,13 +977,18 @@ class _LibraryPageState extends State<LibraryPage> {
 
   Future<void> _indexBooks(List<LocalAsset> files) async {
     setState(() => indexing = true);
+    // Covers appear in portions, without waiting for the whole queue.
+    final sinceShown = Stopwatch()..start();
     try {
       for (final file in files) {
         if (!mounted) break;
         _indexTried.add(file.hash);
         await readingLibrary.index(widget.assets!, file);
+        if (sinceShown.elapsed > const Duration(seconds: 5) && mounted) {
+          await _reload();
+          sinceShown.reset();
+        }
       }
-      if (mounted) await _reload();
     } catch (e) {
       if (mounted) {
         setState(() => message = 'Ошибка индексирования: ${describeError(e)}');
@@ -990,6 +996,8 @@ class _LibraryPageState extends State<LibraryPage> {
     } finally {
       if (mounted) setState(() => indexing = false);
     }
+    // Also picks up the books added while these were being read.
+    if (mounted) await _reload();
   }
 
   Map<String, dynamic> _textInfo(LibraryRecord b) {

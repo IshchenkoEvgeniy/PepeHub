@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 
 import '../audio/audio_folder.dart';
 import '../media/asset_store.dart';
+import '../storage/folder_files.dart';
 import 'reading_roots.dart';
 import 'reading_book_visibility.dart';
 
@@ -105,15 +106,12 @@ class ReadingBookActions {
       ).list()).any((r) => r.path == root && r.bookIds.contains(id))) {
         final current = files.first;
         if (root.startsWith('content:')) {
-          final folder = await rescanAudioFolder(root, books: true);
-          final source = folder.files
-              .where((f) => f.name == relative)
-              .firstOrNull;
-          if (source != null) {
-            result[source.path] = ReadingBookSource(
-              source.path,
+          final path = await _locate(root, relative);
+          if (path != null) {
+            result[path] = ReadingBookSource(
+              path,
               current.hash,
-              source.name,
+              relative,
               root,
             );
           }
@@ -133,6 +131,18 @@ class ReadingBookActions {
       }
     }
     return result.values.toList();
+  }
+
+  /// One file is looked up by its path: listing the whole folder for every
+  /// book took minutes when many were deleted.
+  Future<String?> _locate(String root, String relative) async {
+    try {
+      return await folderFileSystem(root).source(relative);
+    } on FormatException {
+      // Android allows names the common folder code does not.
+      final folder = await rescanAudioFolder(root, books: true);
+      return folder.files.where((f) => f.name == relative).firstOrNull?.path;
+    }
   }
 
   Future<bool> hasRegisteredFiles(String id) async =>

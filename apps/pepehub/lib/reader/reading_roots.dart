@@ -1,5 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:crypto/crypto.dart';
 import 'package:file_selector/file_selector.dart' show XFile;
@@ -253,9 +255,21 @@ class ReadingRoots {
       total: total,
       cancellable: true,
     );
+    // What has been read is kept in portions and on cancel: the next check
+    // goes on from there.
+    Future<void> saveCache() => assets.repository.setMeta(
+      cacheKey,
+      jsonEncode({...cached, ...nextCache}),
+    );
+    final sinceSaved = Stopwatch()..start();
     for (final (index, file) in folder.files.indexed) {
       // Hashing is the slow part; cancelling here leaves the library untouched.
+      if (progress?.cancelled == true) await saveCache();
       progress?.check();
+      if (sinceSaved.elapsed > const Duration(seconds: 15)) {
+        await saveCache();
+        sinceSaved.reset();
+      }
       if (progress != null && (index % 10 == 0 || index == total - 1)) {
         progress.update(done: index);
       }
@@ -263,6 +277,10 @@ class ReadingRoots {
         final format = bookFormat(file.name);
         final declaredSize = await file.length();
         final maxSize = (format == 'pdf' ? 256 : 64) * 1024 * 1024;
+        if (declaredSize > maxSize && _plainZip(file.name)) {
+          notBooks++;
+          continue;
+        }
         if (declaredSize > maxSize) {
           throw StateError('Недопустимый размер: ${file.name}');
         }
@@ -284,6 +302,11 @@ class ReadingRoots {
         }
         final hash = known != null
             ? known.hash
+            : file is FolderAudioFile && file is! SafAudioFile
+            ? await _hashInBackground(
+                file.path,
+                onRead: (bytes) => actualBytes = bytes,
+              )
             : (await sha256
                       .bind(
                         file.openRead().map((chunk) {
@@ -522,6 +545,27 @@ class ReadingRoots {
     );
   }
 
+  /// Reads a file off the interface thread.
+  static Future<String> _hashInBackground(
+    String path, {
+    required void Function(int bytes) onRead,
+  }) async {
+    final result = await Isolate.run(() async {
+      var bytes = 0;
+      final digest = await sha256
+          .bind(
+            File(path).openRead().map((chunk) {
+              bytes += chunk.length;
+              return chunk;
+            }),
+          )
+          .first;
+      return (hash: '$digest', bytes: bytes);
+    });
+    onRead(result.bytes);
+    return result.hash;
+  }
+
   static bool _plainZip(String name) {
     final lower = name.toLowerCase();
     return lower.endsWith('.zip') && !lower.endsWith('.fb2.zip');
@@ -529,9 +573,11 @@ class ReadingRoots {
 
   /// A plain ZIP is a book only when it packs a single FB2.
   static Future<bool> _holdsOneFb2(XFile file) async {
-    final bytes = await file.readAsBytes();
+    final data = BytesBuilder(copy: false);
+    // openRead also works for files of Android folders.
+    await file.openRead().forEach(data.add);
     try {
-      return BookArchive(bytes).entries.keys
+      return BookArchive(data.takeBytes()).entries.keys
               .where((name) => name.toLowerCase().endsWith('.fb2'))
               .length ==
           1;

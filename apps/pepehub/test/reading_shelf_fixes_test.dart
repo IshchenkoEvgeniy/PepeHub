@@ -174,6 +174,18 @@ void main() {
     });
   });
 
+  test('a huge archive is not reported as an unreadable book', () async {
+    await device((pc, folder) async {
+      final file = await File(p.join(folder, 'photos.zip'))
+          .open(mode: FileMode.write);
+      await file.truncate(65 * 1024 * 1024);
+      await file.close();
+      final root = await pc.scan();
+      expect(root.warnings, isEmpty);
+      expect(root.report!['unsupported'], 1);
+    });
+  });
+
   test('a book that could not be read is indexed at the next chance', () async {
     await device((pc, folder) async {
       await write(folder, 'a.txt', 'Книга с диска, который отключали.');
