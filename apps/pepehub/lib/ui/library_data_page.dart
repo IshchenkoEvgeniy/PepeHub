@@ -15,6 +15,7 @@ import 'drive_backup_section.dart';
 import '../library/library_service.dart';
 import '../storage/folder_files.dart';
 import 'pepe_widgets.dart';
+import 'pepehome_export_section.dart';
 import 'reading_roots_page.dart' show readableFolderPath;
 import 'settings_components.dart';
 import 'shelf_book_details.dart' show shelfDay;
@@ -882,6 +883,8 @@ class _LibraryDataPageState extends State<LibraryDataPage> {
       if (folder.enabled) _folderCard(palette) else _emptyFolder(palette),
       const SizedBox(height: 12),
       _syncHelp(palette),
+      const SizedBox(height: 16),
+      const PepeHomeExportSection(),
       const SizedBox(height: 16),
       PepeRow(
         breakpoint: 900,

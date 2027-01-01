@@ -16,6 +16,8 @@ import 'updates/update_page.dart';
 
 import 'diagnostics/error_log.dart';
 import 'diagnostics/user_message.dart';
+import 'backup/drive_backup_service.dart' show backupDeviceLabel;
+import 'export/pepehome_export_service.dart';
 import 'data/database.dart';
 import 'data/repository.dart';
 import 'media/asset_store.dart';
@@ -190,10 +192,17 @@ class _PepeHubAppState extends State<PepeHubApp> {
     VideoRepository(widget.repository),
     audio: widget.audio,
   );
+  late final pepeHome = PepeHomeExportService(
+    widget.repository,
+    deviceName: backupDeviceLabel(),
+    flush: widget.audio?.flushJournal,
+  );
   @override
   void initState() {
     super.initState();
     theme.load();
+    pepeHomeExportService.value = pepeHome;
+    unawaited(pepeHome.start());
     reminders.start();
     WidgetsBinding.instance.addPostFrameCallback((_) => reminders.check());
     updates.addListener(_updateNotice);
@@ -238,6 +247,10 @@ class _PepeHubAppState extends State<PepeHubApp> {
   @override
   void dispose() {
     widget.repository.externalChanges.removeListener(_externalChange);
+    if (pepeHomeExportService.value == pepeHome) {
+      pepeHomeExportService.value = null;
+    }
+    pepeHome.dispose();
     reminders.dispose();
     theme.dispose();
     updates.removeListener(_updateNotice);
