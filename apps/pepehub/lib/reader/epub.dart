@@ -257,7 +257,9 @@ EpubBook parseEpub(
   }
   final directory = ZipDirectory()..read(InputMemoryStream(bytes));
   if (directory.fileHeaders.isEmpty || directory.fileHeaders.length > 5000) {
-    throw const FormatException('Некорректный или слишком большой архив EPUB');
+    throw const FormatException(
+      'Файл повреждён, слишком большой или это не EPUB',
+    );
   }
   final files = <String, ZipFileHeader>{};
   var declared = 0;

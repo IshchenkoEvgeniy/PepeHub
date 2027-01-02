@@ -17,6 +17,7 @@ import 'reader_controls.dart';
 import 'reader_search.dart';
 import 'reader_bookmarks.dart';
 import 'reader_bookmarks_page.dart';
+import 'reader_leave_dialog.dart';
 import 'reader_contents.dart';
 import 'reader_viewport.dart';
 import '../vocabulary/vocabulary_editor.dart';
@@ -153,6 +154,15 @@ class _ReaderPageState extends State<ReaderPage>
   final moreSearchWorker = ReaderSearchWorker();
   bool savingBookmark = false;
   final history = <({int chapter, int offset})>[];
+
+  /// Where the text was being read before looking something up, and where that
+  /// jump landed. Reading on from there makes the new place the right one.
+  ({int chapter, int offset})? _readAt;
+  int _landed = 0;
+  int get _absolute => document!.starts[chapter] + offset;
+  num get _screen => viewportController.charsPerScreen.value ?? 1500;
+  bool get _lookingUp =>
+      _readAt != null && (_absolute - _landed).abs() < _screen * 2;
 
   /// Shown for a few seconds after a jump: the way back to where reading was.
   bool jumpHint = false;
@@ -753,6 +763,12 @@ class _ReaderPageState extends State<ReaderPage>
         viewportController.seek(
           wholeFlow ? _flowFor(document!).starts[c] + at : at,
         );
+    if (remember && !reading) {
+      if (!_lookingUp) _readAt = (chapter: chapter, offset: offset);
+      _landed = document!.starts[c] + at;
+    } else if (!reading && _readAt?.chapter == c && _readAt?.offset == at) {
+      _readAt = null;
+    }
     setState(() {
       if (remember) {
         history.add((chapter: chapter, offset: offset));
@@ -774,6 +790,35 @@ class _ReaderPageState extends State<ReaderPage>
     closing = true;
     debounce?.cancel();
     settledMoves.flush();
+    if (document != null && _lookingUp) {
+      final d = document!, from = _readAt!;
+      final before = d.starts[from.chapter] + from.offset;
+      // Nothing to lose at the very start or within the same screen.
+      if (before >= _screen && (before - _absolute).abs() >= _screen) {
+        await _pausePanel();
+        if (!mounted) return;
+        final back = await askReadingPlace(
+          context,
+          from: _placeLabel(d, from),
+          to: _placeLabel(d, (chapter: chapter, offset: offset)),
+        );
+        if (!mounted) return;
+        if (back == null) {
+          closing = false;
+          _resumePanel();
+          return;
+        }
+        if (back) {
+          final index = history.lastIndexOf(from);
+          if (index >= 0) history.removeRange(index, history.length);
+          _go(from.chapter, from.offset, remember: false);
+          debounce?.cancel();
+          chapter = from.chapter;
+          offset = from.offset;
+        }
+        _readAt = null;
+      }
+    }
     await _save();
     if (!mounted) return;
     if (saveError != null) {

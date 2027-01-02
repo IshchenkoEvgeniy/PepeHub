@@ -4,6 +4,7 @@ import 'package:drift/drift.dart' show Variable;
 
 import '../data/database_schema.dart';
 import '../data/repository.dart';
+import 'hidden_files.dart' show shownTitles;
 import '../reader/reading_book_visibility.dart';
 import '../reader/reading_state_move.dart';
 import 'purged_books.dart';
@@ -104,11 +105,16 @@ class BookTrash {
           ],
         )
         .get();
+    final titles = await shownTitles(repository, [
+      for (final row in rows) row.read<String>('id'),
+    ]);
     final books = [
       for (final row in rows)
         TrashedBook(
           row.read<String>('id'),
-          row.readNullable<String>('title') ?? 'Без названия',
+          titles[row.read<String>('id')] ??
+              row.readNullable<String>('title') ??
+              'Без названия',
           audio: row.read<int>('audio') == 1,
           hasSource: row.read<int>('has_source') == 1,
           removedAt: DateTime.tryParse(

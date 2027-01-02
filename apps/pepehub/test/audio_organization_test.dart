@@ -305,6 +305,8 @@ void main() {
       await settle();
       await tester.tap(find.text('Удалить коллекцию'));
       await settle();
+      await tester.tap(find.text('Удалить'));
+      await settle();
       expect(await repo.meta('audio-collection:same'), isNull);
       expect(
         (await library.value('reading-collection:same'))['name'],

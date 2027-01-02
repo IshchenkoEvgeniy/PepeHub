@@ -181,6 +181,28 @@ class _CollectionsState extends State<_Collections> {
                           await _name(entry.key);
                           return;
                         }
+                        final sure = await showDialog<bool>(
+                          context: context,
+                          builder: (context) => AlertDialog(
+                            title: Text(
+                              'Удалить коллекцию «${entry.value['name']}»?',
+                            ),
+                            content: const Text(
+                              'Сами книги останутся на полке.',
+                            ),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(context, false),
+                                child: const Text('Отмена'),
+                              ),
+                              FilledButton(
+                                onPressed: () => Navigator.pop(context, true),
+                                child: const Text('Удалить'),
+                              ),
+                            ],
+                          ),
+                        );
+                        if (sure != true) return;
                         await _work(() async {
                           await widget.repository.db.transaction(() async {
                             final books = await library.entries(

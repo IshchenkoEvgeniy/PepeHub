@@ -104,6 +104,18 @@ extension _LibraryPageBatch on _LibraryPageState {
         }
         return;
       }
+      final status = action != 'favorite';
+      if (status) {
+        final shown = _visibleBooks().map((book) => book.id).toSet();
+        final unseen = chosen.where((b) => !shown.contains(b.id)).length;
+        if ((chosen.length >= 5 || unseen > 0) &&
+            !await _confirmBatchStatus(chosen.length, unseen, action)) {
+          return;
+        }
+      }
+      final undo = status
+          ? await shelfStatusSnapshot(widget.repository, chosen)
+          : null;
       await widget.repository.db.transaction(() async {
         for (final book in chosen) {
           if (action == 'favorite') {
@@ -116,9 +128,53 @@ extension _LibraryPageBatch on _LibraryPageState {
           }
         }
       });
-      if (mounted) _update(_clearSelection);
+      if (!mounted) return;
+      _update(_clearSelection);
+      if (undo == null) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          persist: false,
+          content: Text(
+            'Статус «${readingStatusNames[action] ?? action}»: ${chosen.length}',
+          ),
+          action: SnackBarAction(
+            label: 'Отменить',
+            onPressed: () => _action(undo),
+          ),
+        ),
+      );
     });
   }
+
+  Future<bool> _confirmBatchStatus(
+    int count,
+    int unseen,
+    String action,
+  ) async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Изменить статус?'),
+          content: Text(
+            [
+              'Статус «${readingStatusNames[action] ?? action}» получат выбранные книги: $count.',
+              if (unseen > 0)
+                'Из них сейчас не видны из-за поиска или фильтра: $unseen.',
+            ].join('\n'),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Отмена'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Изменить'),
+            ),
+          ],
+        ),
+      ) ==
+      true;
 
   Future<void> _deleteBooks(List<LibraryRecord> chosen) async {
     final assets = widget.assets;

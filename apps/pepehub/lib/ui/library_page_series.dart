@@ -54,7 +54,8 @@ extension _LibraryPageSeries on _LibraryPageState {
     final text = number == number.roundToDouble()
         ? number.toInt().toString()
         : number.toString();
-    return '${series.name} · $text';
+    // The number first: a long name is cut at its end.
+    return '№ $text · ${series.name}';
   }
 
   /// «По серии»: books without a series last, then series by name and

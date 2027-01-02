@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:drift/drift.dart';
@@ -52,7 +53,14 @@ class Repository {
       _externalChanges[db] ??= ValueNotifier(0);
   void notifyExternalChange() {
     final notifier = _externalChanges[db] ??= ValueNotifier(0);
-    notifier.value++;
+    // Listeners read the database on their own. Called from inside a
+    // transaction, they would inherit its zone and outlive it: «A transaction
+    // was used after being closed». Step out of drift's zone first.
+    var zone = Zone.current;
+    while (zone[#DatabaseConnectionUser] != null && zone.parent != null) {
+      zone = zone.parent!;
+    }
+    zone.run(() => notifier.value++);
   }
 
   /// Local shelf removal keeps the identity used by progress and notes.

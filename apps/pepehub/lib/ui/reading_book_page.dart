@@ -15,6 +15,7 @@ import '../reader/reading_library.dart';
 import '../reader/reading_notes_page.dart';
 import '../reader/reading_plan.dart';
 import 'audio_statistics_page.dart' show statTime;
+import 'leave_guard.dart';
 import 'pepe_widgets.dart';
 import 'reading_plan_page.dart';
 import 'reading_statistics_page.dart';
@@ -372,7 +373,9 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
 
   String _label(String? value) {
     final d = DateTime.tryParse(value ?? '')?.toLocal();
-    return d == null ? 'Не указана' : '${d.day}.${d.month}.${d.year}';
+    return d == null
+        ? 'Не указано'
+        : '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
   }
 
   Future<void> _openPlan() async {
@@ -496,6 +499,18 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
       ),
     ),
   );
+
+  bool get _edited =>
+      editing &&
+      (title.text != _shown['title'] ||
+          authors.text != _shown['authors'] ||
+          series.text != _shown['series'] ||
+          number.text != _shown['seriesNumber'] ||
+          description.text != _shown['description'] ||
+          cover != _shownCover ||
+          pickedCover != null ||
+          startEdited ||
+          endEdited);
 
   /// «Продолжить» with the place in the book, the main thing on the card.
   Widget _readButton() {
@@ -823,16 +838,31 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
     final fortnight = [
       for (var i = 13; i >= 0; i--) DateTime(now.year, now.month, now.day - i),
     ];
+    // The heading shows what is saved, not what is being typed.
+    String saved(String key) => (_shown[key] ?? '').trim();
     final authorLine = [
-      if (authors.text.trim().isNotEmpty) authors.text.trim(),
-      if (series.text.trim().isNotEmpty)
-        number.text.trim().isEmpty
-            ? series.text.trim()
-            : '${series.text.trim()} · №${number.text.trim()}',
+      if (saved('authors').isNotEmpty) saved('authors'),
+      if (saved('series').isNotEmpty)
+        saved('seriesNumber').isEmpty
+            ? saved('series')
+            : '${saved('series')} · №${saved('seriesNumber')}',
     ].join(' · ');
     final heading = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
+        // On a phone the page heading breaks long words: the title is here.
+        if (!wide && saved('title').isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Text(
+              saved('title'),
+              key: const ValueKey('book-title'),
+              style: AppFonts.book(
+                palette.text,
+                size: 19,
+              ).copyWith(height: 1.25, fontWeight: FontWeight.w600),
+            ),
+          ),
         if (authorLine.isNotEmpty)
           Padding(
             padding: const EdgeInsets.only(bottom: 12),
@@ -1013,10 +1043,12 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
       'hide-book',
       'delete-book',
     ];
-    return PepeSubpage(
-      title: loading || title.text.trim().isEmpty
+    final page = PepeSubpage(
+      title: loading || saved('title').isEmpty
           ? 'Карточка книги'
-          : title.text.trim(),
+          : wide
+          ? saved('title')
+          : 'Книга',
       back: 'Книги',
       section: PepeSection.books,
       actions: [
@@ -1045,5 +1077,6 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
             ]
           : [AbsorbPointer(absorbing: saving, child: content)],
     );
+    return editing ? LeaveGuard(changed: () => _edited, child: page) : page;
   }
 }

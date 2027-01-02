@@ -1,9 +1,11 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'dialogs.dart';
+import 'leave_guard.dart';
 
 import 'audio_mini_player.dart';
 
@@ -99,6 +101,15 @@ class _LibraryMetadataEditorState extends State<LibraryMetadataEditor> {
   };
   late final values = Map<String, dynamic>.from(widget.item.values);
   bool saving = false;
+  late final Map<String, String> _opened;
+  Map<String, String> get _typed => {
+    for (final e in controllers.entries)
+      // Filled in along with the series name, which is compared itself.
+      if (e.key != 'pepehub_series_id' && e.value.text.isNotEmpty)
+        e.key: e.value.text,
+  };
+  bool get _changed =>
+      !mapEquals(_typed, _opened) || !mapEquals(policy, widget.syncPolicy);
   int editGeneration = 0;
   String? error;
   final seriesGroups = <String, List<LibrarySeriesGroup>>{};
@@ -177,6 +188,7 @@ class _LibraryMetadataEditorState extends State<LibraryMetadataEditor> {
       selectedSeriesKey = librarySeriesKey(widget.item);
       controllers[_propertyKey('series')]?.addListener(_seriesChanged);
     }
+    _opened = _typed;
   }
 
   void _seriesChanged() {
@@ -340,10 +352,27 @@ class _LibraryMetadataEditorState extends State<LibraryMetadataEditor> {
     super.dispose();
   }
 
-  String _fieldText(String key, dynamic value) =>
-      value is List && value.every((v) => v is String)
-      ? value.join(', ')
-      : metadataText(value);
+  String _fieldText(String key, dynamic value) {
+    if (value is String &&
+        value.length > 10 &&
+        [
+          'startDate',
+          'endDate',
+          'targetDate',
+        ].contains(fields[key]?.field ?? key)) {
+      // The time of day is kept unless the date is changed, but not shown.
+      final date = DateTime.tryParse(value)?.toLocal();
+      if (date != null) {
+        return '${date.year.toString().padLeft(4, '0')}-'
+            '${date.month.toString().padLeft(2, '0')}-'
+            '${date.day.toString().padLeft(2, '0')}';
+      }
+    }
+    return value is List && value.every((v) => v is String)
+        ? value.join(', ')
+        : metadataText(value);
+  }
+
   dynamic _parse(String key, String text) {
     if (text == _fieldText(key, widget.item.values[key])) {
       return widget.item.values[key];
@@ -1232,264 +1261,277 @@ class _LibraryMetadataEditorState extends State<LibraryMetadataEditor> {
           !key.startsWith('pepehub_') &&
           !['narrator', 'notes', 'embeddedMetadata'].contains(key),
     );
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.entry == null
-              ? 'Добавление ${widget.item.mediaType == 'audiobook' ? 'аудиокниги' : 'книги'}'
-              : 'Метаданные книги',
+    return LeaveGuard(
+      changed: () => !saving && editable && _changed,
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.entry == null
+                ? 'Добавление ${widget.item.mediaType == 'audiobook' ? 'аудиокниги' : 'книги'}'
+                : 'Метаданные книги',
+          ),
+          actions: [
+            if (widget.onDelete != null)
+              IconButton(
+                tooltip: 'Удалить…',
+                icon: const Icon(Icons.delete_outline),
+                onPressed: saving
+                    ? null
+                    : () async {
+                        if (await widget.onDelete!() && context.mounted) {
+                          Navigator.pop(context);
+                        }
+                      },
+              ),
+          ],
         ),
-        actions: [
-          if (widget.onDelete != null)
-            IconButton(
-              tooltip: 'Удалить…',
-              icon: const Icon(Icons.delete_outline),
-              onPressed: saving
-                  ? null
-                  : () async {
-                      if (await widget.onDelete!() && context.mounted) {
-                        Navigator.pop(context);
-                      }
-                    },
-            ),
-        ],
-      ),
-      bottomNavigationBar: AudioPlayerFooter(
-        child: editable
-            ? SafeArea(
-                child: Container(
-                  decoration: BoxDecoration(
-                    color: palette.panel,
-                    border: Border(top: BorderSide(color: palette.line)),
-                  ),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 14,
-                  ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.end,
-                    children: [
-                      TextButton(
-                        onPressed: saving ? null : () => Navigator.pop(context),
-                        child: const Text('Отмена'),
-                      ),
-                      const SizedBox(width: 12),
-                      Flexible(
-                        child: FilledButton.icon(
-                          onPressed: saving ? null : _save,
-                          icon: saving
-                              ? const SizedBox(
-                                  width: 15,
-                                  height: 15,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                )
-                              : const Icon(Icons.check_rounded, size: 17),
-                          label: Text(
-                            saving ? 'Сохранение…' : widget.saveLabel,
-                          ),
+        bottomNavigationBar: AudioPlayerFooter(
+          child: editable
+              ? SafeArea(
+                  child: Container(
+                    decoration: BoxDecoration(
+                      color: palette.panel,
+                      border: Border(top: BorderSide(color: palette.line)),
+                    ),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 24,
+                      vertical: 14,
+                    ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.end,
+                      children: [
+                        TextButton(
+                          onPressed: saving
+                              ? null
+                              : () => Navigator.pop(context),
+                          child: const Text('Отмена'),
                         ),
-                      ),
-                    ],
-                  ),
-                ),
-              )
-            : null,
-      ),
-      body: Form(
-        key: form,
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.all(24),
-          child: Center(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1120),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  Text(
-                    widget.item.mediaType == 'audiobook'
-                        ? 'Аудиокнига'
-                        : 'Книга',
-                    style: TextStyle(fontSize: 11, color: palette.muted),
-                  ),
-                  const SizedBox(height: 9),
-                  ValueListenableBuilder<TextEditingValue>(
-                    valueListenable:
-                        controllers[fields.values
-                            .where((f) => f.field == 'title')
-                            .firstOrNull
-                            ?.key] ??
-                        controllers.values.first,
-                    builder: (context, value, _) => Text(
-                      value.text.isEmpty
-                          ? (widget.item.mediaType == 'audiobook'
-                                ? 'Новая аудиокнига'
-                                : 'Новая книга')
-                          : value.text,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                  ),
-                  if (editable &&
-                      widget.item.mediaType == 'audiobook' &&
-                      suggestAudioTitle(widget.item.title) != null)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: saving ? null : _suggestTitle,
-                        icon: const Icon(Icons.auto_fix_high_outlined),
-                        label: const Text('Разобрать имя файла'),
-                      ),
-                    ),
-                  if (widget.item.authors.isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(top: 7),
-                      child: Text(
-                        widget.item.authors,
-                        style: TextStyle(color: palette.muted),
-                      ),
-                    ),
-                  if (widget.entry != null)
-                    Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                      child: Row(
-                        children: [
-                          Icon(
-                            Icons.local_library_outlined,
-                            size: 15,
-                            color: palette.accent,
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              libraryState(widget.entry!),
-                              style: TextStyle(
-                                fontSize: 12,
-                                color: palette.muted,
-                              ),
+                        const SizedBox(width: 12),
+                        Flexible(
+                          child: FilledButton.icon(
+                            onPressed: saving ? null : _save,
+                            icon: saving
+                                ? const SizedBox(
+                                    width: 15,
+                                    height: 15,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.check_rounded, size: 17),
+                            label: Text(
+                              saving ? 'Сохранение…' : widget.saveLabel,
                             ),
                           ),
-                        ],
-                      ),
-                    ),
-                  if (widget.entry?.message != null)
-                    Text(widget.entry!.message!),
-                  const SizedBox(height: 10),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final primary = _fieldsPanel(
-                        'Основное',
-                        Icons.auto_stories_outlined,
-                        main,
-                      );
-                      final activity = _fieldsPanel(
-                        'Чтение и прослушивание',
-                        Icons.schedule_outlined,
-                        progress,
-                      );
-                      if (constraints.maxWidth < 780) {
-                        return Column(
-                          children: [
-                            primary,
-                            const SizedBox(height: 20),
-                            activity,
-                          ],
-                        );
-                      }
-                      return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(child: primary),
-                          const SizedBox(width: 20),
-                          Expanded(child: activity),
-                        ],
-                      );
-                    },
-                  ),
-                  if (widget.onSavePolicy != null) ...[
-                    const SizedBox(height: 20),
-                    _policyPanel(),
-                  ],
-                  if (extra.isNotEmpty) ...[
-                    const SizedBox(height: 20),
-                    ExpansionTile(
-                      title: const Text('Дополнительные свойства'),
-                      children: [
-                        _fieldsPanel(
-                          'Сведения об издании',
-                          Icons.tune_rounded,
-                          extra,
                         ),
                       ],
                     ),
-                  ],
-                  if (editable)
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        child: TextButton.icon(
-                          onPressed: saving ? null : _addProperty,
-                          icon: const Icon(Icons.add, size: 17),
-                          label: const Text('Добавить свойство'),
-                        ),
-                      ),
-                    ),
-                  if (error != null)
+                  ),
+                )
+              : null,
+        ),
+        body: Form(
+          key: form,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.all(24),
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 1120),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
                     Text(
-                      error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
+                      widget.item.mediaType == 'audiobook'
+                          ? 'Аудиокнига'
+                          : 'Книга',
+                      style: TextStyle(fontSize: 11, color: palette.muted),
+                    ),
+                    const SizedBox(height: 9),
+                    ValueListenableBuilder<TextEditingValue>(
+                      valueListenable:
+                          controllers[fields.values
+                              .where((f) => f.field == 'title')
+                              .firstOrNull
+                              ?.key] ??
+                          controllers.values.first,
+                      builder: (context, value, _) => Text(
+                        value.text.isEmpty
+                            ? (widget.item.mediaType == 'audiobook'
+                                  ? 'Новая аудиокнига'
+                                  : 'Новая книга')
+                            : value.text,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleLarge,
                       ),
                     ),
-                  const SizedBox(height: 10),
-                  ShelfPanel(
-                    child: ExpansionTile(
-                      title: Text(
-                        'Источник и служебные данные',
-                        style: TextStyle(fontSize: 12, color: palette.muted),
-                      ),
-                      childrenPadding: const EdgeInsets.fromLTRB(20, 0, 20, 18),
-                      expandedAlignment: Alignment.centerLeft,
-                      children: [
-                        for (final field in fields.values)
-                          Text(
-                            '${libraryLabels[field.field] ?? field.field}: ${field.key}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: palette.muted,
-                            ),
-                          ),
-                        if (widget.item.path.isNotEmpty)
-                          SelectableText(
-                            widget.item.path,
-                            style: TextStyle(
-                              fontSize: 11,
-                              color: palette.muted,
-                            ),
-                          ),
-                        const SizedBox(height: 8),
-                        SelectableText(
-                          'ID: ${widget.item.id}',
-                          style: TextStyle(fontSize: 11, color: palette.muted),
+                    if (editable &&
+                        widget.item.mediaType == 'audiobook' &&
+                        suggestAudioTitle(widget.item.title) != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
+                          onPressed: saving ? null : _suggestTitle,
+                          icon: const Icon(Icons.auto_fix_high_outlined),
+                          label: const Text('Разобрать имя файла'),
                         ),
-                        if (widget.item.modifiedAt > 0)
-                          Padding(
-                            padding: const EdgeInsets.only(top: 8),
-                            child: Text(
-                              'Изменено: ${DateTime.fromMillisecondsSinceEpoch(widget.item.modifiedAt).toLocal()}',
+                      ),
+                    if (widget.item.authors.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(top: 7),
+                        child: Text(
+                          widget.item.authors,
+                          style: TextStyle(color: palette.muted),
+                        ),
+                      ),
+                    if (widget.entry != null)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.local_library_outlined,
+                              size: 15,
+                              color: palette.accent,
+                            ),
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                libraryState(widget.entry!),
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: palette.muted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (widget.entry?.message != null)
+                      Text(widget.entry!.message!),
+                    const SizedBox(height: 10),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final primary = _fieldsPanel(
+                          'Основное',
+                          Icons.auto_stories_outlined,
+                          main,
+                        );
+                        final activity = _fieldsPanel(
+                          'Чтение и прослушивание',
+                          Icons.schedule_outlined,
+                          progress,
+                        );
+                        if (constraints.maxWidth < 780) {
+                          return Column(
+                            children: [
+                              primary,
+                              const SizedBox(height: 20),
+                              activity,
+                            ],
+                          );
+                        }
+                        return Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(child: primary),
+                            const SizedBox(width: 20),
+                            Expanded(child: activity),
+                          ],
+                        );
+                      },
+                    ),
+                    if (widget.onSavePolicy != null) ...[
+                      const SizedBox(height: 20),
+                      _policyPanel(),
+                    ],
+                    if (extra.isNotEmpty) ...[
+                      const SizedBox(height: 20),
+                      ExpansionTile(
+                        title: const Text('Дополнительные свойства'),
+                        children: [
+                          _fieldsPanel(
+                            'Сведения об издании',
+                            Icons.tune_rounded,
+                            extra,
+                          ),
+                        ],
+                      ),
+                    ],
+                    if (editable)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 14),
+                          child: TextButton.icon(
+                            onPressed: saving ? null : _addProperty,
+                            icon: const Icon(Icons.add, size: 17),
+                            label: const Text('Добавить свойство'),
+                          ),
+                        ),
+                      ),
+                    if (error != null)
+                      Text(
+                        error!,
+                        style: TextStyle(
+                          color: Theme.of(context).colorScheme.error,
+                        ),
+                      ),
+                    const SizedBox(height: 10),
+                    ShelfPanel(
+                      child: ExpansionTile(
+                        title: Text(
+                          'Источник и служебные данные',
+                          style: TextStyle(fontSize: 12, color: palette.muted),
+                        ),
+                        childrenPadding: const EdgeInsets.fromLTRB(
+                          20,
+                          0,
+                          20,
+                          18,
+                        ),
+                        expandedAlignment: Alignment.centerLeft,
+                        children: [
+                          for (final field in fields.values)
+                            Text(
+                              '${libraryLabels[field.field] ?? field.field}: ${field.key}',
                               style: TextStyle(
                                 fontSize: 11,
                                 color: palette.muted,
                               ),
                             ),
+                          if (widget.item.path.isNotEmpty)
+                            SelectableText(
+                              widget.item.path,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: palette.muted,
+                              ),
+                            ),
+                          const SizedBox(height: 8),
+                          SelectableText(
+                            'ID: ${widget.item.id}',
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: palette.muted,
+                            ),
                           ),
-                      ],
+                          if (widget.item.modifiedAt > 0)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 8),
+                              child: Text(
+                                'Изменено: ${DateTime.fromMillisecondsSinceEpoch(widget.item.modifiedAt).toLocal()}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: palette.muted,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

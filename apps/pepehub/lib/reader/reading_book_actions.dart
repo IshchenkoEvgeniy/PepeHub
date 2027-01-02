@@ -9,6 +9,7 @@ import '../audio/audio_folder.dart';
 import '../media/asset_store.dart';
 import '../storage/folder_files.dart';
 import 'reading_roots.dart';
+import '../diagnostics/user_message.dart';
 import 'reading_book_visibility.dart';
 
 class ReadingBookSource {
@@ -29,8 +30,7 @@ String readingBookActionMessage(Object error) {
   if (error is PlatformException) {
     return error.message ?? 'Не удалось выполнить действие с файлом книги';
   }
-  if (error is StateError) return error.message;
-  return error.toString();
+  return describeError(error);
 }
 
 /// Visibility is local to this device. Removing a file is a separate,

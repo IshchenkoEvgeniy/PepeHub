@@ -5,6 +5,7 @@ import '../reader/reading_plan.dart';
 import 'pepe_widgets.dart';
 import 'shelf_components.dart';
 import 'goal_settings_page.dart';
+import 'leave_guard.dart';
 import '../diagnostics/user_message.dart';
 
 class ReadingPlanPage extends StatefulWidget {
@@ -312,70 +313,73 @@ class _ReadingPlanPageState extends State<ReadingPlanPage> {
     final projection = forecast == null || plan == null || source == null
         ? null
         : _projection(palette, forecast, plan, source);
-    return PepeSubpage(
-      title: 'План чтения',
-      back: 'Книга',
-      section: PepeSection.books,
-      subtitle: source?.title,
-      maxWidth: 1180,
-      actions: [
-        IconButton(
-          tooltip: 'Цели и напоминания',
-          onPressed: () => Navigator.push(
-            context,
-            MaterialPageRoute(
-              builder: (_) => GoalSettingsPage(repository: widget.repository),
-            ),
-          ),
-          icon: const Icon(Icons.notifications_outlined),
-        ),
-        IconButton(
-          tooltip: 'Обновить прогноз',
-          onPressed: busy ? null : _load,
-          icon: const Icon(Icons.refresh),
-        ),
-      ],
-      children: loading
-          ? const [
-              Padding(
-                padding: EdgeInsets.all(40),
-                child: Center(child: CircularProgressIndicator()),
+    return LeaveGuard(
+      changed: () => dirty,
+      child: PepeSubpage(
+        title: 'План чтения',
+        back: 'Книга',
+        section: PepeSection.books,
+        subtitle: source?.title,
+        maxWidth: 1180,
+        actions: [
+          IconButton(
+            tooltip: 'Цели и напоминания',
+            onPressed: () => Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => GoalSettingsPage(repository: widget.repository),
               ),
-            ]
-          : [
-              if (error != null)
+            ),
+            icon: const Icon(Icons.notifications_outlined),
+          ),
+          IconButton(
+            tooltip: 'Обновить прогноз',
+            onPressed: busy ? null : _load,
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+        children: loading
+            ? const [
                 Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: Text(
-                    error!,
-                    style: TextStyle(
-                      color: Theme.of(context).colorScheme.error,
+                  padding: EdgeInsets.all(40),
+                  child: Center(child: CircularProgressIndicator()),
+                ),
+              ]
+            : [
+                if (error != null)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: Text(
+                      error!,
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
                     ),
                   ),
-                ),
-              if (source != null)
-                AbsorbPointer(
-                  absorbing: busy,
-                  child: PepeRow(
-                    breakpoint: 760,
-                    children: [
-                      (5, settings),
-                      if (projection != null) (6, projection),
-                    ],
+                if (source != null)
+                  AbsorbPointer(
+                    absorbing: busy,
+                    child: PepeRow(
+                      breakpoint: 760,
+                      children: [
+                        (5, settings),
+                        if (projection != null) (6, projection),
+                      ],
+                    ),
                   ),
-                ),
-              if (source != null) ...[
-                const SizedBox(height: 16),
-                Text(
-                  'Прогноз приблизительный: он основан на активном чтении этой версии книги. Паузы, бездействие и переходы по поиску, оглавлению или ползунку исключаются из замера скорости. Текст до текущего места считается пройденным, как на полке; повторное чтение засчитывается в минуты за день, но не уменьшает непрочитанный объём.',
-                  style: TextStyle(
-                    fontSize: 12,
-                    height: 1.45,
-                    color: palette.muted,
+                if (source != null) ...[
+                  const SizedBox(height: 16),
+                  Text(
+                    'Прогноз приблизительный: он основан на активном чтении этой версии книги. Паузы, бездействие и переходы по поиску, оглавлению или ползунку исключаются из замера скорости. Текст до текущего места считается пройденным, как на полке; повторное чтение засчитывается в минуты за день, но не уменьшает непрочитанный объём.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.45,
+                      color: palette.muted,
+                    ),
                   ),
-                ),
+                ],
               ],
-            ],
+      ),
     );
   }
 

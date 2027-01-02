@@ -110,7 +110,7 @@ class _SessionDialogState extends State<SessionDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
-              'Ручная запись за последние указанные минуты. Время прослушивания плеер также учитывает автоматически.',
+              'Запись за последние указанные минуты. Чтение и прослушивание в PepeHub учитываются сами: записывайте только то, что было вне приложения.',
             ),
             const SizedBox(height: 16),
             TextFormField(

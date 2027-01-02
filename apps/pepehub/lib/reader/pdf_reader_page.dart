@@ -21,6 +21,7 @@ import 'pdf_search_page.dart';
 import 'pdf_view_limits.dart';
 import 'reader_layout.dart';
 import 'reader_keep_awake.dart';
+import 'reader_leave_dialog.dart';
 import 'reader_appearance.dart';
 import 'pdf_page_tools.dart';
 
@@ -127,6 +128,11 @@ class _PdfReaderPageState extends State<PdfReaderPage>
   // is reserved for the visible pages.
   bool pagesMeasured = false;
   final history = <int>[];
+
+  /// The page being read before a jump, and the page that jump led to.
+  int? _readAt;
+  int _landed = 0;
+  bool get _lookingUp => _readAt != null && (page - _landed).abs() < 2;
   final glyphs = <int, PdfPageText>{};
   final loadingGlyphs = <int>{};
   ({int page, int start, int end})? highlighted;
@@ -481,7 +487,9 @@ class _PdfReaderPageState extends State<PdfReaderPage>
     final note = widget.initialNote;
     if (note != null && note.hash == widget.asset.hash) {
       history.add(page);
+      _readAt = page;
       page = (note.chapter + 1).clamp(1, count);
+      _landed = page;
       highlighted = (page: page, start: note.start, end: note.end);
     }
     return PdfDocumentRefDirect(opened, autoDispose: false);
@@ -798,10 +806,13 @@ class _PdfReaderPageState extends State<PdfReaderPage>
     }
     if (remember && !reading) {
       linkReturn = null;
+      if (!_lookingUp) _readAt = page;
+      _landed = value;
       history.add(page);
       if (history.length > 20) history.removeAt(0);
       _showJumpHint();
     }
+    if (!reading && value == _readAt) _readAt = null;
     if (!keepControls) controlsVisible = false;
     activity?.move(
       _absolute(value),
@@ -2030,6 +2041,27 @@ class _PdfReaderPageState extends State<PdfReaderPage>
   Future<void> _close() async {
     if (closing) return;
     closing = true;
+    final from = _readAt;
+    if (ready && _lookingUp && from! > 1 && from != page) {
+      final back = await askReadingPlace(
+        context,
+        from: _placeLabel(from),
+        to: _placeLabel(page),
+      );
+      if (!mounted) return;
+      if (back == null) {
+        closing = false;
+        return;
+      }
+      if (back) {
+        final index = history.lastIndexOf(from);
+        if (index >= 0) history.removeRange(index, history.length);
+        await _go(from, remember: false);
+        if (!mounted) return;
+        page = from;
+      }
+      _readAt = null;
+    }
     if (ready) await _save();
     await activityStart;
     await activity?.close();

@@ -25,6 +25,61 @@ String libraryStatusForShelf(String status) => switch (status) {
   _ => 'finished',
 };
 
+/// Remembers the marks of [books]; the returned call puts them back, leaving
+/// everything else changed meanwhile as it is.
+Future<Future<void> Function()> shelfStatusSnapshot(
+  Repository repository,
+  Iterable<LibraryRecord> books,
+) async {
+  final library = ReadingLibrary(repository);
+  const marks = ['status', 'finishedAt'];
+  final before = [
+    for (final book in books)
+      (
+        id: book.id,
+        payload: {...?(await repository.record(book.id))?.payload},
+        audio: await repository.meta('audio-status-override:${book.id}'),
+        overrides: {
+          ...?(await library.value('reading-book:${book.id}'))['overrides']
+              as Map?,
+        },
+      ),
+  ];
+  Map<String, dynamic> restored(Map now, Map old) => {
+    for (final e in now.entries)
+      if (!marks.contains(e.key)) '${e.key}': e.value,
+    for (final key in marks)
+      if (old.containsKey(key)) key: old[key],
+  };
+  return () => repository.db.transaction(() async {
+    for (final old in before) {
+      final book = await repository.record(old.id);
+      if (book?.payload == null || book!.deleted) continue;
+      await repository.put(
+        'book',
+        old.id,
+        restored(book.payload!, old.payload),
+      );
+      if (book.payload!['format'] == 'audio') {
+        final key = 'audio-status-override:${old.id}';
+        if (old.audio == null) {
+          await repository.db.customStatement(
+            'DELETE FROM metadata WHERE key=?',
+            [key],
+          );
+        } else {
+          await repository.setMeta(key, old.audio!);
+        }
+        continue;
+      }
+      final now = await library.value('reading-book:${old.id}');
+      await library.update('reading-book:${old.id}', {
+        'overrides': restored(now['overrides'] as Map? ?? {}, old.overrides),
+      });
+    }
+  });
+}
+
 /// Marks a file shelf book by hand, the same way from its menu and for a
 /// selection: «finished» gets a date, any other status drops it.
 Future<void> setShelfStatus(
