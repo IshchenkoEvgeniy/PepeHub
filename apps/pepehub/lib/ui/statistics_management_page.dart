@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import 'library_data_page.dart' show libraryCount;
 import 'audio_mini_player.dart';
 import 'book_picker.dart';
 
@@ -660,7 +661,9 @@ class _StatisticsManagementPageState extends State<StatisticsManagementPage>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text('Удалить ${keys.length} записей?'),
+        title: Text(
+          'Удалить ${libraryCount(keys.length, 'запись', 'записи', 'записей')}?',
+        ),
         content: const Text(
           'Выбранные записи перестанут учитываться в статистике. Журналы подключённых папок обновятся.',
         ),
@@ -1201,7 +1204,7 @@ class _StatisticsManagementPageState extends State<StatisticsManagementPage>
     appBar: AppBar(
       title: Text(
         selectedEntries.isEmpty
-            ? 'Журнал · правка сессий'
+            ? 'Журнал сессий'
             : 'Выбрано: ${selectedEntries.length}',
       ),
       bottom: TabBar(
@@ -1469,7 +1472,7 @@ String _durationLabel(int milliseconds) {
 String _dateLabel(Object? value) {
   final date = DateTime.tryParse(value as String? ?? '')?.toLocal();
   if (date == null) return 'дата не указана';
-  return '${date.year.toString().padLeft(4, '0')}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
+  return '${date.day.toString().padLeft(2, '0')}.${date.month.toString().padLeft(2, '0')}.${date.year} ${date.hour.toString().padLeft(2, '0')}:${date.minute.toString().padLeft(2, '0')}';
 }
 
 IconData _eventIcon(String kind) => switch (kind) {

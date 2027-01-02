@@ -577,7 +577,9 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
                       const SizedBox(height: 6),
                       Text(
                         [
-                          'цель — первые ${saved.targetPercent}%',
+                          saved.targetPercent == 100
+                              ? 'цель — вся книга'
+                              : 'цель — первые ${saved.targetPercent}%',
                           if (saved.deadline != null)
                             'срок ${date(saved.deadline!)}',
                           if (forecast.expectedDate != null &&
@@ -893,7 +895,9 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         PepeFigureStrip([
-          ('${(fraction * 100).round()}%', 'Прочитано'),
+          // The reading button shows it otherwise.
+          if (widget.onRead == null)
+            ('${(fraction * 100).round()}%', 'Прочитано'),
           (pepeTime(totals.milliseconds), 'Всего за книгу'),
           ('${totals.sessions}', 'Сессий'),
         ]),
@@ -980,6 +984,7 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
           ),
         PepeChoices<_BookTab>(
           keyPrefix: 'book-tab',
+          singleRow: true,
           options: [
             for (final value in _BookTab.values)
               (
@@ -1054,7 +1059,7 @@ class _ReadingBookPageState extends State<ReadingBookPage> {
       actions: [
         IconButton(
           tooltip: favorite ? 'Убрать из избранного' : 'В избранное',
-          icon: Icon(favorite ? Icons.favorite : Icons.favorite_border),
+          icon: Icon(favorite ? Icons.star : Icons.star_outline),
           onPressed: loading ? null : _toggleFavorite,
         ),
         if (more.any(actions.containsKey))

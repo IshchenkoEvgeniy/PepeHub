@@ -344,12 +344,17 @@ class ReadingRoots {
                 !RegExp(r'^[a-f0-9]{64}$').hasMatch(known.hash))) {
           throw StateError('Файл изменился: ${file.name}');
         }
+        final tail = _ZipTail();
+        var ended = true;
         final hash = known != null
             ? known.hash
             : file is FolderAudioFile && file is! SafAudioFile
             ? await _hashInBackground(
                 file.path,
-                onRead: (bytes) => actualBytes = bytes,
+                onRead: (bytes, zipEnd) {
+                  actualBytes = bytes;
+                  ended = zipEnd;
+                },
               )
             : (await sha256
                       .bind(
@@ -359,12 +364,17 @@ class ReadingRoots {
                               declaredSize > 0 && actualBytes > declaredSize) {
                             throw StateError('Файл изменился: ${file.name}');
                           }
+                          tail.add(chunk);
                           return chunk;
                         }),
                       )
                       .first)
                   .toString();
-        if (known != null) actualBytes = known.bytes;
+        if (known != null) {
+          actualBytes = known.bytes;
+        } else if (tail.bytes.isNotEmpty) {
+          ended = tail.hasZipEnd;
+        }
         if (actualBytes == 0 ||
             declaredSize > 0 && actualBytes != declaredSize) {
           throw StateError('Файл изменился: ${file.name}');
@@ -374,13 +384,28 @@ class ReadingRoots {
             (known != null && hit?['hash'] == hash && hit?['book'] is bool
                 ? hit!['book'] == false
                 : !await _holdsOneFb2(file));
+        // A book already on the shelf stays there, whatever became of it.
+        final damaged =
+            format == 'epub' &&
+            (known == null
+                ? !ended
+                : hit?['hash'] == hash && hit?['damaged'] == true) &&
+            await assets.byHash(hash) == null;
         if (stamp != null) {
           nextCache[file.name] = {
             'stamp': stamp,
             'bytes': actualBytes,
             'hash': hash,
             if (_plainZip(file.name)) 'book': !notBook,
+            if (damaged) 'damaged': true,
           };
+        }
+        if (damaged) {
+          unseen.add(file.name.replaceAll('\\', '/'));
+          warnings.add(
+            '${file.name}: файл повреждён или скопирован не полностью',
+          );
+          continue;
         }
         if (notBook) {
           notBooks++;
@@ -653,21 +678,23 @@ class ReadingRoots {
   /// Reads a file off the interface thread.
   static Future<String> _hashInBackground(
     String path, {
-    required void Function(int bytes) onRead,
+    required void Function(int bytes, bool zipEnd) onRead,
   }) async {
     final result = await Isolate.run(() async {
       var bytes = 0;
+      final tail = _ZipTail();
       final digest = await sha256
           .bind(
             File(path).openRead().map((chunk) {
               bytes += chunk.length;
+              tail.add(chunk);
               return chunk;
             }),
           )
           .first;
-      return (hash: '$digest', bytes: bytes);
+      return (hash: '$digest', bytes: bytes, zipEnd: tail.hasZipEnd);
     });
-    onRead(result.bytes);
+    onRead(result.bytes, result.zipEnd);
     return result.hash;
   }
 
@@ -833,5 +860,34 @@ class ReadingRoots {
       hash: asset.hash,
       bytes: asset.bytes,
     );
+  }
+}
+
+/// The end of a file being read. Every whole ZIP, and so every EPUB, closes
+/// with a directory record there; a file cut short has none.
+class _ZipTail {
+  static const _reach = 65557;
+  Uint8List bytes = Uint8List(0);
+  void add(List<int> chunk) {
+    final all =
+        (BytesBuilder(copy: false)
+              ..add(bytes)
+              ..add(chunk))
+            .takeBytes();
+    bytes = all.length <= _reach
+        ? all
+        : Uint8List.sublistView(all, all.length - _reach);
+  }
+
+  bool get hasZipEnd {
+    for (var i = bytes.length - 22; i >= 0; i--) {
+      if (bytes[i] == 0x50 &&
+          bytes[i + 1] == 0x4B &&
+          bytes[i + 2] == 5 &&
+          bytes[i + 3] == 6) {
+        return true;
+      }
+    }
+    return false;
   }
 }

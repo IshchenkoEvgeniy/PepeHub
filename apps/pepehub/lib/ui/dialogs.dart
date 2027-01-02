@@ -84,6 +84,7 @@ class _AddBookDialogState extends State<AddBookDialog> {
   );
 }
 
+/// Returns the minutes and the start, which is null for «only just».
 class SessionDialog extends StatefulWidget {
   const SessionDialog({super.key});
   @override
@@ -93,10 +94,51 @@ class SessionDialog extends StatefulWidget {
 class _SessionDialogState extends State<SessionDialog> {
   final form = GlobalKey<FormState>();
   final minutes = TextEditingController(text: '20');
+  DateTime? start;
+  String? error;
   @override
   void dispose() {
     minutes.dispose();
     super.dispose();
+  }
+
+  Future<void> _pickStart() async {
+    final now = DateTime.now();
+    final shown = start ?? now;
+    final date = await showDatePicker(
+      context: context,
+      initialDate: shown,
+      firstDate: DateTime(1900),
+      lastDate: now,
+    );
+    if (date == null || !mounted) return;
+    final time = await showTimePicker(
+      context: context,
+      initialTime: TimeOfDay.fromDateTime(shown),
+    );
+    if (time == null || !mounted) return;
+    setState(() {
+      start = DateTime(date.year, date.month, date.day, time.hour, time.minute);
+      error = null;
+    });
+  }
+
+  String get _startLabel {
+    final d = start;
+    if (d == null) return 'Только что';
+    String two(int n) => n.toString().padLeft(2, '0');
+    return '${two(d.day)}.${two(d.month)}.${d.year}, ${two(d.hour)}:${two(d.minute)}';
+  }
+
+  void _submit() {
+    if (!form.currentState!.validate()) return;
+    final length = int.parse(minutes.text);
+    final end = start?.add(Duration(minutes: length));
+    if (end != null && end.isAfter(DateTime.now())) {
+      setState(() => error = 'Сессия не может закончиться в будущем.');
+      return;
+    }
+    Navigator.pop(context, (minutes: length, start: start));
   }
 
   @override
@@ -110,7 +152,7 @@ class _SessionDialogState extends State<SessionDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             const Text(
-              'Запись за последние указанные минуты. Чтение и прослушивание в PepeHub учитываются сами: записывайте только то, что было вне приложения.',
+              'Чтение и прослушивание в PepeHub учитываются сами: записывайте только то, что было вне приложения.',
             ),
             const SizedBox(height: 16),
             TextFormField(
@@ -125,6 +167,19 @@ class _SessionDialogState extends State<SessionDialog> {
                     : null;
               },
             ),
+            ListTile(
+              key: const ValueKey('session-start'),
+              contentPadding: EdgeInsets.zero,
+              title: const Text('Начало'),
+              subtitle: Text(_startLabel),
+              trailing: const Icon(Icons.edit_calendar_outlined),
+              onTap: _pickStart,
+            ),
+            if (error != null)
+              Text(
+                error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
           ],
         ),
       ),
@@ -134,14 +189,7 @@ class _SessionDialogState extends State<SessionDialog> {
         onPressed: () => Navigator.pop(context),
         child: const Text('Отмена'),
       ),
-      FilledButton(
-        onPressed: () {
-          if (form.currentState!.validate()) {
-            Navigator.pop(context, int.parse(minutes.text));
-          }
-        },
-        child: const Text('Сохранить'),
-      ),
+      FilledButton(onPressed: _submit, child: const Text('Сохранить')),
     ],
   );
 }

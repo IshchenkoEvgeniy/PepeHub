@@ -215,7 +215,8 @@ void main() {
 
   test('a damaged book is not read again and again', () async {
     await device((pc, folder) async {
-      await write(folder, 'bad.epub', 'это не EPUB');
+      // The file is whole, but its contents are not a book.
+      await write(folder, 'bad.epub', 'это не EPUB PK\x05\x06${' ' * 18}');
       await pc.scan();
       final asset = await pc.book('bad.epub');
       final library = ReadingLibrary(pc.repo);

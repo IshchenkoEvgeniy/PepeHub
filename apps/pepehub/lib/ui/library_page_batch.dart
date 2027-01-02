@@ -80,6 +80,19 @@ extension _LibraryPageBatch on _LibraryPageState {
       await _deleteBooks(chosen);
       return;
     }
+    if (action == 'collection') {
+      final name = await addBooksToCollection(context, widget.repository, [
+        for (final book in chosen) book.id,
+      ], audio: !reading);
+      if (name == null || !mounted) return;
+      _update(_clearSelection);
+      await _action(() async {});
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('В коллекции «$name»: +${chosen.length}')),
+      );
+      return;
+    }
     await _action(() async {
       if (action == 'hide') {
         final ids = chosen.map((book) => book.id).toList();

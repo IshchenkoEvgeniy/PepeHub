@@ -3,10 +3,13 @@ import 'package:flutter/material.dart';
 /// Keeps original chapter indexes when the visible list is filtered.
 class ReaderContentsSearch extends StatefulWidget {
   final List<String> titles;
+  final String label, hint;
   final Widget Function(BuildContext context, List<int> indexes) builder;
   const ReaderContentsSearch({
     super.key,
     required this.titles,
+    this.label = 'Найти главу',
+    this.hint = 'Название или номер главы',
     required this.builder,
   });
 
@@ -53,8 +56,8 @@ class _ReaderContentsSearchState extends State<ReaderContentsSearch> {
           child: TextField(
             controller: controller,
             decoration: InputDecoration(
-              labelText: 'Найти главу',
-              hintText: 'Название или номер главы',
+              labelText: widget.label,
+              hintText: widget.hint,
               prefixIcon: const Icon(Icons.search),
               suffixIcon: query.isEmpty
                   ? null

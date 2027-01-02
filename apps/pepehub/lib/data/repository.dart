@@ -237,14 +237,24 @@ class Repository {
         'format': format,
         'status': 'planned',
       });
-  Future<void> addSession(LibraryRecord book, int minutes) async {
+
+  /// [start] is when the reading began; without it, it has just ended.
+  Future<void> addSession(
+    LibraryRecord book,
+    int minutes, {
+    DateTime? start,
+  }) async {
     if (minutes < 1 || minutes > 1440) {
       throw ArgumentError('Продолжительность от 1 до 1440 минут');
     }
+    final now = DateTime.now().millisecondsSinceEpoch;
     final end = DateTime.fromMillisecondsSinceEpoch(
-      DateTime.now().millisecondsSinceEpoch,
+      start == null ? now : start.millisecondsSinceEpoch + minutes * 60000,
       isUtc: true,
     );
+    if (end.millisecondsSinceEpoch > now) {
+      throw ArgumentError('Сессия не может закончиться в будущем');
+    }
     await put('session', uuid.v4(), {
       'bookId': book.id,
       'kind': book.payload!['format'] == 'audio' ? 'listening' : 'reading',

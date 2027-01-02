@@ -179,7 +179,8 @@ void main() {
     expect(done.remainingMinutes, 0);
     expect(done.overdue, isFalse);
     final manual = {...active, 'source': 'manual'};
-    expect(forecast(sessions: [manual]).todayMs, 0);
+    // By hand: today's time, but no measure of the speed.
+    expect(forecast(sessions: [manual]).todayMs, 600000);
     expect(forecast(sessions: [manual]).charsPerMinute, isNull);
   });
   testWidgets(

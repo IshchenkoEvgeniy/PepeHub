@@ -23,6 +23,90 @@ Future<void> showLibraryCollections(
       _Collections(repository: repository, bookId: bookId, audio: audio),
 );
 
+/// Puts [ids] into a chosen or new collection and returns its name.
+Future<String?> addBooksToCollection(
+  BuildContext context,
+  Repository repository,
+  List<String> ids, {
+  bool audio = false,
+}) async {
+  final library = ReadingLibrary(repository);
+  final prefix = audio ? 'audio' : 'reading';
+  final collections = await library.entries('$prefix-collection:');
+  if (!context.mounted) return null;
+  var typed = '';
+  final choice = await showDialog<({String? id, String name})>(
+    context: context,
+    builder: (context) {
+      void create() {
+        final name = typed.trim();
+        if (name.isNotEmpty) Navigator.pop(context, (id: null, name: name));
+      }
+
+      return AlertDialog(
+        title: const Text('Добавить в коллекцию'),
+        content: SizedBox(
+          width: 420,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    for (final entry in collections.entries)
+                      ListTile(
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(
+                          Icons.collections_bookmark_outlined,
+                        ),
+                        title: Text('${entry.value['name']}'),
+                        onTap: () => Navigator.pop(context, (
+                          id: entry.key,
+                          name: '${entry.value['name']}',
+                        )),
+                      ),
+                  ],
+                ),
+              ),
+              TextField(
+                maxLength: 100,
+                decoration: const InputDecoration(labelText: 'Новая коллекция'),
+                onChanged: (value) => typed = value,
+                onSubmitted: (_) => create(),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Отмена'),
+          ),
+          FilledButton(onPressed: create, child: const Text('Создать')),
+        ],
+      );
+    },
+  );
+  if (choice == null) return null;
+  await repository.db.transaction(() async {
+    final key = choice.id ?? uuid.v4();
+    if (choice.id == null) {
+      await library.update('$prefix-collection:$key', {'name': choice.name});
+    }
+    for (final id in ids) {
+      final prefs = await library.value('$prefix-book:$id');
+      await library.update('$prefix-book:$id', {
+        'collections': {
+          ...(prefs['collections'] as List? ?? []).cast<String>(),
+          key,
+        }.toList(),
+      });
+    }
+  });
+  return choice.name;
+}
+
 class _Collections extends StatefulWidget {
   final Repository repository;
   final String? bookId;

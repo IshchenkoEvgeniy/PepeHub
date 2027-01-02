@@ -59,6 +59,9 @@ class LibraryMetadataEditor extends StatefulWidget {
   final LibraryEntry? entry;
   final Future<void> Function(Map<String, dynamic>) onSave;
   final String saveLabel;
+
+  /// Shown above the form, for example why a status was chosen.
+  final String? notice;
   final Future<String?> Function()? onPickCover, onSearchCover;
   final Map<String, List<String>> suggestions;
   final List<LibraryEntry> seriesEntries;
@@ -75,6 +78,7 @@ class LibraryMetadataEditor extends StatefulWidget {
     required this.onSave,
     this.entry,
     this.saveLabel = 'Сохранить',
+    this.notice,
     this.onPickCover,
     this.onSearchCover,
     this.suggestions = const {},
@@ -1340,6 +1344,17 @@ class _LibraryMetadataEditorState extends State<LibraryMetadataEditor> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (widget.notice != null)
+                      Container(
+                        key: const ValueKey('editor-notice'),
+                        margin: const EdgeInsets.only(bottom: 18),
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: palette.raised,
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(widget.notice!),
+                      ),
                     Text(
                       widget.item.mediaType == 'audiobook'
                           ? 'Аудиокнига'

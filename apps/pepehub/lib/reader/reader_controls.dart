@@ -189,7 +189,13 @@ class _ReaderSearchState extends State<ReaderSearch> {
                   );
                 }
                 final hit = results[i];
+                final d = widget.document;
+                final at =
+                    d.starts[hit['chapter'] as int] + (hit['offset'] as int);
                 return ListTile(
+                  trailing: Text(
+                    '${d.length == 0 ? 0 : at * 100 ~/ d.length}%',
+                  ),
                   title: Text(
                     widget.document.book.chapters[hit['chapter'] as int].title,
                   ),

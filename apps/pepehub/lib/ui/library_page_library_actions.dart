@@ -44,6 +44,12 @@ extension _LibraryPageLibraryActions on _LibraryPageState {
     return {'status': status, if (status != 'finished') 'endDate': null};
   }
 
+  /// Why a book being read arrives as «Отложена».
+  String? _archiveNotice(LibraryRecord book, Map<String, dynamic> values) =>
+      values['status'] == 'paused' && _status(book) != 'paused'
+      ? 'Книга ещё не дочитана, а в библиотеке хранятся результаты чтения. Поэтому статус здесь — «Отложено», на полке он не изменится. Статус можно выбрать другой.'
+      : null;
+
   Future<void> _addToLibrary(LibraryRecord book) async {
     await personalLibrary.loadCached();
     if (!mounted) return;
@@ -132,6 +138,7 @@ extension _LibraryPageLibraryActions on _LibraryPageState {
         context,
         MaterialPageRoute(
           builder: (_) => LibraryMetadataEditor(
+            notice: _archiveNotice(book, editableItem.values),
             saveLabel: 'Добавить в библиотеку',
             coverResolver: personalLibrary.coverReferencePath,
             suggestions: personalLibrary.suggestions,
@@ -179,6 +186,7 @@ extension _LibraryPageLibraryActions on _LibraryPageState {
               personalLibrary.savePolicy(draft.id, policy),
           onPickCover: personalLibrary.chooseCover,
           item: draft,
+          notice: _archiveNotice(book, draft.values),
           saveLabel: 'Добавить в библиотеку',
           onSave: (values) => personalLibrary.add(
             draft.withValues(values),

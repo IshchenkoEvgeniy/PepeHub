@@ -1375,12 +1375,18 @@ class _LibraryPageState extends State<LibraryPage> {
   });
 
   Future<void> _addSession(LibraryRecord book) async {
-    final minutes = await showDialog<int>(
+    final session = await showDialog<({int minutes, DateTime? start})>(
       context: context,
       builder: (_) => const SessionDialog(),
     );
-    if (minutes != null) {
-      await _action(() => widget.repository.addSession(book, minutes));
+    if (session != null) {
+      await _action(
+        () => widget.repository.addSession(
+          book,
+          session.minutes,
+          start: session.start,
+        ),
+      );
     }
   }
 
@@ -2028,10 +2034,11 @@ class _LibraryPageState extends State<LibraryPage> {
                     value: 'favorite',
                     child: Text('Добавить в избранное'),
                   ),
-                  if (widget.assets != null) ...const [
-                    PopupMenuItem(value: 'hide', child: Text('Скрыть с полки')),
-                    PopupMenuItem(value: 'delete', child: Text('Удалить…')),
-                  ],
+                  const PopupMenuItem(
+                    value: 'collection',
+                    child: Text('Добавить в коллекцию…'),
+                  ),
+                  const PopupMenuDivider(),
                   const PopupMenuItem(
                     value: 'planned',
                     child: Text('Статус: В планах'),
@@ -2052,6 +2059,11 @@ class _LibraryPageState extends State<LibraryPage> {
                     value: 'finished',
                     child: Text('Статус: Завершена'),
                   ),
+                  if (widget.assets != null) ...const [
+                    PopupMenuDivider(),
+                    PopupMenuItem(value: 'hide', child: Text('Скрыть с полки')),
+                    PopupMenuItem(value: 'delete', child: Text('Удалить…')),
+                  ],
                 ],
               ),
               IconButton(
@@ -2113,10 +2125,6 @@ class _LibraryPageState extends State<LibraryPage> {
                 },
                 itemBuilder: (_) => [
                   PopupMenuItem(
-                    value: 'new',
-                    child: Text('Новая карточка без файла'),
-                  ),
-                  PopupMenuItem(
                     value: 'folder',
                     child: Text(
                       reading
@@ -2129,15 +2137,20 @@ class _LibraryPageState extends State<LibraryPage> {
                       value: 'book',
                       child: Text('Открыть файл…'),
                     ),
-                  const PopupMenuItem(
-                    value: 'hidden',
-                    child: Text('Скрытые и недоступные'),
-                  ),
                   if (!reading)
                     const PopupMenuItem(
                       value: 'audio',
                       child: Text('Добавить аудиофайлы…'),
                     ),
+                  const PopupMenuItem(
+                    value: 'new',
+                    child: Text('Новая карточка без файла'),
+                  ),
+                  const PopupMenuDivider(),
+                  const PopupMenuItem(
+                    value: 'hidden',
+                    child: Text('Скрытые и недоступные'),
+                  ),
                   PopupMenuItem(
                     value: 'export',
                     child: Text('Экспорт Markdown'),

@@ -403,12 +403,18 @@ class _AppearanceSheetState extends State<_AppearanceSheet> {
           segments: const [
             ButtonSegment(
               value: 'pages',
-              label: Text('Горизонтально'),
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Горизонтально'),
+              ),
               icon: Icon(Icons.swap_horiz),
             ),
             ButtonSegment(
               value: 'vertical',
-              label: Text('Вертикально'),
+              label: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Вертикально'),
+              ),
               icon: Icon(Icons.swap_vert),
             ),
           ],

@@ -1332,7 +1332,7 @@ class _PdfReaderPageState extends State<PdfReaderPage>
           ),
         const PopupMenuItem(
           value: 'statistics',
-          child: Text('Статистика чтения и журнал'),
+          child: Text('Статистика чтения'),
         ),
         if (!readerTouchOnly)
           const PopupMenuItem(
@@ -1736,6 +1736,12 @@ class _PdfReaderPageState extends State<PdfReaderPage>
                   Expanded(
                     child: ReaderContentsSearch(
                       titles: titles,
+                      label: outline.isEmpty
+                          ? 'Найти страницу'
+                          : 'Найти раздел',
+                      hint: outline.isEmpty
+                          ? 'Номер страницы'
+                          : 'Название или номер раздела',
                       builder: (context, indexes) => ListView.builder(
                         itemCount: indexes.length,
                         itemBuilder: (context, row) {

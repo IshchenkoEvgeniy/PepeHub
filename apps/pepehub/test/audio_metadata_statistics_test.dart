@@ -29,7 +29,7 @@ LibraryEntry card(
     'status': 'finished',
     'progress': 120,
     'unit': 'minutes',
-    'endDate': '${DateTime.now().year}-01-10',
+    'endDate': '${DateTime.now().year}-01-01',
     ...values,
   }),
   sourceBookId: source,
@@ -81,8 +81,8 @@ void main() {
         'mediaMs': 3600000,
         'wallMs': 1800000,
         'speed': 2,
-        'at': '${DateTime.now().year}-01-10T12:00:00Z',
-        'localDay': '${DateTime.now().year}-01-10',
+        'at': '${DateTime.now().year}-01-01T00:00:00Z',
+        'localDay': '${DateTime.now().year}-01-01',
         'offsetMinutes': 0,
       };
       await AudioJournal(repo).put('audio_event', 'listen', event);
@@ -285,7 +285,7 @@ void main() {
       expect((hub.audioDays as Map).values.single, 9000000);
       expect(hub.audioActivityDays, isEmpty);
       expect(
-        hub.calendar.days['${DateTime.now().year}-01-10']['card:manual'],
+        hub.calendar.days['${DateTime.now().year}-01-01']['card:manual'],
         9000000,
       );
       await tester.runAsync(() async {

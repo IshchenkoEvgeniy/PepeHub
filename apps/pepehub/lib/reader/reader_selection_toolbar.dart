@@ -194,10 +194,13 @@ class _ReaderSelectionToolbarState extends State<_ReaderSelectionToolbar> {
                               children: [
                                 Icon(icon(item), size: 19),
                                 const SizedBox(height: 5),
-                                Text(
-                                  label(item, context),
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(fontSize: 12),
+                                // Shrinks rather than breaks inside a word.
+                                FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Text(
+                                    label(item, context),
+                                    style: const TextStyle(fontSize: 12),
+                                  ),
                                 ),
                               ],
                             ),

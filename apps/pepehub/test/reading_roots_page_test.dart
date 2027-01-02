@@ -156,7 +156,10 @@ void main() {
     final root = (await tester.runAsync(() async {
       final books = await Directory('${dir.path}/books').create();
       await File('${books.path}/one.txt').writeAsString('one');
-      await File('${books.path}/two.epub').writeAsBytes([1, 2, 3]);
+      await File('${books.path}/two.epub').writeAsBytes([
+        ...[0x50, 0x4B, 5, 6],
+        ...List.filled(18, 0),
+      ]);
       return ReadingRoots(assets)
           .connect(await scanAudioFolder(books.path, books: true));
     }))!;

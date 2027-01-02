@@ -1301,7 +1301,7 @@ class _AudioStatisticsPageState extends State<AudioStatisticsPage> {
           icon: const Icon(Icons.info_outline),
         ),
         IconButton(
-          tooltip: 'Управление статистикой',
+          tooltip: 'Журнал сессий',
           onPressed: _manage,
           icon: const Icon(Icons.edit_note),
         ),

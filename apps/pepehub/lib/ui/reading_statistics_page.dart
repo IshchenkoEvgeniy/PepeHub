@@ -48,6 +48,7 @@ class _ReadingStatisticsPageState extends State<ReadingStatisticsPage> {
   ReadingStatisticsData _stats = ReadingStatisticsData.empty();
   int _calculation = 0;
   final titles = <String, String>{};
+  int bookLimit = 5;
   int period = 30, goal = 30, sessionLimit = 20;
   DateTimeRange? range;
   late DateTime calendar = DateTime(DateTime.now().year, DateTime.now().month);
@@ -524,19 +525,17 @@ class _ReadingStatisticsPageState extends State<ReadingStatisticsPage> {
               'За этот период книг нет.',
               style: TextStyle(color: palette.muted),
             )
-          : SizedBox(
-              height: (perBook.length * 84.0).clamp(84, 420),
-              child: ListView.builder(
-                key: const ValueKey('reading-statistics-books'),
-                primary: false,
-                itemCount: perBook.length,
-                itemBuilder: (context, index) {
-                  final id = perBook[index],
-                      title = titles[id] ?? 'Книга без файла';
-                  return PepeShareRow(
+          // Part of the page: a list of its own would catch the finger.
+          : Column(
+              key: const ValueKey('reading-statistics-books'),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final id in perBook.take(bookLimit))
+                  PepeShareRow(
                     key: ValueKey('reading-statistics-book:$id'),
-                    leading: _cover(id, title),
-                    title: title,
+                    leading: _cover(id, titles[id] ?? 'Книга без файла'),
+                    title: titles[id] ?? 'Книга без файла',
+                    titleLines: 2,
                     value: statTime(total.books[id]!),
                     note:
                         '${(total.books[id]! * 100 / total.milliseconds.clamp(1, 1 << 62)).round()}%',
@@ -552,9 +551,14 @@ class _ReadingStatisticsPageState extends State<ReadingStatisticsPage> {
                         ),
                       ),
                     ),
-                  );
-                },
-              ),
+                  ),
+                if (perBook.length > bookLimit)
+                  TextButton(
+                    key: const ValueKey('reading-statistics-more-books'),
+                    onPressed: () => setState(() => bookLimit += 20),
+                    child: Text('Показать ещё · ${perBook.length - bookLimit}'),
+                  ),
+              ],
             ),
     );
     final sessionsPanel = PepePanel(
@@ -582,7 +586,7 @@ class _ReadingStatisticsPageState extends State<ReadingStatisticsPage> {
           icon: const Icon(Icons.info_outline),
         ),
         IconButton(
-          tooltip: 'Управление статистикой',
+          tooltip: 'Журнал сессий',
           onPressed: _manage,
           icon: const Icon(Icons.edit_note),
         ),
@@ -862,7 +866,7 @@ class _ReadingStatisticsPageState extends State<ReadingStatisticsPage> {
               Expanded(
                 child: Text(
                   titles[session['bookId']] ?? 'Книга',
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: AppFonts.book(palette.text, size: 16),
                 ),

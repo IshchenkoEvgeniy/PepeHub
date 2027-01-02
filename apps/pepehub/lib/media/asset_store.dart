@@ -297,6 +297,27 @@ class AssetStore {
     }
   }
 
+  /// The file of [asset] lies in a connected book folder and is in place.
+  Future<bool> _inConnectedFolder(LocalAsset asset) async {
+    final raw = await repository.meta('reading-source-path:${asset.bookId}');
+    if (raw == null) return false;
+    final source = jsonDecode(raw);
+    final root = source is Map ? source['root'] : null;
+    if (root is! String) return false;
+    final document = asset.path.startsWith('content:');
+    if (document
+        ? !asset.path.startsWith('$root/')
+        : !p.isWithin(root, asset.path)) {
+      return false;
+    }
+    final roots = await repository.metadataPrefixes(['reading-library-root:']);
+    if (!roots.values.any((v) => (jsonDecode(v) as Map)['path'] == root)) {
+      return false;
+    }
+    if (!await _reachable(asset.path)) return false;
+    return document || await File(asset.path).length() == asset.bytes;
+  }
+
   Future<LocalAsset> _storeBook(
     XFile selected, {
     bool keepPrivateCopy = false,
@@ -421,12 +442,14 @@ class AssetStore {
         final assetId = existing?.id ?? original.id;
         final bookId = existing?.bookId ?? original.bookId;
         var storedPath = destination?.path ?? original.path;
-        // The book is on the shelf with a working file: no copy is needed.
+        // The book is on the shelf with a working file: no copy is needed,
+        // and a second one, as in Downloads, may be deleted any day.
         final keep =
-            !persistent &&
-            temporary != null &&
             existing != null &&
-            await _reachable(existing.path);
+            root == null &&
+            !keepPrivateCopy &&
+            (!persistent && await _reachable(existing.path) ||
+                await _inConnectedFolder(existing));
         if (keep) {
           storedPath = existing.path;
         } else if (temporary != null) {
@@ -441,7 +464,7 @@ class AssetStore {
         final asset = LocalAsset(
           id: assetId,
           bookId: bookId,
-          filename: root == null && temporary == null
+          filename: root == null && temporary == null && !keep
               ? filename
               : existing?.filename ?? filename,
           path: storedPath,

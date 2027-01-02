@@ -118,8 +118,9 @@ void main() {
       );
       expect(await assets.directory.exists(), false);
       await folder.clear();
+      // The folder stays connected: its file is not replaced by the copy.
       final directAgain = await assets.addBook(source);
-      expect(directAgain.path, source.path);
+      expect(directAgain.path, inside.path);
       expect(directAgain.bookId, added.bookId);
     },
   );

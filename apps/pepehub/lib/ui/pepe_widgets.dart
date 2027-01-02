@@ -488,18 +488,20 @@ class PepeChoices<T> extends StatelessWidget {
   final T selected;
   final ValueChanged<T> onSelect;
   final String? keyPrefix;
+
+  /// Scrolls sideways instead of wrapping.
+  final bool singleRow;
   const PepeChoices({
     super.key,
     required this.options,
     required this.selected,
     required this.onSelect,
     this.keyPrefix,
+    this.singleRow = false,
   });
   @override
-  Widget build(BuildContext context) => Wrap(
-    spacing: 6,
-    runSpacing: 6,
-    children: [
+  Widget build(BuildContext context) {
+    final children = [
       for (final (value, label) in options)
         ShelfPill(
           key: keyPrefix == null ? null : ValueKey('$keyPrefix:$value'),
@@ -507,8 +509,14 @@ class PepeChoices<T> extends StatelessWidget {
           selected: value == selected,
           onTap: () => onSelect(value),
         ),
-    ],
-  );
+    ];
+    return singleRow
+        ? SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(spacing: 6, children: children),
+          )
+        : Wrap(spacing: 6, runSpacing: 6, children: children);
+  }
 }
 
 /// Ring with a number in the middle, for daily goals.
@@ -877,6 +885,7 @@ class PepeShareRow extends StatelessWidget {
   final String title, value;
   final String? note;
   final double share;
+  final int titleLines;
   final Widget? leading;
   final VoidCallback? onTap;
   const PepeShareRow({
@@ -884,6 +893,7 @@ class PepeShareRow extends StatelessWidget {
     required this.title,
     required this.value,
     required this.share,
+    this.titleLines = 1,
     this.note,
     this.leading,
     this.onTap,
@@ -907,7 +917,7 @@ class PepeShareRow extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    maxLines: 1,
+                    maxLines: titleLines,
                     overflow: TextOverflow.ellipsis,
                     style: AppFonts.book(palette.text, size: 17),
                   ),

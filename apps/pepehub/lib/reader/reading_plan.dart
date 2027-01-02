@@ -121,8 +121,8 @@ ReadingForecast forecastReading({
       .where(
         (s) =>
             s['bookId'] == bookId &&
-            s['source'] != 'manual' &&
-            (hash == null || s['hash'] == hash),
+            // Time written down by hand belongs to no file.
+            (hash == null || s['source'] == 'manual' || s['hash'] == hash),
       )
       .toList();
   final todayMs = readingTotals(
@@ -134,7 +134,9 @@ ReadingForecast forecastReading({
   int sampleMs = 0, sampleChars = 0, sampleMoves = 0;
   if (hash != null) {
     for (final s in rows.where(
-      (s) => s['speedVersion'] == ReadingActivity.speedVersion,
+      (s) =>
+          s['source'] != 'manual' &&
+          s['speedVersion'] == ReadingActivity.speedVersion,
     )) {
       final ms = (s['speedActiveMs'] as num?)?.toInt() ?? 0;
       final chars = (s['speedChars'] as num?)?.toInt() ?? 0;

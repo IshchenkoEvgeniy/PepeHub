@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../library/reading_insights.dart';
+import 'library_data_page.dart' show libraryCount;
 
 class BookActivityDayTile extends StatelessWidget {
   final BookActivityDay day;
@@ -29,7 +30,7 @@ class BookActivityDayTile extends StatelessWidget {
           if (day.progressLabel.isNotEmpty) '+ ${day.progressLabel}',
           day.slots.any((s) => s['nativeBookId'] != null)
               ? 'Дневной итог'
-              : '${day.slots.length} записей',
+              : libraryCount(day.slots.length, 'запись', 'записи', 'записей'),
           if (day.slots.any((s) => s['conflict'] != null)) 'Есть конфликт',
         ].join(' · '),
       ),

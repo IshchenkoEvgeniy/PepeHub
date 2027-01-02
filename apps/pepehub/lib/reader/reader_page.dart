@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'reader_routes.dart';
 
@@ -1788,7 +1789,7 @@ class _ReaderPageState extends State<ReaderPage>
                             SizedBox(
                               width: 280,
                               child: Padding(
-                                padding: MediaQuery.paddingOf(context),
+                                padding: _panelInsets(context),
                                 child: Visibility(
                                   visible: showToc,
                                   maintainState: true,
@@ -1808,7 +1809,7 @@ class _ReaderPageState extends State<ReaderPage>
                             SizedBox(
                               width: 300,
                               child: Padding(
-                                padding: MediaQuery.paddingOf(context),
+                                padding: _panelInsets(context),
                                 child: ValueListenableBuilder(
                                   valueListenable: noteChapter,
                                   builder: (context, _, _) => _notesPanel(
@@ -1851,6 +1852,7 @@ class _ReaderPageState extends State<ReaderPage>
                             right: 0,
                             bottom: 0,
                             child: Column(
+                              key: _footerKey,
                               mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
@@ -1897,6 +1899,28 @@ class _ReaderPageState extends State<ReaderPage>
           ),
         ),
       ),
+    );
+  }
+
+  static const _headerHeight = 60.0;
+  final _footerKey = GlobalKey();
+  double _footerHeight = 0;
+
+  /// The side panels start below the header and end above the footer while
+  /// those are shown.
+  EdgeInsets _panelInsets(BuildContext context) {
+    final safe = MediaQuery.paddingOf(context);
+    if (!controlsVisible) return safe;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final height = _footerKey.currentContext?.size?.height;
+      if (mounted && height != null && height != _footerHeight) {
+        setState(() => _footerHeight = height);
+      }
+    });
+    return safe.copyWith(
+      top: safe.top + _headerHeight,
+      // The footer stands on the safe area itself.
+      bottom: math.max(safe.bottom, _footerHeight),
     );
   }
 
@@ -2214,10 +2238,16 @@ class _ReaderPageState extends State<ReaderPage>
           value: 'notes',
           child: Text(notes.isEmpty ? 'Заметки' : 'Заметки · ${notes.length}'),
         ),
-        const PopupMenuItem(
-          value: 'resources',
-          child: Text('Сноски и иллюстрации'),
-        ),
+        if (d.book.chapters[chapter] case final c)
+          PopupMenuItem(
+            value: 'resources',
+            enabled: c.footnotes.isNotEmpty || c.illustrations.isNotEmpty,
+            child: Text(
+              c.footnotes.isNotEmpty || c.illustrations.isNotEmpty
+                  ? 'Сноски и иллюстрации'
+                  : 'В главе нет сносок и иллюстраций',
+            ),
+          ),
         const PopupMenuDivider(),
         PopupMenuItem(
           value: 'highlights',
@@ -2229,7 +2259,7 @@ class _ReaderPageState extends State<ReaderPage>
         ),
         const PopupMenuItem(
           value: 'statistics',
-          child: Text('Статистика чтения и журнал'),
+          child: Text('Статистика чтения'),
         ),
         // Android phones have no keyboard to speak of.
         if (!readerTouchOnly)
@@ -2273,7 +2303,7 @@ class _ReaderPageState extends State<ReaderPage>
       child: SafeArea(
         bottom: false,
         child: SizedBox(
-          height: 60,
+          height: _headerHeight,
           child: Row(
             children: [
               IconButton(
