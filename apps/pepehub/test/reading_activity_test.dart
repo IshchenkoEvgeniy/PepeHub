@@ -369,8 +369,7 @@ void main() {
     await tester.pumpAndSettle();
     for (
       var i = 0;
-      i < 15 &&
-          find.text('Сохранить').hitTestable().evaluate().isEmpty;
+      i < 15 && find.text('Сохранить').hitTestable().evaluate().isEmpty;
       i++
     ) {
       await tester.drag(find.byType(ListView).first, const Offset(0, -250));
