@@ -780,8 +780,13 @@ class ShelfStatus extends StatelessWidget {
 
   /// Label for `active`, e.g. «Слушаю» on the audiobook shelf so the badge
   /// matches its tab; «В процессе» where the media type is mixed.
-  final String? activeLabel;
-  const ShelfStatus(this.status, {super.key, this.activeLabel});
+  final String? activeLabel, finishedLabel;
+  const ShelfStatus(
+    this.status, {
+    super.key,
+    this.activeLabel,
+    this.finishedLabel,
+  });
   @override
   Widget build(BuildContext context) {
     final palette = ShelfPalette.of(context);
@@ -799,7 +804,7 @@ class ShelfStatus extends StatelessWidget {
       child: Text(
         switch (status) {
           'active' => activeLabel ?? 'В процессе',
-          'finished' => 'Завершено',
+          'finished' => finishedLabel ?? 'Завершено',
           'deleted' => 'Файл удалён',
           'paused' => 'Отложена',
           'abandoned' => 'Брошена',

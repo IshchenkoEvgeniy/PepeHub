@@ -282,13 +282,26 @@ class AssetStore {
       _storeBook(selected, keepPrivateCopy: true);
 
   /// Adds a picked original, or writes it directly to the chosen import folder.
-  Future<LocalAsset> addBook(XFile selected, {bool persistent = true}) =>
-      _storeBook(selected, persistent: persistent);
+  /// With [card], the file goes to that book, which has none yet.
+  Future<LocalAsset> addBook(
+    XFile selected, {
+    bool persistent = true,
+    String? card,
+  }) => _storeBook(selected, persistent: persistent, card: card);
+
+  static Future<bool> _reachable(String path) async {
+    try {
+      return await audioSourceExists(path);
+    } catch (_) {
+      return false;
+    }
+  }
 
   Future<LocalAsset> _storeBook(
     XFile selected, {
     bool keepPrivateCopy = false,
     bool persistent = true,
+    String? card,
   }) async {
     final filename = p.basename(selected.name);
     final format = bookFormat(filename);
@@ -296,19 +309,15 @@ class AssetStore {
     final isDocument = selected.path.startsWith('content:');
     final folder = ImportFolder(this);
     final root = await folder.load();
-    if (root == null && !persistent) {
-      throw StateError(
-        'Android предоставил временный доступ. Выберите оригинал через '
-        '«Добавить файл книги» или настройте папку импорта.',
-      );
-    }
     if (root != null) await folderFileSystem(root).checkRoot();
 
     final expected = await selected.length();
     if (expected > limit || (!isDocument && expected <= 0)) {
       throw ArgumentError('Недопустимый размер файла');
     }
-    final privateCopy = root == null && keepPrivateCopy;
+    // Messengers lend a file only while the app is open: without a copy the
+    // book could not be opened again.
+    final privateCopy = root == null && (keepPrivateCopy || !persistent);
     if (privateCopy) await directory.create(recursive: true);
     final temporary = privateCopy
         ? File(p.join(directory.path, '${uuid.v4()}.part'))
@@ -341,7 +350,7 @@ class AssetStore {
       final hash = digestSink.digest!.toString();
       final original = LocalAsset(
         id: uuid.v4(),
-        bookId: uuid.v4(),
+        bookId: card ?? uuid.v4(),
         filename: filename,
         path: isDocument
             ? selected.path
@@ -381,6 +390,21 @@ class AssetStore {
             'Эта книга удалена. Автоматическое восстановление отключено.',
           );
         }
+        if (card != null && asset != null && asset.bookId != card) {
+          final other = await repository.record(asset.bookId);
+          throw StateError(
+            'Этот файл уже есть на полке: «${other?.title ?? asset.filename}».',
+          );
+        }
+        if (card != null && asset == null) {
+          final book = await repository.record(card);
+          if (book?.payload == null || book!.deleted) {
+            throw StateError('Карточка удалена');
+          }
+          if ((await localBookAssets(card)).isNotEmpty) {
+            throw StateError('К карточке уже подключён файл');
+          }
+        }
         return asset;
       }
 
@@ -397,7 +421,15 @@ class AssetStore {
         final assetId = existing?.id ?? original.id;
         final bookId = existing?.bookId ?? original.bookId;
         var storedPath = destination?.path ?? original.path;
-        if (temporary != null) {
+        // The book is on the shelf with a working file: no copy is needed.
+        final keep =
+            !persistent &&
+            temporary != null &&
+            existing != null &&
+            await _reachable(existing.path);
+        if (keep) {
+          storedPath = existing.path;
+        } else if (temporary != null) {
           final target = File(
             existing == null
                 ? p.join(directory.path, '$hash${_bookExtension(filename)}')
@@ -420,22 +452,31 @@ class AssetStore {
           final title = (parsed?.title ?? p.basenameWithoutExtension(filename))
               .replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ')
               .trim();
+          final own = card == null
+              ? null
+              : (await repository.record(card))!.payload;
           await repository.put('book', bookId, {
-            'title': title.isEmpty
-                ? 'Книга'
-                : title.substring(0, title.length.clamp(0, 500)),
-            'authors':
-                parsed?.authors
-                    .map(
-                      (a) =>
-                          a.replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ').trim(),
-                    )
-                    .where((a) => a.isNotEmpty)
-                    .map((a) => a.substring(0, a.length.clamp(0, 200)))
-                    .toList() ??
-                <String>[],
-            'format': format,
-            'status': 'planned',
+            if (own != null) ...{
+              ...own,
+              'format': format,
+            } else ...{
+              'title': title.isEmpty
+                  ? 'Книга'
+                  : title.substring(0, title.length.clamp(0, 500)),
+              'authors':
+                  parsed?.authors
+                      .map(
+                        (a) => a
+                            .replaceAll(RegExp(r'[\x00-\x1f\x7f]'), ' ')
+                            .trim(),
+                      )
+                      .where((a) => a.isNotEmpty)
+                      .map((a) => a.substring(0, a.length.clamp(0, 200)))
+                      .toList() ??
+                  <String>[],
+              'format': format,
+              'status': 'planned',
+            },
           });
           await repository.db.customStatement(
             'INSERT INTO local_assets(id,book_id,filename,path,sha256,bytes) VALUES(?,?,?,?,?,?)',

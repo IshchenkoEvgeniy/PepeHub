@@ -152,10 +152,6 @@ void main() {
         () => messenger.setMockMethodCallHandler(audioFolderChannel, null),
       );
       final document = SafAudioFile(uri, 'original.txt', -1);
-      await expectLater(
-        assets.addBook(document, persistent: false),
-        throwsStateError,
-      );
       final saved = await assets.addBook(document);
       expect(saved.path, uri);
       expect(saved.bytes, bytes.length);
@@ -166,6 +162,65 @@ void main() {
       expect(data, bytes);
       await loadTextBook(saved.path, saved.filename, sourceBytes: data);
       expect(await assets.directory.exists(), false);
+    },
+  );
+
+  test(
+    'a file lent by a messenger is copied once and stays readable',
+    () async {
+      const uri = 'content://org.telegram.messenger.provider/media/a.fb2';
+      final bytes = Uint8List.fromList(
+        utf8.encode(
+          '<?xml version="1.0" encoding="utf-8"?>'
+          '<FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0">'
+          '<description><title-info><book-title>Присланная</book-title>'
+          '</title-info></description>'
+          '<body><section><p>Текст.</p></section></body></FictionBook>',
+        ),
+      );
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      var read = false;
+      messenger.setMockMethodCallHandler(audioFolderChannel, (call) async {
+        switch (call.method) {
+          case 'open':
+            read = false;
+            return 'handle';
+          case 'read':
+            if (read) return null;
+            read = true;
+            return bytes;
+        }
+        return null;
+      });
+      final document = SafAudioFile(uri, 'a.fb2', -1);
+      final saved = await assets.addBook(document, persistent: false);
+      messenger.setMockMethodCallHandler(audioFolderChannel, null);
+      expect(assets.isManagedBookPath(saved), isTrue);
+      expect(await File(saved.path).readAsBytes(), bytes);
+      expect(
+        (await loadTextBook(saved.path, saved.filename)).title,
+        'Присланная',
+      );
+      expect((await repo.records('book')).single.title, 'Присланная');
+
+      // Sent again: a file already in place is not replaced by another copy.
+      final own = await File(p.join(destination.path, 'own.fb2'))
+          .writeAsBytes(bytes);
+      await assets.addBook(XFile(own.path));
+      messenger.setMockMethodCallHandler(audioFolderChannel, (call) async {
+        if (call.method == 'open') read = false;
+        if (call.method == 'open') return 'handle';
+        if (call.method != 'read' || read) return null;
+        read = true;
+        return bytes;
+      });
+      addTearDown(
+        () => messenger.setMockMethodCallHandler(audioFolderChannel, null),
+      );
+      final again = await assets.addBook(document, persistent: false);
+      expect(again.path, own.path);
+      expect(await repo.records('book'), hasLength(1));
     },
   );
 

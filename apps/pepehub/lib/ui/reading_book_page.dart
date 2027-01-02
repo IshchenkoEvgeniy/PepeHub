@@ -26,7 +26,7 @@ import '../diagnostics/user_message.dart';
 
 /// Statuses of a text book, in the words of its card and of the shelf menu.
 const readingStatusNames = {
-  'planned': 'Новая',
+  'planned': 'В планах',
   'active': 'Читаю',
   'paused': 'Отложена',
   'abandoned': 'Брошена',

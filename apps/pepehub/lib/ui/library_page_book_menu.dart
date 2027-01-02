@@ -101,6 +101,14 @@ extension _LibraryPageBookMenu on _LibraryPageState {
               },
               child: const Text('Копировать путь'),
             ),
+          if (files.isEmpty &&
+              canHide &&
+              connected.isEmpty &&
+              book.payload?['format'] != 'audio')
+            FilledButton(
+              onPressed: () => Navigator.pop(context, 'attach'),
+              child: const Text('Подключить файл'),
+            ),
           if (canHide)
             TextButton(
               onPressed: () => Navigator.pop(context, 'hide-book'),
@@ -113,7 +121,12 @@ extension _LibraryPageBookMenu on _LibraryPageState {
         ],
       ),
     );
-    if (action != null && mounted) await _bookMenu(book, action);
+    if (!mounted) return;
+    if (action == 'attach') {
+      await _importBook(card: book);
+    } else if (action != null) {
+      await _bookMenu(book, action);
+    }
   }
 
   Future<void> _bookMenu(LibraryRecord book, String value) async {
@@ -260,7 +273,7 @@ extension _LibraryPageBookMenu on _LibraryPageState {
         current: _status(book),
         names: audio
             ? const {
-                'planned': 'Новая',
+                'planned': 'В планах',
                 'active': 'Слушаю',
                 'paused': 'Отложена',
                 'abandoned': 'Брошена',

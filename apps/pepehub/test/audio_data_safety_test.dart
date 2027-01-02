@@ -178,6 +178,9 @@ void main() {
     await BookTrash(shelf.repo).move([old]);
     await BookTrash(shelf.repo).purge([old]);
     await shelf.refresh();
+    // A check of the folder leaves it deleted; connecting the folder adds it.
+    expect((await shelf.books())['A'], isNull);
+    await shelf.connect();
     final id = (await shelf.books())['A']!;
     expect(id, isNot(old));
     final event = (await shelf.repo.records('audio_event')).single.payload!;

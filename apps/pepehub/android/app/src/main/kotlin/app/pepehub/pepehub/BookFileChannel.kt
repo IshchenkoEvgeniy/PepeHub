@@ -90,11 +90,11 @@ class BookFileChannel(activity: Activity, messenger: BinaryMessenger) {
                 "pick" -> if (pendingPick != null) {
                     result.error("book_file", "Выбор книги уже открыт", null)
                 } else try {
-                    val mimeTypes = call.argument<List<String>>("mimeTypes") ?: emptyList()
                     val picker = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
                         addCategory(Intent.CATEGORY_OPENABLE)
+                        // No type filter: phones name FB2 differently, and a filter greys
+                        // the file out. The extension is checked after the choice.
                         type = "*/*"
-                        putExtra(Intent.EXTRA_MIME_TYPES, mimeTypes.toTypedArray())
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
                     }
                     pendingPick = result
@@ -181,7 +181,9 @@ class BookFileChannel(activity: Activity, messenger: BinaryMessenger) {
         val mime = resolver.getType(uri)
         if (name.isNullOrBlank()) {
             val ext = when (mime) {
-                "application/x-fictionbook+xml" -> "fb2"
+                "application/x-fictionbook+xml", "application/x-fictionbook", "application/fictionbook2",
+                "application/fb2", "application/x-fb2", "application/fb2+xml", "text/fb2", "text/fb2+xml" -> "fb2"
+                "application/fictionbook2+zip", "application/fb2+zip", "application/x-zip-compressed-fb2" -> "fb2.zip"
                 "text/markdown" -> "md"
                 else -> MimeTypeMap.getSingleton().getExtensionFromMimeType(mime)
             } ?: error("Не удалось определить формат книги")

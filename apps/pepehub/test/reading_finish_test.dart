@@ -350,7 +350,7 @@ void main() {
         (await tester.runAsync(() => repo.record(book.id)))!.payload!['status'],
         'finished',
       );
-      await mark('Новая');
+      await mark('В планах');
       saved = (await tester.runAsync(overrides))!;
       expect(saved['finishedAt'], isNull);
       await tester.pumpWidget(const SizedBox());

@@ -187,8 +187,8 @@ void main() {
         expect(find.text('Зелёный остров'), findsOneWidget);
         await tapVisible(tester, find.byTooltip('Очистить поиск'));
         for (final entry in {
-          'Отложить': 'paused',
-          'Бросить': 'abandoned',
+          'Статус: Отложена': 'paused',
+          'Статус: Брошена': 'abandoned',
         }.entries) {
           // «Выбрать» enters an empty selection; picking all is inside it.
           await tapVisible(tester, find.byKey(const ValueKey('shelf-select')));
@@ -200,6 +200,9 @@ void main() {
           await tester.tap(find.byTooltip('Действия с выбранными'));
           await tester.pumpAndSettle();
           await tester.tap(find.text(entry.key));
+          await tester.pumpAndSettle();
+          // Twenty books at once are confirmed.
+          await tester.tap(find.text('Изменить'));
           await tester.pumpAndSettle();
           expect(
             (await repo.shelfBooks(audio: audio))

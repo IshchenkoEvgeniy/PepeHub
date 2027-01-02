@@ -1197,7 +1197,8 @@ class _LibraryPageState extends State<LibraryPage> {
     }
   });
 
-  Future<void> _importBook() => _action(() async {
+  /// [card]: a card without a file, which takes the chosen one.
+  Future<void> _importBook({LibraryRecord? card}) => _action(() async {
     const mimeTypes = [
       'application/epub+zip',
       'application/pdf',
@@ -1219,6 +1220,7 @@ class _LibraryPageState extends State<LibraryPage> {
       final asset = await widget.assets!.addBook(
         source.file,
         persistent: source.persistent,
+        card: card?.id,
       );
       if (mounted) await _openReader(asset);
       return;
@@ -1233,7 +1235,7 @@ class _LibraryPageState extends State<LibraryPage> {
       ],
     );
     if (file == null) return;
-    final asset = await widget.assets!.addBook(file);
+    final asset = await widget.assets!.addBook(file, card: card?.id);
     if (mounted) await _openReader(asset);
   });
 
@@ -1704,20 +1706,30 @@ class _LibraryPageState extends State<LibraryPage> {
       if (!reading) 'duration': 'Сначала короткие',
       if (!reading) 'duration-desc': 'Сначала длинные',
     };
+    // On a phone everything fits one row, leaving the room to the books.
+    final narrow = MediaQuery.sizeOf(context).width < 480;
     return Wrap(
-      spacing: 4,
+      spacing: narrow ? 2 : 4,
       runSpacing: 4,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         Badge(
           isLabelVisible: count > 0,
           label: Text('$count'),
-          child: OutlinedButton.icon(
-            key: const ValueKey('shelf-filters'),
-            onPressed: busy ? null : _showFilters,
-            icon: const Icon(Icons.tune, size: 18),
-            label: const Text('Фильтры'),
-          ),
+          child: narrow
+              ? IconButton(
+                  key: const ValueKey('shelf-filters'),
+                  tooltip: 'Фильтры',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: busy ? null : _showFilters,
+                  icon: const Icon(Icons.filter_alt_outlined),
+                )
+              : OutlinedButton.icon(
+                  key: const ValueKey('shelf-filters'),
+                  onPressed: busy ? null : _showFilters,
+                  icon: const Icon(Icons.filter_alt_outlined, size: 18),
+                  label: const Text('Фильтры'),
+                ),
         ),
         PopupMenuButton<String>(
           tooltip: reading ? 'Сортировка книг' : 'Сортировка аудиокниг',
@@ -2022,20 +2034,23 @@ class _LibraryPageState extends State<LibraryPage> {
                   ],
                   const PopupMenuItem(
                     value: 'planned',
-                    child: Text('Отметить новыми'),
+                    child: Text('Статус: В планах'),
+                  ),
+                  PopupMenuItem(
+                    value: 'active',
+                    child: Text(reading ? 'Статус: Читаю' : 'Статус: Слушаю'),
                   ),
                   const PopupMenuItem(
-                    value: 'active',
-                    child: Text('Отметить начатыми'),
+                    value: 'paused',
+                    child: Text('Статус: Отложена'),
                   ),
-                  const PopupMenuItem(value: 'paused', child: Text('Отложить')),
                   const PopupMenuItem(
                     value: 'abandoned',
-                    child: Text('Бросить'),
+                    child: Text('Статус: Брошена'),
                   ),
                   const PopupMenuItem(
                     value: 'finished',
-                    child: Text('Отметить завершёнными'),
+                    child: Text('Статус: Завершена'),
                   ),
                 ],
               ),
@@ -2164,7 +2179,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                 size: 18,
                               ),
                               label: Text(
-                                'Скрытые, недоступные и корзина: $unavailableCount',
+                                'Скрытые и корзина: $unavailableCount',
                               ),
                             ),
                           ),
@@ -2178,42 +2193,41 @@ class _LibraryPageState extends State<LibraryPage> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        if (books.isEmpty)
-                          TextButton.icon(
-                            onPressed: busy ? null : _addBook,
-                            icon: const Icon(Icons.add),
-                            label: const Text('Новая карточка без файла'),
-                          ),
                         if (message.startsWith('Ошибка')) Text(message),
-                        const SizedBox(height: 8),
-                        TextField(
-                          key: searchKey,
-                          controller: searchController,
-                          focusNode: searchFocus,
-                          onChanged: _searchChanged,
-                          decoration: InputDecoration(
-                            hintText: 'Название, автор или серия',
-                            prefixIcon: const Icon(Icons.search),
-                            suffixIcon: searchController.text.isEmpty
-                                ? null
-                                : IconButton(
-                                    tooltip: 'Очистить поиск',
-                                    icon: const Icon(Icons.close),
-                                    onPressed: () {
-                                      _searchDebounce?.cancel();
-                                      searchController.clear();
-                                      setState(() => query = '');
-                                      searchFocus.requestFocus();
-                                    },
-                                  ),
-                            filled: true,
+                        // Nothing to look through on an empty shelf.
+                        if (books.isNotEmpty ||
+                            roots.isNotEmpty ||
+                            loading) ...[
+                          const SizedBox(height: 8),
+                          TextField(
+                            key: searchKey,
+                            controller: searchController,
+                            focusNode: searchFocus,
+                            onChanged: _searchChanged,
+                            decoration: InputDecoration(
+                              hintText: 'Название, автор или серия',
+                              prefixIcon: const Icon(Icons.search),
+                              suffixIcon: searchController.text.isEmpty
+                                  ? null
+                                  : IconButton(
+                                      tooltip: 'Очистить поиск',
+                                      icon: const Icon(Icons.close),
+                                      onPressed: () {
+                                        _searchDebounce?.cancel();
+                                        searchController.clear();
+                                        setState(() => query = '');
+                                        searchFocus.requestFocus();
+                                      },
+                                    ),
+                              filled: true,
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        if (reading && indexing)
-                          const LinearProgressIndicator(),
-                        _shelfToolbar(),
-                        ..._activeFilters(),
+                          const SizedBox(height: 8),
+                          if (reading && indexing)
+                            const LinearProgressIndicator(),
+                          _shelfToolbar(),
+                          ..._activeFilters(),
+                        ],
                         const SizedBox(height: 12),
                       ],
                     ),
@@ -2254,9 +2268,50 @@ class _LibraryPageState extends State<LibraryPage> {
                           const SizedBox(height: 8),
                           Text(
                             liveCount == 0
-                                ? 'Подключите папку или добавьте книгу.'
+                                ? reading
+                                      ? 'Подключите папку с книгами или добавьте один файл.'
+                                      : 'Подключите папку с аудиокнигами или добавьте файлы.'
                                 : 'Попробуйте изменить поиск или фильтр.',
+                            textAlign: TextAlign.center,
                           ),
+                          if (books.isEmpty) ...[
+                            const SizedBox(height: 20),
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              alignment: WrapAlignment.center,
+                              children: [
+                                FilledButton.icon(
+                                  key: const ValueKey('empty-folder'),
+                                  onPressed: busy || widget.assets == null
+                                      ? null
+                                      : reading
+                                      ? _manageRoots
+                                      : () => _importAudio(folder: true),
+                                  icon: const Icon(Icons.folder_open),
+                                  label: const Text('Подключить папку'),
+                                ),
+                                OutlinedButton.icon(
+                                  key: const ValueKey('empty-file'),
+                                  onPressed: busy || widget.assets == null
+                                      ? null
+                                      : reading
+                                      ? _importBook
+                                      : _importAudio,
+                                  icon: const Icon(Icons.note_add_outlined),
+                                  label: Text(
+                                    reading
+                                        ? 'Добавить файл'
+                                        : 'Добавить файлы',
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: busy ? null : _addBook,
+                                  child: const Text('Новая карточка без файла'),
+                                ),
+                              ],
+                            ),
+                          ],
                         ],
                       ),
                     ),
@@ -2565,18 +2620,20 @@ class _LibraryPageState extends State<LibraryPage> {
                         ShelfStatus(
                           deleted ? 'deleted' : status,
                           activeLabel: reading ? 'Читаю' : 'Слушаю',
+                          finishedLabel: 'Завершена',
                         ),
-                        Text(
-                          !audio
-                              ? '${formatLabel(book.payload!['format'] as String?)} · ${((fraction ?? 0) * 100).toStringAsFixed(1)}%'
-                              : fraction == null
-                              ? 'Аудиокнига'
-                              : '${(fraction * 100).round()}% прослушано',
-                          style: TextStyle(
-                            fontSize: 10,
-                            color: scheme.onSurfaceVariant,
+                        if (audio || asset != null || (fraction ?? 0) > 0)
+                          Text(
+                            !audio
+                                ? '${formatLabel(book.payload!['format'] as String?)} · ${((fraction ?? 0) * 100).toStringAsFixed(1)}%'
+                                : fraction == null
+                                ? 'Аудиокнига'
+                                : '${(fraction * 100).round()}% прослушано',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: scheme.onSurfaceVariant,
+                            ),
                           ),
-                        ),
                       ],
                     ),
                     if (audio && audioRemainingLabel(summary) != null)
@@ -2667,7 +2724,7 @@ class _LibraryPageState extends State<LibraryPage> {
       'planned': 'В планах',
       'paused': 'Отложены',
       'abandoned': 'Брошены',
-      'finished': reading ? 'Прочитано' : 'Прослушано',
+      'finished': 'Завершены',
     };
     return Container(
       decoration: BoxDecoration(
@@ -2884,6 +2941,7 @@ class _LibraryPageState extends State<LibraryPage> {
                                 child: ShelfStatus(
                                   deleted ? 'deleted' : status,
                                   activeLabel: reading ? 'Читаю' : 'Слушаю',
+                                  finishedLabel: 'Завершена',
                                 ),
                               ),
                               const SizedBox(width: 6),
