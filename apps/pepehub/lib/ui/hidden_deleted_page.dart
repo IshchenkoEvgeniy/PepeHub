@@ -319,7 +319,6 @@ class _HiddenDeletedPageState extends State<HiddenDeletedPage> {
           widget.library,
           cards,
           fromTrash: true,
-          allowFileDeletion: cards.length == 1,
         );
         if (removed && mounted) await _load();
       } finally {

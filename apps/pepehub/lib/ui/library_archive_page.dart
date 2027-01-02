@@ -893,7 +893,6 @@ class _LibraryArchivePageState extends State<LibraryArchivePage> {
                                                   context,
                                                   service,
                                                   selectedBooks.toList(),
-                                                  allowFileDeletion: false,
                                                 ) &&
                                                 mounted) {
                                               setState(() {

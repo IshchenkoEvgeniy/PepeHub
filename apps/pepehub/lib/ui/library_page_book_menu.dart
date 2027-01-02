@@ -141,13 +141,9 @@ extension _LibraryPageBookMenu on _LibraryPageState {
     if (value == 'delete-library-card') {
       final entry = personalLibrary.sourceDraft(book.id);
       if (entry == null || !isSeriesCatalogItem(entry.item)) return;
-      await deleteLibraryCards(
-        context,
-        personalLibrary,
-        [entry.item.id],
-        fromTrash: isLibraryDeleted(entry.item),
-        checkBookClosed: () => _checkBookClosed(book.id),
-      );
+      await deleteLibraryCards(context, personalLibrary, [
+        entry.item.id,
+      ], fromTrash: isLibraryDeleted(entry.item));
       return;
     }
     if (value == 'hide-book' ||

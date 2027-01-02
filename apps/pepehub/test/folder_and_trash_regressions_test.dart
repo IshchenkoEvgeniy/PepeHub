@@ -246,9 +246,9 @@ void main() {
     },
   );
 
-  for (final withFiles in [false, true]) {
+  for (final sharedCover in [false, true]) {
     testWidgets(
-      'permanent removal from an active card ${withFiles ? 'with' : 'without'} its source',
+      'permanent removal of a card leaves its book and file, shared cover: $sharedCover',
       (tester) async {
         final file = File('${root.path}/original.txt');
         final cover = File(library.covers!.path('a' * 64));
@@ -260,7 +260,7 @@ void main() {
         }))!;
         await library.repository.mutate((entries) async {
           entries['one'] = card('one', sourceBookId: source.bookId);
-          if (!withFiles) entries['two'] = card('two');
+          if (sharedCover) entries['two'] = card('two');
         });
         await repo.setMeta(
           'library-exchange:legacy',
@@ -295,31 +295,15 @@ void main() {
         }
 
         await open();
-        if (withFiles) {
-          await tester.tap(find.text('Удалить карточку и файлы…'));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Отмена'));
-          await tester.pumpAndSettle();
-          expect(library.visibleEntries, hasLength(1));
-          expect(await tester.runAsync(() => File(source.path).exists()), true);
-          await open();
-          await tester.tap(find.text('Удалить карточку и файлы…'));
-          await tester.pumpAndSettle();
-        }
-        await tester.tap(
-          find.text(
-            withFiles ? 'Удалить карточку и файлы' : 'Удалить только карточку',
-          ),
-        );
+        expect(find.textContaining('и файлы'), findsNothing);
+        await tester.tap(find.text('Удалить карточку навсегда'));
         await ready(tester, () => completed);
         expect((await library.repository.entries()).containsKey('one'), false);
         expect(library.trash, isEmpty);
-        expect(
-          await tester.runAsync(() => File(source.path).exists()),
-          !withFiles,
-        );
+        expect(await tester.runAsync(() => File(source.path).exists()), isTrue);
+        expect((await repo.record(source.bookId))!.deleted, isFalse);
         expect(await tester.runAsync(file.exists), true);
-        expect(await tester.runAsync(cover.exists), !withFiles);
+        expect(await tester.runAsync(cover.exists), sharedCover);
         final bindings = await LibraryExchange(
           repo,
           library.repository,
@@ -520,7 +504,7 @@ void main() {
         expect(library.trash, hasLength(2));
         await tester.tap(find.byTooltip('Удалить навсегда'));
         await tester.pumpAndSettle();
-        await tester.tap(find.text('Удалить только карточку'));
+        await tester.tap(find.text('Удалить карточку навсегда'));
         await ready(
           tester,
           () =>
