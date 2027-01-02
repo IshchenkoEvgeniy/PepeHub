@@ -56,6 +56,24 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  testWidgets('the home screen «+» opens an empty new record', (tester) async {
+    size(tester, const Size(390, 844));
+    final shared = ValueNotifier<String?>('');
+    addTearDown(shared.dispose);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RecommendationsPage(store: store, shared: shared),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(RecommendationQuickAdd), findsOneWidget);
+    expect(RecommendationsPage.adding, isTrue);
+    expect(shared.value, isNull);
+    Navigator.of(tester.element(find.byType(RecommendationQuickAdd))).pop();
+    await tester.pumpAndSettle();
+    expect(RecommendationsPage.adding, isFalse);
+  });
+
   testWidgets('mobile tap opens the full card before explicit editing', (
     tester,
   ) async {

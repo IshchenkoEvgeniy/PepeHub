@@ -23,6 +23,27 @@ void main() {
     expect(PepeNavLayout.fromJson(auto.toJson()), auto);
   });
 
+  test('«Питомник» is hidden everywhere, also in a layout saved with it', () {
+    final all = [
+      PepeNavLayout.defaults(),
+      PepeNavLayout.fromJson({
+        'order': ['pets', 'books', 'audio'],
+        'bar': ['pets', 'books'],
+      })!,
+      // Only the hidden entry stood in the bar: the bar is not left empty.
+      PepeNavLayout.fromJson({
+        'order': ['pets', 'books'],
+        'bar': ['pets'],
+      })!,
+    ];
+    for (final layout in all) {
+      expect(layout.order, isNot(contains(PepeNavItem.pets)));
+      expect(layout.more, isNot(contains(PepeNavItem.pets)));
+      expect(layout.bar, contains(PepeNavItem.books));
+      expect(layout.order.length, PepeNavItem.values.length - 1);
+    }
+  });
+
   testWidgets('menu mode: no bar on a phone, the button in the top left '
       'corner opens the menu on the right', (tester) async {
     tester.view.physicalSize = const Size(360, 740);

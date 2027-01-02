@@ -61,6 +61,9 @@ class RecommendationsPage extends StatefulWidget {
 
   /// Text shared from another application, to be written down.
   final ValueNotifier<String?>? shared;
+
+  /// The form of a new recommendation is on screen.
+  static bool get adding => _RecommendationsPageState._adding > 0;
   @override
   State<RecommendationsPage> createState() => _RecommendationsPageState();
 }
@@ -348,7 +351,10 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
     if (mounted) await _load();
   }
 
+  static int _adding = 0;
+
   Future<void> _add({String? shared}) async {
+    _adding++;
     final result = await showModalBottomSheet<QuickAddResult>(
       context: context,
       isScrollControlled: true,
@@ -356,7 +362,7 @@ class _RecommendationsPageState extends State<RecommendationsPage> {
       constraints: const BoxConstraints(maxWidth: 640),
       builder: (_) =>
           RecommendationQuickAdd(store: widget.store, shared: shared),
-    );
+    ).whenComplete(() => _adding--);
     if (!mounted || result == null) return;
     switch (result) {
       case QuickAddSaved(:final book):

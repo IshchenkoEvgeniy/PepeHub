@@ -7,4 +7,12 @@
     <string name="widget_goal_about">Минуты чтения и аудиокниг за сегодня, серия дней</string>
     <string name="widget_upcoming_name">Скоро выйдет</string>
     <string name="widget_upcoming_about">Ближайшие серии и фильмы из «Медиа»</string>
+    <string name="widget_add_name">Быстрая запись</string>
+    <string name="widget_add_about">Записать в «Рекомендации», что почитать или посмотреть</string>
+    <string name="widget_recent_name">Недавние</string>
+    <string name="widget_recent_about">Обложки начатых книг и аудиокниг</string>
+    <string name="widget_music_name">Музыка</string>
+    <string name="widget_music_about">Пуск, предыдущая и следующая песня</string>
+    <string name="widget_week_name">Неделя</string>
+    <string name="widget_week_about">Минуты чтения и аудиокниг за семь дней</string>
 </resources>

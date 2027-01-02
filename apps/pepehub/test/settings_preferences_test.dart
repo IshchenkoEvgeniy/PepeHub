@@ -87,6 +87,10 @@ void main() {
     expect(await repo.meta('library-section'), 'audio');
     await repo.setMeta('startup-section', 'last');
     expect(await startupSection(repo), 'audio');
+    // The hidden «Питомник» was open last: the books open instead.
+    await repo.setMeta('library-section', 'pets');
+    expect(await startupSection(repo), 'reading');
+    await repo.setMeta('library-section', 'audio');
     await repo.setMeta('startup-section', 'unknown old value');
     expect(await startupSection(repo), 'audio');
   });

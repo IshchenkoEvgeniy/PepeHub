@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../data/repository.dart';
-import 'app_preferences.dart';
 import 'shelf_components.dart';
 
 /// Everything the bottom bar and the rail can show: the sections and a few
@@ -38,6 +37,10 @@ enum PepeNavItem {
     pets => PepeSection.pets,
     notes || vocabulary || settings => null,
   };
+
+  /// «Питомник» is taken out of the app; its code and data stay. Hidden
+  /// entries are in no bar, menu or settings list.
+  bool get hidden => this == pets;
 
   static PepeNavItem of(PepeSection section) => values.byName(section.name);
 
@@ -77,26 +80,28 @@ class PepeNavLayout {
     final seen = <PepeNavItem>{};
     final full = [
       for (final item in order)
-        if (seen.add(item)) item,
+        if (!item.hidden && seen.add(item)) item,
       for (final item in PepeNavItem.values)
-        if (!seen.contains(item)) item,
+        if (!item.hidden && !seen.contains(item)) item,
     ];
+    final shown = {
+      for (final item in inBar)
+        if (!item.hidden) item,
+    };
     return PepeNavLayout._(
       List.unmodifiable(full),
-      Set.unmodifiable(inBar.isEmpty ? {PepeNavItem.books} : inBar),
+      Set.unmodifiable(shown.isEmpty ? {PepeNavItem.books} : shown),
       slots == 0 ? 0 : slots.clamp(minSlots, maxSlots),
       menu,
     );
   }
 
   /// All sections in the bar in their usual order; the extra pages behind
-  /// «Ещё». «Питомник» hidden in an earlier version starts behind «Ещё».
-  factory PepeNavLayout.defaults({bool petsHidden = false}) =>
-      PepeNavLayout(PepeNavItem.values, {
-        for (final item in PepeNavItem.values)
-          if (item.section != null && !(petsHidden && item == PepeNavItem.pets))
-            item,
-      });
+  /// «Ещё».
+  factory PepeNavLayout.defaults() => PepeNavLayout(PepeNavItem.values, {
+    for (final item in PepeNavItem.values)
+      if (item.section != null) item,
+  });
 
   static const storageKey = 'navigation-layout-v1';
 
@@ -207,9 +212,7 @@ class PepeNavLayout {
     } catch (_) {
       stored = null;
     }
-    current.value =
-        stored ??
-        PepeNavLayout.defaults(petsHidden: await petsSectionHidden(repository));
+    current.value = stored ?? PepeNavLayout.defaults();
   }
 
   static Future<void> save(PepeNavLayout layout) async {

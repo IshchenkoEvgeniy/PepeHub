@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/widget_row" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1" android:paddingStart="3dp" android:paddingEnd="3dp">
+    <ImageView android:id="@+id/widget_cover" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:scaleType="fitCenter" android:visibility="gone" />
+    <LinearLayout android:id="@+id/widget_text_box" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_gravity="center" android:gravity="center_horizontal" android:orientation="vertical">
+        <ImageView android:id="@+id/widget_cover_icon" android:layout_width="22dp" android:layout_height="22dp" android:importantForAccessibility="no" android:src="@drawable/ic_widget_book" android:tint="#6F604F" />
+        <TextView android:id="@+id/widget_title" android:layout_width="match_parent" android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="2" android:textSize="10sp" android:textColor="#2A2118" android:text="" android:gravity="center" />
+    </LinearLayout>
+    <FrameLayout android:id="@+id/widget_kind" android:layout_width="18dp" android:layout_height="18dp" android:layout_gravity="bottom|end" android:visibility="gone">
+        <ImageView android:id="@+id/widget_play_fill" android:layout_width="match_parent" android:layout_height="match_parent" android:importantForAccessibility="no" android:src="@drawable/widget_circle" />
+        <ImageView android:id="@+id/widget_play_icon" android:layout_width="12dp" android:layout_height="12dp" android:layout_gravity="center" android:importantForAccessibility="no" android:src="@drawable/ic_widget_audio" />
+    </FrameLayout>
+</FrameLayout>

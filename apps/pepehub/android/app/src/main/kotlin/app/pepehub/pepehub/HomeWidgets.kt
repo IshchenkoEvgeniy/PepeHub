@@ -49,6 +49,10 @@ class ContinueWidget : HomeWidgetProvider()
 class PlayerWidget : HomeWidgetProvider()
 class GoalWidget : HomeWidgetProvider()
 class UpcomingWidget : HomeWidgetProvider()
+class AddWidget : HomeWidgetProvider()
+class RecentWidget : HomeWidgetProvider()
+class MusicWidget : HomeWidgetProvider()
+class WeekWidget : HomeWidgetProvider()
 
 object HomeWidgets {
     const val OPEN = "app.pepehub.WIDGET_OPEN"
@@ -57,10 +61,14 @@ object HomeWidgets {
     const val TARGET = "target"
     const val COMMAND = "command"
     private const val DAY_REQUEST = 46815
+    /** Lower than this a widget is one cell high and takes its compact look. */
+    private const val ROW_HEIGHT = 124
 
     val providers: Map<String, Class<out HomeWidgetProvider>> = mapOf(
         "continue" to ContinueWidget::class.java, "player" to PlayerWidget::class.java,
-        "goal" to GoalWidget::class.java, "upcoming" to UpcomingWidget::class.java)
+        "goal" to GoalWidget::class.java, "upcoming" to UpcomingWidget::class.java,
+        "add" to AddWidget::class.java, "recent" to RecentWidget::class.java,
+        "music" to MusicWidget::class.java, "week" to WeekWidget::class.java)
 
     fun settings(context: Context) = context.getSharedPreferences("home-widget-settings-v1", Context.MODE_PRIVATE)
     private fun data(context: Context) = context.getSharedPreferences("home-widgets-v1", Context.MODE_PRIVATE)
@@ -74,6 +82,8 @@ object HomeWidgets {
         runCatching { JSONObject(data(context).getString(name, "{}")!!) }.getOrDefault(JSONObject())
 
     fun stopped(context: Context) {
+        val music = section(context, "music")
+        if (music.length() > 0) save(context, mapOf("music" to music.put("playing", false).toString()))
         val player = section(context, "player")
         if (player.length() == 0) return
         player.put("playing", false).put("sleeping", false).put("sleep", "Таймер сна")
@@ -99,7 +109,7 @@ object HomeWidgets {
             Intent(context, HomeWidgetReceiver::class.java).setAction(DAY),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         alarm.cancel(operation)
-        if (ids(context, "goal").isEmpty() && ids(context, "upcoming").isEmpty()) return
+        if (listOf("goal", "upcoming", "week").all { ids(context, it).isEmpty() }) return
         val next = (now.clone() as Calendar).apply {
             add(Calendar.DAY_OF_YEAR, 1)
             set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 30); set(Calendar.MILLISECOND, 0)
@@ -163,21 +173,33 @@ object HomeWidgets {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE))
 
     fun render(context: Context, kind: String, id: Int, options: Bundle?, now: Calendar): RemoteViews {
-        val width = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0) ?: 0
-        val height = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0) ?: 0
+        // Without a size from the launcher: one cell high, as widgets are placed.
+        val width = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 0)?.takeIf { it > 0 } ?: when (kind) { "goal", "add" -> 64; "week" -> 150; else -> 320 }
+        val height = options?.getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT, 0)?.takeIf { it > 0 } ?: 64
+        val row = height < ROW_HEIGHT
         val layout = when (kind) {
-            "continue" -> if (width in 1..219) R.layout.widget_continue_small else R.layout.widget_continue
-            "player" -> if (height in 1..123) R.layout.widget_player else R.layout.widget_player_large
-            "goal" -> R.layout.widget_goal
-            else -> R.layout.widget_upcoming
+            "continue" -> if (row) R.layout.widget_continue_row
+                else if (width < 220) R.layout.widget_continue_small else R.layout.widget_continue
+            "player" -> if (row || width < 250) R.layout.widget_player else R.layout.widget_player_large
+            "goal" -> if (width < 110) R.layout.widget_goal_small
+                else if (row) R.layout.widget_goal_row else R.layout.widget_goal
+            "add" -> R.layout.widget_add
+            "recent" -> R.layout.widget_recent
+            "music" -> R.layout.widget_music
+            "week" -> R.layout.widget_week
+            else -> if (row) R.layout.widget_upcoming_compact else R.layout.widget_upcoming
         }
         val canvas = Canvas2(context, RemoteViews(context.packageName, layout), look(context, id), id)
         canvas.tint(R.id.widget_fill, canvas.look.fill)
         when (kind) {
-            "continue" -> canvas.drawContinue()
-            "player" -> canvas.drawPlayer(layout == R.layout.widget_player_large, height)
-            "goal" -> canvas.drawGoal(now)
-            else -> canvas.drawUpcoming(height, now)
+            "continue" -> canvas.drawContinue(row, width)
+            "player" -> canvas.drawPlayer(layout == R.layout.widget_player_large, width, height)
+            "goal" -> canvas.drawGoal(layout == R.layout.widget_goal_small, layout == R.layout.widget_goal_row, minOf(width, height), now)
+            "add" -> canvas.drawAdd(width)
+            "recent" -> canvas.drawRecent(width, height)
+            "music" -> canvas.drawMusic(width)
+            "week" -> canvas.drawWeek(width, height, now)
+            else -> canvas.drawUpcoming(row, width, height, now)
         }
         return canvas.views
     }
@@ -188,40 +210,54 @@ object HomeWidgets {
             .mapNotNull { kind -> section.optJSONObject(kind)?.let { kind to it } }
             .maxByOrNull { it.second.optString("at") }
 
-    private fun Canvas2.drawContinue() {
+    private fun Canvas2.drawContinue(row: Boolean, width: Int) {
         val source = settings(context).getString("source:$id", "all")!!
         val found = continueItem(section(context, "continue"), source)
         val item = found?.second
         val kind = found?.first ?: source
-        text(R.id.widget_kind, when (kind) { "book" -> "Читать дальше"; "audio" -> "Слушать дальше"; "video" -> "Смотреть дальше"; else -> "Продолжить" }, look.accent)
+        if (!row) text(R.id.widget_kind, when (kind) { "book" -> "Читать дальше"; "audio" -> "Слушать дальше"; "video" -> "Смотреть дальше"; else -> "Продолжить" }, look.accent)
         text(R.id.widget_title, item?.string("title") ?: "Пока нечего продолжать", look.text)
         text(R.id.widget_detail, item?.string("detail") ?: "Откройте книгу, аудио или видео в PepeHub", look.muted)
-        text(R.id.widget_label, item?.string("label").orEmpty(), look.muted)
-        cover(R.id.widget_cover, item?.string("cover"), icon(kind), 96, 132)
+        val label = item?.string("label").orEmpty()
+        text(R.id.widget_label, label, if (row) look.accent else look.muted)
+        // Two cells wide there is no room beside the title: the progress goes under it.
+        if (row && width < 220 && label.isNotEmpty()) {
+            text(R.id.widget_detail, label, look.muted)
+            views.setViewVisibility(R.id.widget_label, View.GONE)
+        }
+        cover(R.id.widget_cover, item?.string("cover"), icon(kind), if (row) 48 else 96, if (row) 72 else 132)
         bar(item?.fraction())
         open(R.id.widget_root, item?.optJSONObject("target"))
     }
 
-    private fun Canvas2.drawPlayer(large: Boolean, height: Int) {
+    private fun Canvas2.drawPlayer(large: Boolean, width: Int, height: Int) {
         val player = section(context, "player")
         val target = player.optJSONObject("target")
         val playing = player.optBoolean("playing")
         text(R.id.widget_title, if (target == null) "Нет начатой аудиокниги" else player.string("title"), look.text)
         text(R.id.widget_detail, if (target == null) "Выберите её в PepeHub" else player.string("chapter"), look.muted)
-        text(R.id.widget_label, player.string("remaining"), look.muted)
+        val remaining = player.string("remaining")
+        text(R.id.widget_label, if (large) remaining else remaining.replace("Осталось", "Ещё"), look.muted)
         // One cell high there is room for two lines: the time left matters more.
-        if (!large && height in 1..79 && target != null && player.string("remaining").isNotEmpty())
+        if (!large && height < 80 && target != null && player.string("remaining").isNotEmpty())
             views.setViewVisibility(R.id.widget_detail, View.GONE)
         cover(R.id.widget_cover, player.string("cover"), R.drawable.ic_widget_audio, 96, 132)
         bar(player.fraction())
         open(R.id.widget_root, target)
         for (view in listOf(R.id.widget_back, R.id.widget_play, R.id.widget_forward, R.id.widget_buttons))
             views.setViewVisibility(view, if (target == null) View.GONE else View.VISIBLE)
+        // Narrower, the buttons matter more than the cover; two cells keep only the start.
+        if (!large) {
+            views.setViewVisibility(R.id.widget_cover_box, if (width < 290) View.GONE else View.VISIBLE)
+            if (width < 220) for (view in listOf(R.id.widget_back, R.id.widget_forward)) views.setViewVisibility(view, View.GONE)
+        }
         if (large) views.setViewVisibility(R.id.widget_sleep, if (target == null) View.GONE else View.VISIBLE)
         if (target == null) return
         val back = player.optInt("back", 10); val forward = player.optInt("forward", 10)
-        text(R.id.widget_back, "−$back", look.text)
-        text(R.id.widget_forward, "+$forward", look.text)
+        if (large || width >= 220) {
+            text(R.id.widget_back, "−$back", look.text)
+            text(R.id.widget_forward, "+$forward", look.text)
+        }
         views.setContentDescription(R.id.widget_back, "Назад на $back секунд")
         views.setContentDescription(R.id.widget_forward, "Вперёд на $forward секунд")
         tint(R.id.widget_play_fill, look.accent)
@@ -261,14 +297,16 @@ object HomeWidgets {
             (reading / 60000).toInt(), (audio / 60000).toInt(), if (kept) section.optInt("streak") else 0)
     }
 
-    private fun Canvas2.drawGoal(now: Calendar) {
+    private fun Canvas2.drawGoal(small: Boolean, row: Boolean, side: Int, now: Calendar) {
         val goal = goal(section(context, "goal"), now)
         val fraction = if (goal.goalMinutes <= 0) 0f else (goal.doneMinutes.toFloat() / goal.goalMinutes).coerceIn(0f, 1f)
         views.setImageViewBitmap(R.id.widget_ring_track, ring(1f)); tint(R.id.widget_ring_track, look.line)
         views.setImageViewBitmap(R.id.widget_ring, ring(fraction)); tint(R.id.widget_ring, look.accent)
         text(R.id.widget_title, "${goal.doneMinutes}", look.text)
-        text(R.id.widget_detail, if (goal.goalMinutes > 0) "из ${goal.goalMinutes} мин" else "мин", look.muted)
-        text(R.id.widget_label, if (goal.streak > 0) "${goal.streak} ${days(goal.streak)} подряд" else "Начните серию", look.muted)
+        text(R.id.widget_detail, if (small) { if (side >= 72) "мин" else "" }
+            else if (goal.goalMinutes > 0) "из ${goal.goalMinutes} мин" else "мин", look.muted)
+        if (!small) text(R.id.widget_label, if (row) "Серия: ${goal.streak}"
+            else if (goal.streak > 0) "${goal.streak} ${days(goal.streak)} подряд" else "Начните серию", look.muted)
         views.setContentDescription(R.id.widget_root, "Сегодня ${goal.doneMinutes} из ${goal.goalMinutes} минут. " +
             "Чтение ${goal.readingMinutes}, аудио ${goal.audioMinutes}. Серия: ${goal.streak} ${days(goal.streak)}")
         open(R.id.widget_root, JSONObject().put("open", "statistics"))
@@ -280,24 +318,132 @@ object HomeWidgets {
         else -> "дней"
     }
 
-    private fun Canvas2.drawUpcoming(height: Int, now: Calendar) {
-        text(R.id.widget_kind, "Скоро выйдет", look.accent)
+    private fun Canvas2.drawUpcoming(compact: Boolean, width: Int, height: Int, now: Calendar) {
+        if (!compact) text(R.id.widget_kind, "Скоро выйдет", look.accent)
         open(R.id.widget_root, JSONObject().put("open", "upcoming"))
         val today = day(now)
         val all = section(context, "upcoming").optJSONArray("rows")
         val rows = (0 until (all?.length() ?: 0)).mapNotNull { all!!.optJSONObject(it) }.filter { it.optString("date") >= today }
-        val count = if (height <= 0) 2 else ((height - 44) / 46).coerceIn(1, 8)
+        val count = ((height - if (compact) 8 else 32) / 42).coerceIn(1, 8)
         views.removeAllViews(R.id.widget_rows)
         text(R.id.widget_detail, if (rows.isEmpty()) "Известных дат пока нет. Нажмите, чтобы обновить расписание" else "", look.muted)
         rows.take(count).forEachIndexed { index, row ->
             val line = Canvas2(context, RemoteViews(context.packageName, R.layout.widget_upcoming_row), look, id)
             line.text(R.id.widget_title, row.string("title"), look.text)
-            line.text(R.id.widget_detail, row.string("detail"), look.muted)
-            line.text(R.id.widget_label, dayLabel(row.optString("date"), now), if (row.optString("date") == today) look.accent else look.muted)
-            line.cover(R.id.widget_cover, row.string("cover"), R.drawable.ic_widget_video, 28, 40)
+            val date = dayLabel(row.optString("date"), now)
+            val color = if (row.optString("date") == today) look.accent else look.muted
+            // Two cells wide the date goes under the title.
+            val narrow = width < 220
+            line.text(R.id.widget_detail, if (narrow) "$date · ${row.string("detail")}" else row.string("detail"), if (narrow) color else look.muted)
+            line.text(R.id.widget_label, if (narrow) "" else date, color)
+            line.cover(R.id.widget_cover, row.string("cover"), R.drawable.ic_widget_video, 28, 38)
             line.open(R.id.widget_row, row.optJSONObject("target"), index + 1)
             views.addView(R.id.widget_rows, line.views)
         }
+    }
+
+    private fun Canvas2.drawAdd(width: Int) {
+        val wide = width >= 110
+        views.setViewVisibility(R.id.widget_text_box, if (wide) View.VISIBLE else View.GONE)
+        if (wide) { text(R.id.widget_title, "Записать", look.text); text(R.id.widget_detail, "Рекомендации", look.muted) }
+        tint(R.id.widget_play_fill, look.accent); tint(R.id.widget_play_icon, look.onAccent)
+        views.setContentDescription(R.id.widget_root, "Записать в «Рекомендации»")
+        open(R.id.widget_root, JSONObject().put("open", "recommendation"))
+    }
+
+    private fun Canvas2.drawRecent(width: Int, height: Int) {
+        open(R.id.widget_root, null)
+        val all = section(context, "recent").optJSONArray("rows")
+        // As many covers as fit beside each other at this height, a page being 2:3.
+        val step = ((height - 12) * 0.667f + 8).coerceIn(46f, 110f)
+        val count = ((width - 16) / step).toInt().coerceIn(2, 6)
+        val items = (0 until (all?.length() ?: 0)).mapNotNull { all!!.optJSONObject(it) }.take(count)
+        views.removeAllViews(R.id.widget_rows)
+        text(R.id.widget_detail, if (items.isEmpty()) "Здесь появятся начатые книги и аудиокниги" else "", look.muted)
+        items.forEachIndexed { index, item ->
+            val audio = item.optString("kind") == "audio"
+            val cell = Canvas2(context, RemoteViews(context.packageName, R.layout.widget_recent_item), look, id)
+            val covered = cell.cover(R.id.widget_cover, item.string("cover"), if (audio) R.drawable.ic_widget_audio else R.drawable.ic_widget_book, 72, 108)
+            cell.views.setViewVisibility(R.id.widget_text_box, if (covered) View.GONE else View.VISIBLE)
+            cell.text(R.id.widget_title, item.string("title"), look.text)
+            cell.views.setViewVisibility(R.id.widget_kind, if (covered && audio) View.VISIBLE else View.GONE)
+            cell.tint(R.id.widget_play_fill, look.accent); cell.tint(R.id.widget_play_icon, look.onAccent)
+            cell.views.setContentDescription(R.id.widget_row, (if (audio) "Аудиокнига: " else "Книга: ") + item.string("title"))
+            cell.open(R.id.widget_row, item.optJSONObject("target"), index + 1)
+            views.addView(R.id.widget_rows, cell.views)
+        }
+    }
+
+    private fun Canvas2.drawMusic(width: Int) {
+        val music = section(context, "music")
+        val target = music.optJSONObject("target")
+        val playing = music.optBoolean("playing")
+        text(R.id.widget_title, if (target == null) "Музыка ещё не играла" else music.string("title"), look.text)
+        text(R.id.widget_detail, if (target == null) "Включите её в PepeHub" else music.string("artist"), look.muted)
+        cover(R.id.widget_cover, music.string("cover"), R.drawable.ic_widget_music, 48, 48)
+        views.setViewVisibility(R.id.widget_cover_box, if (width < 290) View.GONE else View.VISIBLE)
+        open(R.id.widget_root, target ?: JSONObject().put("open", "music"))
+        views.setViewVisibility(R.id.widget_play, if (target == null) View.GONE else View.VISIBLE)
+        for (view in listOf(R.id.widget_back, R.id.widget_forward))
+            views.setViewVisibility(view, if (target == null || width < 220) View.GONE else View.VISIBLE)
+        if (target == null) return
+        tint(R.id.widget_back, look.text); tint(R.id.widget_forward, look.text)
+        tint(R.id.widget_play_fill, look.accent)
+        views.setImageViewResource(R.id.widget_play_icon, if (playing) R.drawable.ic_widget_pause else R.drawable.ic_widget_play)
+        tint(R.id.widget_play_icon, look.onAccent)
+        views.setContentDescription(R.id.widget_back, "Предыдущая песня")
+        views.setContentDescription(R.id.widget_play, if (playing) "Пауза" else "Слушать")
+        views.setContentDescription(R.id.widget_forward, "Следующая песня")
+        press(R.id.widget_back, "music-previous", playing, 1)
+        press(R.id.widget_play, "music-play", playing, 2)
+        press(R.id.widget_forward, "music-next", playing, 3)
+    }
+
+    /** Minutes of the seven days ending [now]; days the app has not saved are empty. */
+    fun week(section: JSONObject, now: Calendar): List<Pair<Calendar, Int>> {
+        val days = section.optJSONObject("days") ?: JSONObject()
+        return (6 downTo 0).map { back ->
+            val at = (now.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, -back) }
+            at to (days.optLong(day(at)) / 60000).toInt()
+        }
+    }
+
+    private fun Canvas2.drawWeek(width: Int, height: Int, now: Calendar) {
+        val days = week(section(context, "week"), now)
+        val total = days.sumOf { it.second }
+        val time = if (total >= 60) "${total / 60} ч ${total % 60} мин" else "$total мин"
+        // One low cell is for the columns alone.
+        text(R.id.widget_title, if (height >= 76) "$time за неделю" else "", look.text)
+        val minutes = days.map { it.second }
+        val barsHeight = (height - if (height >= 76) 44 else 26).coerceAtLeast(16)
+        views.setImageViewBitmap(R.id.widget_bar_track, columns(minutes, width - 20, barsHeight, false)); tint(R.id.widget_bar_track, look.muted)
+        views.setImageViewBitmap(R.id.widget_bar, columns(minutes, width - 20, barsHeight, true)); tint(R.id.widget_bar, look.accent)
+        views.removeAllViews(R.id.widget_rows)
+        val names = listOf("вс", "пн", "вт", "ср", "чт", "пт", "сб")
+        days.forEachIndexed { index, (at, _) ->
+            val label = Canvas2(context, RemoteViews(context.packageName, R.layout.widget_week_day), look, id)
+            label.text(R.id.widget_label, names[at.get(Calendar.DAY_OF_WEEK) - 1], if (index == 6) look.accent else look.muted)
+            views.addView(R.id.widget_rows, label.views)
+        }
+        views.setContentDescription(R.id.widget_root, "За семь дней $time. " +
+            days.joinToString { (at, value) -> "${names[at.get(Calendar.DAY_OF_WEEK) - 1]} $value" })
+        open(R.id.widget_root, JSONObject().put("open", "statistics"))
+    }
+
+    /** Columns of the week: the last one, today, or the six before it. */
+    private fun columns(minutes: List<Int>, widthDp: Int, heightDp: Int, today: Boolean): Bitmap {
+        val w = widthDp * 2; val h = heightDp * 2
+        val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap); val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+        val step = w / 7f; val column = minOf(step * 0.6f, 40f); val top = maxOf(1, minutes.max())
+        minutes.forEachIndexed { index, value ->
+            if ((index == 6) != today) return@forEachIndexed
+            // A day without reading keeps a thin foot, so the days can be counted.
+            val tall = maxOf(4f, h * value.toFloat() / top); val left = step * index + (step - column) / 2
+            val round = minOf(6f, tall / 2)
+            canvas.drawRoundRect(RectF(left, h - tall, left + column, h.toFloat()), round, round, paint)
+        }
+        return bitmap
     }
 
     private fun day(at: Calendar) = String.format(Locale.ROOT, "%04d-%02d-%02d",
@@ -345,7 +491,7 @@ object HomeWidgets {
         return bitmap
     }
 
-    private fun Canvas2.cover(view: Int, source: String?, icon: Int, widthDp: Int, heightDp: Int) {
+    private fun Canvas2.cover(view: Int, source: String?, icon: Int, widthDp: Int, heightDp: Int): Boolean {
         val density = context.resources.displayMetrics.density.coerceAtMost(3f)
         val image = if (source.isNullOrEmpty()) null
             else runCatching { coverBitmap(context, source, (widthDp * density).toInt(), (heightDp * density).toInt(), 6 * density) }.getOrNull()
@@ -353,6 +499,7 @@ object HomeWidgets {
         views.setViewVisibility(R.id.widget_cover_icon, if (image == null) View.VISIBLE else View.GONE)
         if (image != null) views.setImageViewBitmap(view, image)
         else { views.setImageViewResource(R.id.widget_cover_icon, icon); tint(R.id.widget_cover_icon, look.muted) }
+        return image != null
     }
 
     /** Decoded small, cropped to between a book page and a square, with round corners. */

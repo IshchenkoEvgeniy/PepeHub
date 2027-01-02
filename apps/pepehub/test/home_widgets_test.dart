@@ -11,7 +11,11 @@ import 'package:pepehub/home_widgets/home_widget_service.dart';
 import 'package:pepehub/media/asset_store.dart';
 import 'package:pepehub/reader/reading_library.dart';
 import 'package:pepehub/video/media_library.dart';
+import 'package:pepehub/video/models.dart';
 import 'package:pepehub/video/video_repository.dart';
+import 'package:pepehub/video/video_session.dart';
+
+import 'support/video_engine.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -98,6 +102,147 @@ void main() {
     expect((item['target'] as Map)['id'], first.bookId);
     await repository.setMeta('reading-library-hidden:${first.bookId}', '1');
     expect(await data.continueItems(), isEmpty);
+  });
+
+  test('recent lists open books, the newest first', () async {
+    expect(await data.recent(), {'rows': isEmpty});
+    for (var i = 1; i <= 4; i++) {
+      await book('Книга $i', at: .3, opened: '2026-12-1${i}T10:00:00.000Z');
+    }
+    final rows = (await data.recent(limit: 3))['rows']! as List;
+    expect(
+      [for (final r in rows) (r as Map)['title']],
+      ['Книга 4', 'Книга 3', 'Книга 2'],
+    );
+    expect((rows.first as Map)['kind'], 'book');
+  });
+
+  test('week holds seven days ending today', () async {
+    final start = DateTime(2026, 12, 20, 12);
+    await repository.setMeta(
+      'reading-session:w',
+      jsonEncode({
+        'bookId': 'b',
+        'spans': [
+          {
+            'start': start.toUtc().toIso8601String(),
+            'end': start
+                .add(const Duration(minutes: 10))
+                .toUtc()
+                .toIso8601String(),
+            'activeMs': 600000,
+          },
+        ],
+      }),
+    );
+    final days = (await data.week())['days']! as Map;
+    expect(days.keys.first, '2026-12-16');
+    expect(days.keys.last, '2026-12-22');
+    expect(days.length, 7);
+    expect(days['2026-12-20'], 600000);
+    expect(days['2026-12-21'], 0);
+  });
+
+  test('music goes on with the queue of the last song', () async {
+    final videos = data.videos;
+    expect(await data.music(null), isEmpty);
+    expect(await data.lastMusic(), isNull);
+    final folder = await videos.addSources(
+      title: 'Альбомы',
+      sources: [
+        for (final n in [1, 2, 3])
+          VideoSourceDraft('${root.path}/$n.mp3', 'Песня $n'),
+      ],
+    );
+    final songs = await videos.lessons(itemId: folder.id);
+    // Only the progress is known: the folder is the queue.
+    await videos.checkpoint(
+      lesson: songs[1],
+      progress: VideoProgress(
+        lessonId: songs[1].id,
+        mediaVersion: songs[1].mediaVersion,
+        positionMs: 1000,
+        speed: 1,
+        updatedAt: now,
+      ),
+      intervals: const [],
+    );
+    var last = (await data.lastMusic())!;
+    expect((last.item.id, last.lessons.length, last.index), (folder.id, 3, 1));
+    // An album keeps its own queue.
+    const album = VideoItem(
+      id: 'music-album:x',
+      title: 'Альбом',
+      kind: VideoItemKind.course,
+    );
+    await videos.saveMusicQueue(album.id, {
+      'version': 1,
+      'known': [songs[2].id, songs[0].id, 'gone'],
+    });
+    await data.rememberSong(album, songs[0]);
+    last = (await data.lastMusic())!;
+    expect(last.item.id, album.id);
+    expect([for (final l in last.lessons) l.id], [songs[2].id, songs[0].id]);
+    expect(last.index, 1);
+    final shown = await data.music(null);
+    expect(shown['title'], 'Песня 1');
+    expect(shown['artist'], 'Альбом');
+    expect(shown['playing'], false);
+  });
+
+  test('music buttons start the last queue and then control it', () async {
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final shown = <Map>[];
+    messenger.setMockMethodCallHandler(homeWidgetChannel, (call) async {
+      if (call.method != 'update') return null;
+      final music = (call.arguments as Map)['music'];
+      if (music != null) shown.add(jsonDecode(music as String) as Map);
+      return ['music'];
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(homeWidgetChannel, null),
+    );
+    final videos = data.videos;
+    for (final n in [1, 2]) {
+      await File('${root.path}/$n.mp3').writeAsBytes([1, 2, 3]);
+    }
+    final folder = await videos.addSources(
+      title: 'Альбом',
+      sources: [
+        for (final n in [1, 2])
+          VideoSourceDraft('${root.path}/$n.mp3', 'Песня $n'),
+      ],
+    );
+    final songs = await videos.lessons(itemId: folder.id);
+    await data.rememberSong(folder, songs.first);
+    final session = VideoPlaybackSession(
+      videos,
+      engineFactory: TestVideoEngine.new,
+    );
+    final service = HomeWidgetService(
+      data: data,
+      media: session,
+      onOpen: (_) async {},
+    );
+    await service.start();
+
+    await service.command('music-play');
+    expect(session.controller!.current!.id, songs.first.id);
+    expect(session.controller!.state.playing, true);
+    expect((shown.last['title'], shown.last['playing']), ('Песня 1', true));
+    await service.command('music-next');
+    expect((shown.last['title'], shown.last['playing']), ('Песня 2', true));
+    expect((await data.lastSong())!.lesson.id, songs.last.id);
+    await service.command('music-play');
+    expect(shown.last['playing'], false);
+    await service.command('music-previous');
+    expect(shown.last['title'], 'Песня 1');
+
+    service.dispose();
+    await session.close();
+    session.dispose();
+    await pumpEventQueue();
   });
 
   test('the audiobook heard last feeds the player and is not loaded', () async {
@@ -246,6 +391,9 @@ void main() {
       'player',
       'goal',
       'upcoming',
+      'recent',
+      'music',
+      'week',
     });
     for (final value in updates.single.values) {
       expect(jsonDecode(value as String), isA<Map>());

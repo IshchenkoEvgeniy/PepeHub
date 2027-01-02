@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 
 import '../diagnostics/error_log.dart';
 import '../media/audio_controller.dart';
+import '../video/video_session.dart';
 import 'home_widget_data.dart';
 
 const homeWidgetChannel = MethodChannel('app.pepehub/home_widgets');
@@ -17,6 +18,9 @@ class HomeWidgetService {
   final HomeWidgetData data;
   final AudioController? audio;
 
+  /// The player of «Музыка» and «Медиа».
+  final VideoPlaybackSession? media;
+
   /// Opens what a widget points at: `{open: book|audio|video|…, id, …}`.
   final Future<void> Function(Map<String, dynamic> target) onOpen;
   final Duration settle;
@@ -24,13 +28,14 @@ class HomeWidgetService {
     required this.data,
     required this.onOpen,
     this.audio,
+    this.media,
     this.settle = const Duration(milliseconds: 1200),
   });
 
   AppLifecycleListener? _lifecycle;
-  Timer? _tick, _settle, _playerSoon;
+  Timer? _tick, _settle, _playerSoon, _musicSoon;
   Set<String> _placed = {};
-  String? _playerState;
+  String? _playerState, _musicState, _songKey;
   int _ticks = 0;
   bool _disposed = false, _opening = false;
   Future<void> _work = Future.value();
@@ -39,6 +44,7 @@ class HomeWidgetService {
     homeWidgetChannel.setMethodCallHandler(_call);
     _lifecycle = AppLifecycleListener(onHide: refreshSoon);
     audio?.addListener(_audioChanged);
+    media?.addListener(_musicChanged);
     _tick = Timer.periodic(const Duration(minutes: 1), (_) => _minute());
     // First data for widgets placed before the first launch of this version.
     refreshSoon();
@@ -51,9 +57,11 @@ class HomeWidgetService {
     homeWidgetChannel.setMethodCallHandler(null);
     _lifecycle?.dispose();
     audio?.removeListener(_audioChanged);
+    media?.removeListener(_musicChanged);
     _tick?.cancel();
     _settle?.cancel();
     _playerSoon?.cancel();
+    _musicSoon?.cancel();
   }
 
   Future<void> _call(MethodCall call) async {
@@ -89,8 +97,9 @@ class HomeWidgetService {
     }
   }
 
-  /// The buttons of the player widget.
+  /// The buttons of the player widget and of the music widget.
   Future<void> command(String name) => _guard('command', () async {
+    if (name.startsWith('music-')) return _music(name);
     final player = audio;
     if (player == null) return;
     if (player.current == null) {
@@ -120,6 +129,57 @@ class HomeWidgetService {
     await _push(const {'player'});
   });
 
+  Future<void> _music(String name) async {
+    final session = media;
+    if (session == null) return;
+    final player = session.controller;
+    if (player?.current?.isAudio == true) {
+      switch (name) {
+        case 'music-play':
+          await (player!.state.playing ? session.pause() : session.play());
+        case 'music-next':
+          await session.skipToNext();
+        case 'music-previous':
+          await session.skipToPrevious();
+      }
+    } else if (session.pageAttached) {
+      // A video page is open: the music gets a page of its own above it.
+      await onOpen({'open': 'music', 'play': true});
+      return;
+    } else {
+      final last = await data.lastMusic();
+      if (last == null) return;
+      await session.open(last.item, last.lessons, last.index);
+    }
+    await _push(const {'music'});
+  }
+
+  void _musicChanged() {
+    final session = media;
+    if (session == null || _disposed) return;
+    final item = session.item, lesson = session.controller?.current;
+    final song = lesson != null && lesson.isAudio;
+    // Called several times a second while something plays.
+    final state = song
+        ? '${lesson.id}|${lesson.title}|${session.controller!.state.playing}'
+        : '';
+    if (state == _musicState) return;
+    _musicState = state;
+    if (song && item != null) {
+      final key = '${item.id}|${lesson.id}';
+      if (key != _songKey) {
+        _songKey = key;
+        unawaited(_guard('music', () => data.rememberSong(item, lesson)));
+      }
+    }
+    if (!_placed.contains('music')) return;
+    _musicSoon?.cancel();
+    _musicSoon = Timer(
+      const Duration(milliseconds: 250),
+      () => unawaited(_push(const {'music'})),
+    );
+  }
+
   /// After the reader and the player have saved their positions.
   void refreshSoon() {
     if (_disposed) return;
@@ -127,8 +187,16 @@ class HomeWidgetService {
     _settle = Timer(settle, () => unawaited(refresh()));
   }
 
-  Future<void> refresh() =>
-      _push(const {'theme', 'continue', 'player', 'goal', 'upcoming'});
+  Future<void> refresh() => _push(const {
+    'theme',
+    'continue',
+    'player',
+    'goal',
+    'upcoming',
+    'recent',
+    'music',
+    'week',
+  });
 
   void _minute() {
     if (audio?.playing != true) return;
@@ -136,7 +204,9 @@ class HomeWidgetService {
     // Time goes on for the player each minute, for the goal every fifth.
     final sections = {
       if (_placed.contains('player')) 'player',
-      if (_ticks % 5 == 0 && _placed.contains('goal')) 'goal',
+      if (_ticks % 5 == 0)
+        for (final kind in const ['goal', 'week'])
+          if (_placed.contains(kind)) kind,
     };
     if (sections.isNotEmpty) unawaited(_push(sections));
   }
@@ -154,11 +224,18 @@ class HomeWidgetService {
     ].join('|');
     if (state == _playerState) return;
     _playerState = state;
-    if (!_placed.contains('player') && !_placed.contains('continue')) return;
+    if (_placed.intersection(const {'player', 'continue', 'recent'}).isEmpty) {
+      return;
+    }
     _playerSoon?.cancel();
     _playerSoon = Timer(
       const Duration(milliseconds: 250),
-      () => unawaited(_push({'player', if (!player.playing) 'continue'})),
+      () => unawaited(
+        _push({
+          'player',
+          if (!player.playing) ...const {'continue', 'recent'},
+        }),
+      ),
     );
   }
 
@@ -177,12 +254,17 @@ class HomeWidgetService {
       await _guard(name, () async => values[name] = jsonEncode(await load()));
     }
 
-    if (sections.contains('goal')) await audio?.flushJournal();
+    if (sections.contains('goal') || sections.contains('week')) {
+      await audio?.flushJournal();
+    }
     await add('theme', data.theme);
     await add('continue', data.continueItems);
     await add('player', () => data.player(audio));
     await add('goal', data.goal);
     await add('upcoming', data.upcoming);
+    await add('recent', data.recent);
+    await add('music', () => data.music(media));
+    await add('week', data.week);
     if (_disposed || values.isEmpty) return;
     final placed = await homeWidgetChannel.invokeListMethod<String>(
       'update',

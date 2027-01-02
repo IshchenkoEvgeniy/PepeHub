@@ -7,6 +7,7 @@ import 'package:drift/drift.dart' show Variable;
 import '../audio/audio_daily_totals.dart';
 import '../audio/audio_library_repository.dart';
 import '../audio/statistics_export.dart' show ListeningGoals;
+import '../data/database_schema.dart';
 import '../data/repository.dart';
 import '../library/models.dart';
 import '../media/asset_store.dart';
@@ -23,6 +24,7 @@ import '../video/models.dart';
 import '../video/video_covers.dart';
 import '../video/video_media_status.dart';
 import '../video/video_repository.dart';
+import '../video/video_session.dart';
 import '../video/video_thumbnails.dart';
 
 /// What the Android home screen widgets show: small ready-made sections,
@@ -75,6 +77,14 @@ typedef HomeWidgetAudio = ({
   String at,
 });
 
+/// The song heard last and the queue it played in: a folder, an album, an
+/// artist or a playlist.
+typedef HomeWidgetSong = ({
+  String queue,
+  String queueTitle,
+  VideoLesson lesson,
+});
+
 class HomeWidgetData {
   final Repository repository;
   final AssetStore? assets;
@@ -108,14 +118,27 @@ class HomeWidgetData {
   /// The book, audiobook and video last left unfinished; the widget picks by
   /// its own setting. Kinds with nothing to continue are absent.
   Future<Map<String, Object?>> continueItems() async => {
-    'book': ?await _book(),
-    'audio': ?await _audio(),
+    'book': ?(await _books(1)).firstOrNull,
+    'audio': ?(await _audios(1)).firstOrNull,
     'video': ?await _video(),
   };
 
   static const _closedStatuses = {'finished', 'paused', 'abandoned'};
 
-  Future<Map<String, Object?>?> _book() async {
+  /// Unfinished books and audiobooks opened last, the newest first.
+  Future<Map<String, Object?>> recent({int limit = 6}) async {
+    final rows = [
+      for (final (kind, items) in [
+        ('book', await _books(limit)),
+        ('audio', await _audios(limit)),
+      ])
+        for (final item in items) {...item, 'kind': kind},
+    ]..sort((a, b) => '${b['at']}'.compareTo('${a['at']}'));
+    return {'rows': rows.take(limit).toList()};
+  }
+
+  Future<List<Map<String, Object?>>> _books(int limit) async {
+    final found = <Map<String, Object?>>[];
     // Newest positions only: the shelf itself is never loaded.
     final rows = await repository.db
         .customSelect(
@@ -146,7 +169,7 @@ class HomeWidgetData {
       if (position is! Map<String, dynamic>) continue;
       final fraction = readingFraction(info, position);
       if (fraction >= 1) continue;
-      return {
+      found.add({
         'target': {'open': 'book', 'id': id, 'hash': hash},
         'title': '${info['title'] ?? record.title}',
         'detail': await _chapter(hash, info, position),
@@ -154,9 +177,10 @@ class HomeWidgetData {
         'label': '${(fraction * 100).floor()}%',
         'cover': info['cover'],
         'at': row.read<String>('at'),
-      };
+      });
+      if (found.length >= limit) break;
     }
-    return null;
+    return found;
   }
 
   Future<String> _chapter(
@@ -180,7 +204,11 @@ class HomeWidgetData {
   }
 
   /// The audiobook played last that is not finished or hidden.
-  Future<HomeWidgetAudio?> lastAudio() async {
+  Future<HomeWidgetAudio?> lastAudio() async =>
+      (await _lastAudios(1)).firstOrNull;
+
+  Future<List<HomeWidgetAudio>> _lastAudios(int limit) async {
+    final found = <HomeWidgetAudio>[];
     final rows = await repository.db
         .customSelect(
           'SELECT e.book_id AS book,p.updated_at AS at,t.title AS track '
@@ -212,7 +240,7 @@ class HomeWidgetData {
           .bookSummaries(bookId: id))[id];
       final total = summary?.total, position = summary?.position;
       if (total != null && position != null && position >= total) continue;
-      return (
+      found.add((
         bookId: id,
         title: record.title,
         track: row.readNullable<String>('track') ?? '',
@@ -220,9 +248,10 @@ class HomeWidgetData {
         totalMs: total,
         speed: summary?.speed ?? 1.0,
         at: row.read<String>('at'),
-      );
+      ));
+      if (found.length >= limit) break;
     }
-    return null;
+    return found;
   }
 
   Future<String?> _audioCover(String bookId) async {
@@ -231,9 +260,11 @@ class HomeWidgetData {
     return uri == null ? null : homeWidgetCover(uri);
   }
 
-  Future<Map<String, Object?>?> _audio() async {
-    final audio = await lastAudio();
-    if (audio == null) return null;
+  Future<List<Map<String, Object?>>> _audios(int limit) async => [
+    for (final audio in await _lastAudios(limit)) await _audioItem(audio),
+  ];
+
+  Future<Map<String, Object?>> _audioItem(HomeWidgetAudio audio) async {
     final total = audio.totalMs, position = audio.positionMs;
     final fraction = total == null || position == null || total <= 0
         ? null
@@ -384,6 +415,156 @@ class HomeWidgetData {
         _ => 'До конца главы',
       },
       'sleeping': (audio?.sleepMode ?? 'off') != 'off',
+    };
+  }
+
+  static const _musicKey = 'home-widget-music';
+
+  /// Remembered while music plays: an album or a playlist is not a folder,
+  /// so the song alone does not tell what to go on with.
+  Future<void> rememberSong(VideoItem queue, VideoLesson lesson) =>
+      repository.setMeta(
+        _musicKey,
+        jsonEncode({
+          'queue': queue.id,
+          'title': queue.title,
+          'lesson': lesson.id,
+        }),
+      );
+
+  Future<VideoLesson?> _song(String id) async {
+    final record = await repository.record(id);
+    final payload = record?.payload;
+    if (record == null || record.deleted || payload == null) return null;
+    final lesson = VideoLesson.fromJson(id, payload);
+    return lesson.isAudio && lesson.available && !lesson.missing
+        ? lesson
+        : null;
+  }
+
+  Future<HomeWidgetSong?> lastSong() async {
+    try {
+      final saved = jsonDecode(await repository.meta(_musicKey) ?? 'null');
+      if (saved is Map) {
+        final lesson = await _song('${saved['lesson']}');
+        if (lesson != null) {
+          return (
+            queue: '${saved['queue']}',
+            queueTitle: '${saved['title']}',
+            lesson: lesson,
+          );
+        }
+      }
+    } on FormatException {
+      // A damaged entry: the progress below still knows the last song.
+    }
+    final recent = (await videos.allProgress()).entries.toList()
+      ..sort((a, b) => b.value.updatedAt.compareTo(a.value.updatedAt));
+    for (final entry in recent.take(60)) {
+      final lesson = await _song(entry.key);
+      if (lesson == null) continue;
+      final folder = await repository.record(lesson.itemId);
+      if (folder == null || folder.deleted) continue;
+      return (
+        queue: lesson.itemId,
+        queueTitle: '${folder.payload?['title'] ?? ''}',
+        lesson: lesson,
+      );
+    }
+    return null;
+  }
+
+  /// The last song with its whole queue, ready to play.
+  Future<({VideoItem item, List<VideoLesson> lessons, int index})?>
+  lastMusic() async {
+    final song = await lastSong();
+    if (song == null) return null;
+    final folder = (await videos.items())
+        .where((item) => item.id == song.queue)
+        .firstOrNull;
+    final List<VideoLesson> all;
+    if (folder != null) {
+      all = await videos.lessons(itemId: folder.id, hideMissing: true);
+    } else {
+      final ids = (await videos.musicQueue(song.queue))?['known'];
+      all = await _lessons(ids is List ? ids.whereType<String>() : const []);
+    }
+    var lessons = [
+      for (final lesson in all)
+        if (lesson.isAudio) lesson,
+    ];
+    if (!lessons.any((lesson) => lesson.id == song.lesson.id)) {
+      lessons = [song.lesson];
+    }
+    return (
+      item:
+          folder ??
+          VideoItem(
+            id: song.queue,
+            title: song.queueTitle,
+            kind: VideoItemKind.course,
+          ),
+      lessons: lessons,
+      index: lessons.indexWhere((lesson) => lesson.id == song.lesson.id),
+    );
+  }
+
+  /// Lessons by ID, in the order of [ids]; the missing ones are left out.
+  Future<List<VideoLesson>> _lessons(Iterable<String> ids) async {
+    final wanted = ids.toList();
+    final rows = await repository.db
+        .customSelect(
+          'SELECT id,payload FROM records WHERE ${SchemaSql.videoLessonRows} '
+          'AND id IN (SELECT value FROM json_each(?))',
+          variables: [Variable(jsonEncode(wanted))],
+        )
+        .get();
+    final byId = {
+      for (final row in rows)
+        row.read<String>('id'): VideoLesson.fromJson(
+          row.read<String>('id'),
+          jsonDecode(row.read<String>('payload')) as Map<String, dynamic>,
+        ),
+    };
+    return [
+      for (final id in wanted)
+        if (byId[id] case final lesson? when !lesson.missing) lesson,
+    ];
+  }
+
+  /// The song loaded in the player, otherwise the one heard last.
+  Future<Map<String, Object?>> music(VideoPlaybackSession? session) async {
+    final loaded = session?.controller?.current;
+    final playing = loaded != null && loaded.isAudio;
+    final song = playing ? null : await lastSong();
+    final lesson = playing ? loaded : song?.lesson;
+    if (lesson == null) return const {};
+    final artist = lesson.music?.artist ?? '';
+    return {
+      'target': {'open': 'music'},
+      'title': lesson.title,
+      'artist': artist.isNotEmpty
+          ? artist
+          : (playing ? session!.item?.title : song!.queueTitle) ?? '',
+      'cover': lesson.music?.coverPath,
+      'playing': playing && session!.controller!.state.playing,
+    };
+  }
+
+  /// Minutes of the last seven days, today included, reading and listening
+  /// together. The widget moves the days on by itself.
+  Future<Map<String, Object?>> week() async {
+    final at = now();
+    DateTime day(int back) => DateTime(at.year, at.month, at.day - back);
+    final audio = await AudioDailyStore(repository).period(day(6), day(-1));
+    final reading = ReadingDailyTotals(repository);
+    return {
+      'days': {
+        for (var back = 6; back >= 0; back--)
+          homeWidgetDay(day(back)):
+              await reading.day(day(back)) +
+              (audio.days[homeWidgetDay(day(back))] ?? 0),
+      },
     };
   }
 

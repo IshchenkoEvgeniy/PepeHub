@@ -578,6 +578,11 @@ class _LibraryPageState extends State<LibraryPage> {
   /// asked for it, anything else is written down in «Рекомендации».
   Future<void> _receiveText(String text) async {
     if (!mounted || AiInbox.deliver(text)) return;
+    await _writeDown(text);
+  }
+
+  /// Opens a new recommendation, started with [text].
+  Future<void> _writeDown(String text) async {
     // Something is open, perhaps a card with unsaved edits: leave it be and
     // write the text down on top of it.
     if (Navigator.of(context).canPop()) {

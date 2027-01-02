@@ -38,6 +38,9 @@ class HomeWidgetsTest {
         "continue" to """{"book":{"target":{"open":"book","id":"b","hash":"h"},"title":"Трудно быть богом","detail":"Глава 5. Ночь в городе","fraction":0.43,"label":"43%","cover":"${sampleCover()}","at":"2026-12-22T08:00:00.000Z"},
             "audio":{"target":{"open":"audio","id":"a"},"title":"Пикник на обочине","detail":"Часть 2","fraction":null,"label":"","at":"2026-12-21T08:00:00.000Z"}}""",
         "player" to """{"target":{"open":"audio","id":"a"},"title":"Пикник на обочине","chapter":"Часть 2","remaining":"Осталось 3 ч 12 мин","fraction":0.6,"playing":$playing,"back":10,"forward":30,"sleep":"Сон в 23:40","sleeping":true}""",
+        "recent" to """{"rows":[${(1..6).joinToString(",") { """{"target":{"open":"book","id":"$it","hash":"h"},"kind":"${if (it % 2 == 0) "audio" else "book"}","title":"Трудно быть богом $it","cover":${if (it == 3) "null" else "\"${sampleCover()}\""}}""" }}]}""",
+        "music" to """{"target":{"open":"music"},"title":"Группа крови","artist":"Кино","playing":$playing}""",
+        "week" to """{"days":{"2026-12-16":1500000,"2026-12-18":4200000,"2026-12-20":2400000,"2026-12-21":600000,"2026-12-22":3000000}}""",
         "goal" to """{"day":"2026-12-22","readingMs":900000,"audioMs":600000,"readingGoal":20,"audioGoal":20,"streak":5,"activeToday":true}""",
         "upcoming" to """{"rows":[{"target":{"open":"upcoming","id":"x"},"date":"2026-12-22","title":"Декстер: Воскрешение","detail":"S2E9"},
             {"target":{"open":"upcoming","id":"y"},"date":"2026-12-23","title":"Аниме","detail":"Серии 1–2"},
@@ -96,8 +99,77 @@ class HomeWidgetsTest {
         }
     }
 
+    /** Every shown text and button lies inside its parent, down to the root. */
+    private fun assertFits(view: View, name: String) {
+        if (view.visibility != View.VISIBLE) return
+        (view.parent as? View)?.let {
+            assertTrue("$name: ${view.javaClass.simpleName} is cut off", view.top >= 0 && view.bottom <= it.height && view.right <= it.width)
+        }
+        if (view is android.view.ViewGroup) for (i in 0 until view.childCount) assertFits(view.getChildAt(i), name)
+    }
+
+    @Test fun oneCellHighEverythingFits() {
+        fill(playing = true)
+        for (height in listOf(56, 64, 84, 110)) for (width in listOf(130, 150, 240, 320)) for (kind in HomeWidgets.providers.keys)
+            assertFits(show(kind, width, height), "$kind ${width}x$height")
+        for (side in listOf(56, 64, 90)) for (kind in listOf("goal", "add")) assertFits(show(kind, side, side), "$kind $side")
+    }
+
+    @Test fun compactWidgetsKeepWhatMatters() {
+        fill(playing = true)
+        val wide = show("continue", 320, 64)
+        assertEquals("43%", wide.label(R.id.widget_label))
+        assertEquals("Глава 5. Ночь в городе", wide.label(R.id.widget_detail))
+        assertEquals("43%", show("continue", 150, 64).label(R.id.widget_detail))
+        val player = show("player", 150, 64)
+        assertEquals("Пикник на обочине", player.label(R.id.widget_title))
+        assertEquals(View.VISIBLE, player.findViewById<View>(R.id.widget_play).visibility)
+        assertEquals(View.GONE, player.findViewById<View>(R.id.widget_back).visibility)
+        assertEquals("25", show("goal", 64, 64).label(R.id.widget_title))
+        assertEquals("из 40 мин", show("goal", 150, 64).label(R.id.widget_detail))
+        assertEquals("Серия: 5", show("goal", 150, 64).label(R.id.widget_label))
+        assertEquals("Ещё 3 ч 12 мин", show("player", 320, 64).label(R.id.widget_label))
+        val rows = show("upcoming", 320, 64).findViewById<LinearLayout>(R.id.widget_rows)
+        assertEquals(1, rows.childCount)
+        val narrow = show("upcoming", 150, 64).findViewById<LinearLayout>(R.id.widget_rows)
+        assertEquals("Сегодня · S2E9", narrow.getChildAt(0).label(R.id.widget_detail))
+    }
+
+    @Test fun recentShowsAsManyCoversAsFit() {
+        fill()
+        fun rows(width: Int, height: Int) = show("recent", width, height).findViewById<LinearLayout>(R.id.widget_rows)
+        assertEquals(6, rows(320, 64).childCount)
+        assertEquals(4, rows(320, 110).childCount)
+        val two = rows(130, 84)
+        assertEquals(2, two.childCount)
+        assertEquals("Книга: Трудно быть богом 1", two.getChildAt(0).contentDescription)
+        assertEquals("audio is marked", View.VISIBLE, two.getChildAt(1).findViewById<View>(R.id.widget_kind).visibility)
+    }
+
+    @Test fun weekMovesOnWithTheDays() {
+        fill()
+        val section = HomeWidgets.section(context, "week")
+        assertEquals(listOf(25, 0, 70, 0, 40, 10, 50), HomeWidgets.week(section, at(22)).map { it.second })
+        assertEquals(listOf(0, 70, 0, 40, 10, 50, 0), HomeWidgets.week(section, at(23)).map { it.second })
+        assertEquals("3 ч 15 мин за неделю", show("week", 150, 84).label(R.id.widget_title))
+    }
+
+    @Test fun musicButtonsStartTheAppWithTheMusic() {
+        fill(playing = true)
+        val view = show("music", 320, 64)
+        assertEquals("Группа крови", view.label(R.id.widget_title))
+        assertEquals("Пауза", view.findViewById<View>(R.id.widget_play).contentDescription)
+        assertEquals(View.GONE, show("music", 150, 64).findViewById<View>(R.id.widget_forward).visibility)
+        HomeWidgets.stopped(context)
+        assertFalse(HomeWidgets.section(context, "music").getBoolean("playing"))
+        Robolectric.buildActivity(HomeWidgetActionActivity::class.java, Intent(HomeWidgets.PRESS).putExtra(HomeWidgets.COMMAND, "music-play")).create()
+        val target = JSONObject(shadowOf(context).nextStartedActivity.getStringExtra(HomeWidgets.TARGET)!!)
+        assertEquals("music", target.getString("open"))
+        assertTrue(target.getBoolean("play"))
+    }
+
     @Test fun emptyWidgetsStillDraw() {
-        for (kind in HomeWidgets.providers.keys) show(kind, 321, 130)
+        for (kind in HomeWidgets.providers.keys) { show(kind, 321, 130); show(kind, 321, 65) }
         assertEquals("Нет начатой аудиокниги", show("player", 321, 130).label(R.id.widget_title))
     }
 

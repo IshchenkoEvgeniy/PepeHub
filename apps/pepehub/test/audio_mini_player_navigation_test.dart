@@ -161,6 +161,7 @@ void main() {
                   .enabled,
         );
         for (final next in PepeSection.values) {
+          if (PepeNavItem.of(next).hidden) continue;
           if (size.width < 900) {
             await section(tester, next);
           } else {

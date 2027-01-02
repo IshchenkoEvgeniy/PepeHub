@@ -19,22 +19,18 @@ const startupSections = {
   'statistics': 'Статистика',
   'video': 'Медиа',
   'music': 'Музыка',
-  'pets': 'Питомник',
 };
-
-/// «Питомник» can be hidden from the navigation; game data stays intact.
-const petsSectionHiddenKey = 'pets-section-hidden';
-
-Future<bool> petsSectionHidden(Repository repository) async =>
-    await repository.meta(petsSectionHiddenKey) == '1';
 
 Future<String?> startupSection(Repository repository) async {
   final preferred = await repository.meta('startup-section');
-  return preferred != null &&
-          preferred != 'last' &&
-          startupSections.containsKey(preferred)
-      ? preferred
-      : repository.meta('library-section');
+  if (preferred != null &&
+      preferred != 'last' &&
+      startupSections.containsKey(preferred)) {
+    return preferred;
+  }
+  // «Питомник», hidden now, may have been the last open section.
+  final last = await repository.meta('library-section');
+  return last == 'pets' ? 'reading' : last;
 }
 
 class StartupSettings extends StatefulWidget {

@@ -83,8 +83,9 @@ class HomeWidgetActionActivity : Activity() {
         super.onCreate(savedInstanceState)
         val command = intent.getStringExtra(HomeWidgets.COMMAND)
         if (command != null && !HomeWidgetChannel.command(command)) {
-            val target = HomeWidgets.section(this, "player").optJSONObject("target")
-            if (target != null && command == "play") target.put("play", true)
+            val music = command.startsWith("music-")
+            val target = HomeWidgets.section(this, if (music) "music" else "player").optJSONObject("target")
+            if (target != null && (music || command == "play")) target.put("play", true)
             startActivity(HomeWidgets.openIntent(this, target))
         }
         finish()

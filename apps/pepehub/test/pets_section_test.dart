@@ -259,9 +259,10 @@ void main() {
     expect(tester.takeException(), isNull, reason: 'no overflow at 360 px');
     await tester.tap(find.byKey(const ValueKey('nav:more')));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('nav-more:pets')));
+    expect(find.byKey(const ValueKey('nav-more:pets')), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('nav-more:statistics')));
     await tester.pumpAndSettle();
-    expect(selected, PepeSection.pets);
+    expect(selected, PepeSection.statistics);
 
     // A page entry moved into the bar opens its page.
     PepeNavLayout.current.value = PepeNavLayout(
@@ -281,19 +282,16 @@ void main() {
       [PepeNavItem.statistics, PepeNavItem.books],
       {PepeNavItem.statistics, PepeNavItem.vocabulary},
     );
-    expect(layout.order.length, PepeNavItem.values.length);
+    // Every entry but the hidden «Питомник».
+    expect(layout.order.length, PepeNavItem.values.length - 1);
     expect(layout.bar, [PepeNavItem.statistics, PepeNavItem.vocabulary]);
     final restored = PepeNavLayout.fromJson({
       ...layout.toJson(),
       'order': ['future-section', ...layout.toJson()['order']! as List],
     });
     expect(restored, layout);
-    // «Питомник» hidden in an earlier version starts behind «Ещё».
+    // Loading connects the storage that save() writes to.
     await PepeNavLayout.load(repo);
-    expect(PepeNavLayout.current.value.bar, contains(PepeNavItem.pets));
-    await repo.setMeta('pets-section-hidden', '1');
-    await PepeNavLayout.load(repo);
-    expect(PepeNavLayout.current.value.more, contains(PepeNavItem.pets));
     await PepeNavLayout.save(layout);
     PepeNavLayout.current.value = PepeNavLayout.defaults();
     await PepeNavLayout.load(repo);

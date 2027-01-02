@@ -1,0 +1,13 @@
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:configure="app.pepehub.pepehub.HomeWidgetConfigActivity"
+    android:description="@string/widget_music_about"
+    android:initialLayout="@layout/widget_music"
+    android:minWidth="250dp" android:minHeight="40dp"
+    android:minResizeWidth="110dp" android:minResizeHeight="40dp"
+    android:previewImage="@mipmap/ic_launcher"
+    android:previewLayout="@layout/widget_music"
+    android:resizeMode="horizontal"
+    android:targetCellWidth="4" android:targetCellHeight="1"
+    android:updatePeriodMillis="0"
+    android:widgetCategory="home_screen"
+    android:widgetFeatures="reconfigurable|configuration_optional" />

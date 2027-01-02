@@ -11,6 +11,7 @@ extension _LibraryPageHomeWidgets on _LibraryPageState {
         mediaLibrary: () => mediaLibrary,
       ),
       audio: widget.audio,
+      media: VideoSessionScope.read(context),
       onOpen: _openFromWidget,
     );
     unawaited(
@@ -45,6 +46,11 @@ extension _LibraryPageHomeWidgets on _LibraryPageState {
         await _openAudio(tracks.first, play: target['play'] == true);
       case 'video':
         await _openWidgetVideo(id, '${target['lesson']}');
+      case 'recommendation':
+        // Already writing one down: a second form would only cover it.
+        if (!RecommendationsPage.adding) await _writeDown('');
+      case 'music':
+        await _openWidgetMusic(play: target['play'] == true);
       case 'statistics':
         await _openWidgetStatistics();
       case 'upcoming':
@@ -87,6 +93,34 @@ extension _LibraryPageHomeWidgets on _LibraryPageState {
           item: item,
           lessons: lessons,
           initialIndex: index,
+          beforePlaying: widget.audio?.pause,
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openWidgetMusic({required bool play}) async {
+    final session = VideoSessionScope.read(context);
+    final player = session?.controller;
+    final loaded = player?.current?.isAudio == true;
+    if (loaded && session!.pageAttached) return;
+    // Nothing plays: a tap beside the buttons shows the music, not starts it.
+    if (!loaded && !play && !Navigator.canPop(context) && !busy && !loading) {
+      return _selectSection(PepeSection.music);
+    }
+    final queue = loaded && session!.item != null
+        ? (item: session.item!, lessons: player!.lessons, index: player.index)
+        : await homeWidgets?.data.lastMusic();
+    if (!mounted) return;
+    if (queue == null) return _widgetNotice('Музыка не найдена');
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(
+        builder: (_) => VideoPlayerPage(
+          repository: videoLibrary,
+          item: queue.item,
+          lessons: queue.lessons,
+          initialIndex: queue.index,
           beforePlaying: widget.audio?.pause,
         ),
       ),
