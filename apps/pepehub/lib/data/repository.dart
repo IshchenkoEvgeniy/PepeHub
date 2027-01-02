@@ -133,6 +133,18 @@ class Repository {
               .get())
           .map(LibraryRecord.fromRow)
           .toList();
+
+  /// Sessions written down by hand for one book.
+  Future<List<LibraryRecord>> bookSessions(String bookId) async =>
+      (await db
+              .customSelect(
+                "SELECT * FROM records WHERE type='session' AND deleted=0 "
+                r"AND json_valid(payload) AND json_extract(payload,'$.bookId')=?",
+                variables: [Variable(bookId)],
+              )
+              .get())
+          .map(LibraryRecord.fromRow)
+          .toList();
   Future<List<LibraryRecord>> shelfBooks({required bool audio}) async =>
       (await db
               .customSelect(

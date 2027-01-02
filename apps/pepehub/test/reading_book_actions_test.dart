@@ -10,6 +10,7 @@ import 'package:pepehub/media/asset_store.dart';
 import 'package:pepehub/reader/reading_book_actions.dart';
 import 'package:pepehub/reader/reading_roots.dart';
 import 'package:pepehub/reader/reading_library.dart';
+import 'package:pepehub/ui/reading_book_page.dart';
 import 'package:pepehub/ui/reading_hidden_books_page.dart';
 
 import 'folder_fixture.dart';
@@ -322,13 +323,8 @@ void main() {
       await tester.ensureVisible(find.byTooltip('Действия с книгой').first);
       await tester.tap(find.byTooltip('Действия с книгой').first);
       await tester.pumpAndSettle();
-      if (find.text('Показать в проводнике').evaluate().isEmpty) {
-        await tester.tap(find.text('Файлы и обмен'));
-        await tester.pumpAndSettle();
-      }
-      expect(find.text('Показать в проводнике'), findsOneWidget);
-      await tester.tap(find.text('Файлы и обмен'));
-      await tester.pumpAndSettle();
+      // File actions live in the card, not in the quick menu.
+      expect(find.text('Показать в проводнике'), findsNothing);
       await tester.ensureVisible(find.text('Удалить…'));
       await tester.tap(find.text('Удалить…'));
       await tester.pumpAndSettle();
@@ -340,9 +336,27 @@ void main() {
       expect(await tester.runAsync(file.exists), true);
       await tester.tap(find.byTooltip('Действия с книгой').first);
       await tester.pumpAndSettle();
-      await tester.ensureVisible(find.text('Скрыть с полки'));
+      await tester.tap(find.text('Карточка книги'));
+      for (var i = 0; i < 50 && find.text('О книге').evaluate().isEmpty; i++) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 20)),
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.text('О книге'));
+      await tester.tap(find.text('О книге'));
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(
+        find.text('Показать в проводнике'),
+        200,
+        scrollable: find.byType(Scrollable).first,
+      );
+      await tester.tap(find.byTooltip('Ещё'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Скрыть с полки'));
       await tester.pumpAndSettle();
+      expect(find.byType(ReadingBookPage), findsNothing);
       expect(
         await repo.meta(
           'reading-user-hidden:${(await assets.list()).single.bookId}',

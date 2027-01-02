@@ -332,13 +332,14 @@ void main() {
         );
         final dynamic state = tester.state(find.byType(ReadingBookPage));
         await until(() => !(state.loading as bool));
-        await tester.ensureVisible(find.text(label).first);
-        await tester.tap(find.text(label).first);
-        await tester.pump();
-        await tester.ensureVisible(find.text('Сохранить карточку'));
-        await tester.tap(find.text('Сохранить карточку'));
-        await tester.pump();
-        await until(() => !(state.saving as bool));
+        await tester.tap(find.byKey(const ValueKey('book-status')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(label).last);
+        await tester.pumpAndSettle();
+        // The mark is saved at once, without a separate button.
+        await until(
+          () => find.text(label).evaluate().length == 1 && state.error == null,
+        );
       }
 
       await mark('Завершена');

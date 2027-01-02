@@ -38,6 +38,9 @@ class RootRefreshResult {
   final int added, updated;
   final List<String> warnings;
   final int found, supported, unsupported, errors;
+
+  /// Books not found now that were there at the check before.
+  final int missing;
   RootRefreshResult(
     this.added,
     this.updated,
@@ -46,6 +49,7 @@ class RootRefreshResult {
     this.supported = 0,
     this.unsupported = 0,
     this.errors = 0,
+    this.missing = 0,
   });
   String get message =>
       'Найдено файлов: $found, аудиофайлов: $supported. Добавлено книг: $added, обновлено книг: $updated. Пропущено неподдерживаемых: $unsupported, ошибок: $errors.${warnings.isEmpty ? '' : '\n${warnings.join('\n')}'}';
@@ -181,7 +185,7 @@ class AudioRoots {
       mode: mode,
       joined: root.joinedFolders,
     );
-    var added = 0, updated = 0, errors = 0;
+    var added = 0, updated = 0, errors = 0, lost = 0;
     final ids = {...root.bookIds}, seen = <String>{}, warnings = <String>[];
     final repo = assets.repository;
     progress?.update(
@@ -270,12 +274,14 @@ class AudioRoots {
             continue;
           }
         }
+        final known = await repo.meta('audio-source-missing:$id') == '1';
         await repo.setMeta('audio-source-missing:$id', '1');
         // Removed by the user into the trash: not reported as missing.
         if (await repo.meta('${Repository.removedShelfBookPrefix}$id') == '1') {
           continue;
         }
         missing++;
+        if (!known) lost++;
         warnings.add(
           '${book.title}: не найдена; карточка и прогресс сохранены.',
         );
@@ -351,6 +357,7 @@ class AudioRoots {
       supported: scan.files.length,
       unsupported: scan.unsupportedFiles,
       errors: errors,
+      missing: lost,
     );
   }
 }

@@ -47,6 +47,25 @@ class ReadingActivity {
   final _failedParts = <String, Map<String, dynamic>>{};
   static const idleLimit = Duration(minutes: 2);
   static const _minimumReading = Duration(seconds: 2);
+
+  /// Version of the speed sample. Version 1 lost the text of every quick
+  /// second flick but kept the time, so its speed is too low to be used.
+  static const speedVersion = 2;
+
+  /// Measured characters of one screen; null until the text is laid out.
+  final double? Function()? screenChars;
+
+  /// What was in view while the reader stayed in place, with a small margin
+  /// for screens fuller than the typical one.
+  double get _screenLimit {
+    final measured = screenChars?.call();
+    return measured != null && measured >= 50 ? measured * 1.1 : 1800;
+  }
+
+  /// Text counted since the reader last stayed in place, and whether that
+  /// stay gave a speed sample. Null when the last move was not reading.
+  int? _burstChars;
+  bool _burstSampled = false;
   ReadingActivity(
     this.repository, {
     required this.bookId,
@@ -55,6 +74,7 @@ class ReadingActivity {
     DateTime Function()? clock,
     this.onError,
     this.export,
+    this.screenChars,
   }) : clock = clock ?? DateTime.now;
 
   /// A reader may become interactive while the first checkpoint is queued.
@@ -224,13 +244,23 @@ class ReadingActivity {
     if (length == 0 && chapterEnded && !jump && !suspended && seconds >= 2) {
       _pagesRead = true;
     }
-    // Fast page flipping and deliberate jumps do not imply reading skipped text.
-    if (!jump &&
+    // One screen is often moved on by several flicks. The quick ones belong to
+    // the same read screen: without them its time counts but its text does not.
+    final burst = _burstChars;
+    final continues =
+        seconds < 2 &&
+        delta > 0 &&
+        burst != null &&
+        burst + delta <= _screenLimit;
+    final reading =
+        !jump &&
         !suspended &&
         !idle &&
-        seconds >= 2 &&
         delta > 0 &&
-        delta <= (seconds * 100).clamp(3000, 20000)) {
+        (continues ||
+            (seconds >= 2 && delta <= (seconds * 100).clamp(3000, 20000)));
+    // Fast page flipping and deliberate jumps do not imply reading skipped text.
+    if (reading) {
       var overlap = 0;
       for (final r in coverage) {
         overlap += (r[1].clamp(position, to) - r[0].clamp(position, to));
@@ -239,10 +269,18 @@ class ReadingActivity {
       repeated += overlap;
       // Pair text only with its own uninterrupted active interval. Never use
       // time spent before a jump, in panels, or in a partial page after resume.
-      if (sampleEligible && sampleActiveMs >= 2000) {
-        speedChars += delta;
-        speedActiveMs += sampleActiveMs;
-        speedMoves++;
+      if (continues) {
+        if (_burstSampled) {
+          speedChars += delta;
+          speedActiveMs += sampleActiveMs;
+        }
+      } else {
+        _burstSampled = sampleEligible && sampleActiveMs >= 2000;
+        if (_burstSampled) {
+          speedChars += delta;
+          speedActiveMs += sampleActiveMs;
+          speedMoves++;
+        }
       }
       span?['newChars'] = (span?['newChars'] as int? ?? 0) + delta - overlap;
       span?['repeatChars'] = (span?['repeatChars'] as int? ?? 0) + overlap;
@@ -253,6 +291,11 @@ class ReadingActivity {
       if (to == length) reachedEnd = true;
       if (chapterEnded) _event('chapter_end', now);
     }
+    _burstChars = !reading
+        ? null
+        : continues
+        ? burst + delta
+        : delta;
     if (jump) _event('jump', now, {'to': to});
     position = to;
     positionAt = now;
@@ -285,6 +328,7 @@ class ReadingActivity {
     if (closed || suspended) return;
     tick();
     suspended = true;
+    _burstChars = null;
     sampleEligible = false;
     sampleActiveMs = 0;
     span = null;
@@ -326,7 +370,7 @@ class ReadingActivity {
     'length': length,
     'newChars': fresh - _freshBase,
     'repeatChars': repeated - _repeatBase,
-    'speedVersion': 1,
+    'speedVersion': speedVersion,
     'speedActiveMs': speedActiveMs - _speedMsBase,
     'speedChars': speedChars - _speedCharsBase,
     'speedMoves': speedMoves - _speedMovesBase,
@@ -443,6 +487,10 @@ List<List<int>> mergeReadingRanges(List<List<int>> ranges) {
 String readingDay(DateTime date) =>
     '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
 
+/// Opening a book and closing it right away is not a reading session. Its
+/// time still counts; only the number and the list of sessions leave it out.
+const minimumSessionMs = 60000;
+
 class ReadingTotals {
   int milliseconds = 0, newChars = 0, repeatChars = 0, sessions = 0;
   final Map<String, int> days = {}, books = {};
@@ -478,11 +526,11 @@ ReadingTotals readingTotals(
   String? endDay,
 }) {
   final totals = ReadingTotals();
-  final includedGroups = <String>{};
+  final sessionMs = <String, int>{};
   for (final session in sessions) {
     final id = session['bookId'] as String;
     if (bookId != null && id != bookId) continue;
-    var included = false;
+    var included = 0;
     for (final s in session['spans'] as List? ?? []) {
       if (s['pepehubDeleted'] == true) continue;
       final a = s['start'] is DateTime
@@ -537,15 +585,21 @@ ReadingTotals readingTotals(
       totals.newChars += ((s['newChars'] as num? ?? 0) * fraction).round();
       totals.repeatChars += ((s['repeatChars'] as num? ?? 0) * fraction)
           .round();
-      included = true;
+      included += accepted;
     }
-    if (included) {
-      final group = session['sessionGroup'];
-      if (group is! String || includedGroups.add('$id:$group')) {
-        totals.sessions++;
-      }
+    if (included <= 0) continue;
+    final group = session['sessionGroup'];
+    if (group is String) {
+      final key = '$id:$group';
+      sessionMs[key] = (sessionMs[key] ?? 0) + included;
+    } else if (included >= minimumSessionMs || session['source'] == 'manual') {
+      totals.sessions++;
     }
   }
+  // Long sessions are stored in parts: measure them together.
+  totals.sessions += sessionMs.values
+      .where((ms) => ms >= minimumSessionMs)
+      .length;
   return totals;
 }
 

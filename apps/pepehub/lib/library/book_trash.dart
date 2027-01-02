@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:drift/drift.dart' show Variable;
 
 import '../data/database_schema.dart';
@@ -163,6 +165,7 @@ class BookTrash {
             [purgedFilePrefix, id],
           );
         }
+        if (audio) await _excludeAudioFolder(id);
         await repository.delete('book', id);
         await repository.db.customStatement(
           'DELETE FROM local_assets WHERE book_id=?',
@@ -187,6 +190,27 @@ class BookTrash {
       await discardPurgedBookDrafts(repository, sourceIds: selected);
     });
     repository.notifyExternalChange();
+  }
+
+  /// A refresh passes the folder of a deleted audiobook over, as one the user
+  /// left out. Connecting the folder again offers it anew.
+  Future<void> _excludeAudioFolder(String id) async {
+    final source = await repository.meta('audio-source-path:$id');
+    if (source == null) return;
+    final folder = (jsonDecode(source) as Map)['relativePath'];
+    if (folder is! String) return;
+    final roots = await repository.metadataPrefixes(['audio-library-root:']);
+    for (final MapEntry(:key, :value) in roots.entries) {
+      final root = jsonDecode(value) as Map<String, dynamic>;
+      if (!(root['bookIds'] as List? ?? const []).contains(id)) continue;
+      await repository.setMeta(
+        key,
+        jsonEncode({
+          ...root,
+          'excluded': {...?root['excluded'] as List?, folder}.toList(),
+        }),
+      );
+    }
   }
 
   Future<int> retentionDays() async {

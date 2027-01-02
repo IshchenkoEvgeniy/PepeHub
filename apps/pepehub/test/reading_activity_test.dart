@@ -354,6 +354,13 @@ void main() {
     );
     final dynamic bookState = tester.state(find.byType(ReadingBookPage));
     await ready(tester, () => !bookState.loading);
+    await tester.ensureVisible(find.text('О книге'));
+    await tester.tap(find.text('О книге'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Изменить'));
+    await tester.tap(find.text('Изменить'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.widgetWithText(TextField, 'Название'));
     await tester.enterText(
       find.widgetWithText(TextField, 'Название'),
       'Название вручную',
@@ -363,14 +370,15 @@ void main() {
     for (
       var i = 0;
       i < 15 &&
-          find.text('Сохранить карточку').hitTestable().evaluate().isEmpty;
+          find.text('Сохранить').hitTestable().evaluate().isEmpty;
       i++
     ) {
       await tester.drag(find.byType(ListView).first, const Offset(0, -250));
       await tester.pumpAndSettle();
     }
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Сохранить карточку'));
+    await tester.tap(find.text('Сохранить'));
+    await ready(tester, () => !bookState.saving);
     await tester.pumpAndSettle();
     expect(
       (await ReadingLibrary(repo).bookInfo(book, null))['title'],

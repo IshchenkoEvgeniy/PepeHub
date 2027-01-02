@@ -362,10 +362,14 @@ void main() {
     );
     final dynamic state = tester.state(find.byType(ReadingBookPage));
     await ready(tester, () => !(state.loading as bool));
+    await tester.tap(find.text('О книге'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Изменить'));
+    await tester.pumpAndSettle();
     await tester.enterText(find.widgetWithText(TextField, 'Серия'), 'Цикл');
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('Сохранить карточку'));
-    await tester.tap(find.text('Сохранить карточку'));
+    await tester.ensureVisible(find.text('Сохранить'));
+    await tester.tap(find.text('Сохранить'));
     await ready(tester, () => !(state.saving as bool));
     final saved = await tester.runAsync(
       () => ReadingLibrary(repo).value('reading-book:${book.id}'),

@@ -97,7 +97,6 @@ void main() {
 
         await tap(find.text('Open'));
         expect(find.text('Карточка книги'), findsOneWidget);
-        expect(find.text('Отметить начатой'), findsNothing);
         await screenshot('book-actions-phone');
         await tap(find.byTooltip('Настроить список действий'));
         await screenshot('book-actions-configure-phone');
@@ -115,9 +114,8 @@ void main() {
         await tap(find.byKey(const ValueKey('book-menu-visible:favorite')));
         await tap(find.byTooltip('Готово'));
         expect(find.text('В избранное'), findsOneWidget);
-        await tap(find.text('Чтение и прогресс'));
-        await tap(find.text('Отметить начатой'));
-        expect(selected, 'active');
+        await tap(find.text('Статус'));
+        expect(selected, 'status');
         expect(find.byType(Dialog), findsNothing);
         // Even with every item hidden, the configuration control remains available.
         await repo.setMeta(
@@ -125,7 +123,9 @@ void main() {
           jsonEncode(bookMenuActions.map((a) => a.id).toList()),
         );
         await tap(find.text('Open'));
-        expect(find.textContaining('Все действия скрыты'), findsOneWidget);
+        // The card stays reachable: it holds everything else.
+        expect(find.text('Карточка книги'), findsOneWidget);
+        expect(find.text('В избранное'), findsNothing);
         await tap(find.byTooltip('Настроить список действий'));
         await tap(find.text('Показать все функции'));
         expect(jsonDecode((await repo.meta(bookMenuHiddenKeyFor()))!), isEmpty);

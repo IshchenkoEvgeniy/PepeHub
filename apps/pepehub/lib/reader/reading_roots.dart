@@ -199,10 +199,51 @@ class ReadingRoots {
               ['reading-source-path:$id'],
             );
           }
+        } else {
+          await _useOtherCopy(id, root.path);
         }
       }
     });
     assets.repository.notifyExternalChange();
+  }
+
+  /// The book is no longer in the folder [lost] but is in another connected
+  /// one: it opens from there. Paths come from the last check of that folder.
+  Future<void> _useOtherCopy(String id, String lost) async {
+    final repository = assets.repository;
+    final raw = await repository.meta('reading-source-path:$id');
+    if (raw == null || (jsonDecode(raw) as Map)['root'] != lost) return;
+    final files = await assets.localBookAssets(id);
+    for (final root in await list()) {
+      if (root.path == lost ||
+          root.path.startsWith('content:') ||
+          !root.availableIds.contains(id)) {
+        continue;
+      }
+      final cache = await repository.meta(
+        root.key.replaceFirst('reading-library-root:', _hashCachePrefix),
+      );
+      if (cache == null) continue;
+      for (final MapEntry(:key, :value) in (jsonDecode(cache) as Map).entries) {
+        final asset = files
+            .where((a) => value is Map && a.hash == value['hash'])
+            .firstOrNull;
+        if (asset == null) continue;
+        final path = p.joinAll([root.path, ...p.posix.split('$key')]);
+        if (!await File(path).exists()) continue;
+        if (!assets.isManagedBookPath(asset)) {
+          await repository.db.customStatement(
+            'UPDATE local_assets SET path=?,filename=? WHERE id=?',
+            [path, p.basename(path), asset.id],
+          );
+        }
+        await repository.setMeta(
+          'reading-source-path:$id',
+          jsonEncode({'root': root.path, 'relativePath': '$key'}),
+        );
+        return;
+      }
+    }
   }
 
   Future<ReadingRoot> connect(
@@ -516,6 +557,9 @@ class ReadingRoots {
         } else {
           await ReadingBookVisibility(assets.repository).deleted(id);
         }
+      }
+      for (final id in missing.where(other.contains)) {
+        await _useOtherCopy(id, path);
       }
       await assets.repository.setMeta(
         key,

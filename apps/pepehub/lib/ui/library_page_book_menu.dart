@@ -214,6 +214,7 @@ extension _LibraryPageBookMenu on _LibraryPageState {
       return;
     }
     if (value == 'details') {
+      final deleted = deletedReadingBooks.contains(book.id);
       await Navigator.push<void>(
         context,
         MaterialPageRoute(
@@ -222,10 +223,54 @@ extension _LibraryPageBookMenu on _LibraryPageState {
             book: book,
             assets: widget.assets,
             asset: shelfSources.first(book.id),
+            onRead:
+                shelfSources.first(book.id) == null ||
+                    deletedReadingBooks.contains(book.id)
+                ? null
+                : (note) async {
+                    // A quote opens in the file it was taken from.
+                    final asset =
+                        shelfSources.byBook[book.id]
+                            ?.where((a) => a.hash == note?.hash)
+                            .firstOrNull ??
+                        shelfSources.first(book.id);
+                    if (asset != null) await _openReader(asset, note: note);
+                  },
+            actions: () => _bookActions(book),
+            onAction: (id) async {
+              // The card saves status and details itself: read them first.
+              await _reload();
+              final fresh = await widget.repository.record(book.id) ?? book;
+              if (!mounted) return true;
+              await _bookMenu(fresh, id);
+              await _reload();
+              return books.any((b) => b.id == book.id) &&
+                  (deleted || !deletedReadingBooks.contains(book.id));
+            },
           ),
         ),
       );
       await _reload();
+      return;
+    }
+    if (value == 'status') {
+      final audio = book.payload!['format'] == 'audio';
+      final next = await showBookStatusDialog(
+        context,
+        current: _status(book),
+        names: audio
+            ? const {
+                'planned': 'Новая',
+                'active': 'Слушаю',
+                'paused': 'Отложена',
+                'abandoned': 'Брошена',
+                'finished': 'Завершена',
+              }
+            : readingStatusNames,
+      );
+      if (next != null && next != _status(book) && mounted) {
+        await _bookMenu(book, next);
+      }
       return;
     }
     if (value == 'favorite') {
@@ -282,10 +327,96 @@ extension _LibraryPageBookMenu on _LibraryPageState {
     await personalLibrary.reload();
   }
 
-  Widget _bookMenuButton(LibraryRecord book) {
+  /// What a text book offers right on the shelf; the rest is in its card.
+  static const _textMenu = {
+    'restore-deleted',
+    'details',
+    'status',
+    'favorite',
+    'collections',
+    'obsidian',
+    'delete-book',
+  };
+
+  String _statusName(LibraryRecord book) {
+    final status = _status(book);
+    if (status == 'active' && book.payload!['format'] == 'audio') {
+      return 'Слушаю';
+    }
+    return readingStatusNames[status] ?? status;
+  }
+
+  /// Everything this book supports now, with labels of its current state.
+  Map<String, String> _bookActions(LibraryRecord book) {
     final audio = book.payload!['format'] == 'audio';
     final asset = shelfSources.first(book.id);
     final deleted = !audio && deletedReadingBooks.contains(book.id);
+    return {
+      if (deleted && widget.assets != null)
+        'restore-deleted': 'Добавить файл заново',
+      'obsidian':
+          personalLibrary.sourceDraft(book.id) != null &&
+              isUnreadSeriesItem(personalLibrary.sourceDraft(book.id)!.item) &&
+              !isLibraryDeleted(personalLibrary.sourceDraft(book.id)!.item)
+          ? 'Карточка серии'
+          : personalLibrary.forBook(book.id) == null ||
+                personalLibrary.forBook(book.id)!.state == 'removed' ||
+                (!isFinishedLibraryItem(
+                      personalLibrary.forBook(book.id)!.item,
+                    ) &&
+                    personalLibrary
+                            .forBook(book.id)!
+                            .item
+                            .values['pepehub_auto_discovered'] !=
+                        false)
+          ? 'Добавить в библиотеку'
+          : isLibraryDeleted(personalLibrary.forBook(book.id)!.item)
+          ? 'Вернуть в библиотеку'
+          : libraryState(personalLibrary.forBook(book.id)!),
+      if (!deleted &&
+          Platform.isAndroid &&
+          widget.assets != null &&
+          asset != null)
+        'share': 'Поделиться файлом книги',
+      'favorite': bookPrefs[book.id]?['favorite'] == true
+          ? 'Убрать из избранного'
+          : 'В избранное',
+      'collections': 'Коллекции книги',
+      if (personalLibrary.sourceDraft(book.id) case final entry?
+          when isSeriesCatalogItem(entry.item))
+        'delete-library-card': 'Удалить карточку библиотеки…',
+      if (!audio) ...{
+        'source': 'Источник и файл',
+        if (widget.assets != null &&
+            asset != null &&
+            (!Platform.isAndroid ||
+                asset.path.startsWith('content:') ||
+                readingSourcePaths.containsKey(book.id)))
+          'reveal-book': Platform.isAndroid
+              ? 'Показать папку файла'
+              : 'Показать в проводнике',
+        'details': 'Карточка книги',
+        if (!deleted && asset != null) 'metadata': 'Обновить сведения из файла',
+        if (widget.assets != null) ...{
+          if (!deleted) 'hide-book': 'Скрыть с полки',
+          'delete-book': 'Удалить…',
+        },
+      },
+      'status': 'Статус: ${_statusName(book)}',
+      'session': 'Записать сессию',
+      if (audio) ...{
+        if (widget.assets != null) ...{
+          'hide-book': 'Скрыть с полки',
+          'delete-book': 'Удалить…',
+        },
+        'folder': 'Переименовать / переместить папку',
+        'reconnect': 'Указать папку заново',
+      },
+    };
+  }
+
+  Widget _bookMenuButton(LibraryRecord book) {
+    final audio = book.payload!['format'] == 'audio';
     return IconButton(
       tooltip: 'Действия с книгой',
       icon: const Icon(Icons.more_vert),
@@ -296,76 +427,8 @@ extension _LibraryPageBookMenu on _LibraryPageState {
           title: _title(book),
           audio: audio,
           available: {
-            if (deleted && widget.assets != null)
-              'restore-deleted': 'Добавить файл заново',
-            'obsidian':
-                personalLibrary.sourceDraft(book.id) != null &&
-                    isUnreadSeriesItem(
-                      personalLibrary.sourceDraft(book.id)!.item,
-                    ) &&
-                    !isLibraryDeleted(
-                      personalLibrary.sourceDraft(book.id)!.item,
-                    )
-                ? 'Карточка серии'
-                : personalLibrary.forBook(book.id) == null ||
-                      personalLibrary.forBook(book.id)!.state == 'removed' ||
-                      (!isFinishedLibraryItem(
-                            personalLibrary.forBook(book.id)!.item,
-                          ) &&
-                          personalLibrary
-                                  .forBook(book.id)!
-                                  .item
-                                  .values['pepehub_auto_discovered'] !=
-                              false)
-                ? 'Добавить в библиотеку'
-                : isLibraryDeleted(personalLibrary.forBook(book.id)!.item)
-                ? 'Вернуть в библиотеку'
-                : libraryState(personalLibrary.forBook(book.id)!),
-            if (!deleted &&
-                Platform.isAndroid &&
-                widget.assets != null &&
-                asset != null)
-              'share': 'Поделиться файлом книги',
-            'favorite': bookPrefs[book.id]?['favorite'] == true
-                ? 'Убрать из избранного'
-                : 'В избранное',
-            'collections': 'Коллекции книги',
-            if (personalLibrary.sourceDraft(book.id) case final entry?
-                when isSeriesCatalogItem(entry.item))
-              'delete-library-card': 'Удалить карточку библиотеки…',
-            if (!audio) ...{
-              'source': 'Источник и файл',
-              if (widget.assets != null &&
-                  asset != null &&
-                  (!Platform.isAndroid ||
-                      asset.path.startsWith('content:') ||
-                      readingSourcePaths.containsKey(book.id)))
-                'reveal-book': Platform.isAndroid
-                    ? 'Показать папку файла'
-                    : 'Показать в проводнике',
-              'details': 'Карточка книги',
-              'reading-plan': 'План чтения',
-              if (!deleted && asset != null)
-                'metadata': 'Обновить сведения из файла',
-              if (widget.assets != null) ...{
-                if (!deleted) 'hide-book': 'Скрыть с полки',
-                'delete-book': 'Удалить…',
-              },
-            },
-            'planned': 'Отметить новой',
-            'active': 'Отметить начатой',
-            'paused': 'Отложить',
-            'abandoned': 'Отметить брошенной',
-            'finished': 'Отметить завершённой',
-            'session': 'Записать сессию',
-            if (audio) ...{
-              if (widget.assets != null) ...{
-                'hide-book': 'Скрыть с полки',
-                'delete-book': 'Удалить…',
-              },
-              'folder': 'Переименовать / переместить папку',
-              'reconnect': 'Указать папку заново',
-            },
+            for (final MapEntry(:key, :value) in _bookActions(book).entries)
+              if (audio || _textMenu.contains(key)) key: value,
           },
         );
         if (mounted && action != null) await _bookMenu(book, action);

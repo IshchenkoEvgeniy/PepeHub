@@ -191,6 +191,7 @@ class _ReadingPlanPageState extends State<ReadingPlanPage> {
             hash: source.hash,
             length: source.length,
             coverage: source.coverage,
+            position: source.position,
             sessions: source.sessions,
             now: DateTime.now(),
           );
@@ -366,7 +367,7 @@ class _ReadingPlanPageState extends State<ReadingPlanPage> {
               if (source != null) ...[
                 const SizedBox(height: 16),
                 Text(
-                  'Прогноз приблизительный: он основан на активном чтении этой версии книги. Паузы, бездействие и переходы по поиску, оглавлению или ползунку исключаются из замера скорости. Пропущенный текст остаётся в плане; повторное чтение засчитывается в минуты за день, но не уменьшает непрочитанный объём.',
+                  'Прогноз приблизительный: он основан на активном чтении этой версии книги. Паузы, бездействие и переходы по поиску, оглавлению или ползунку исключаются из замера скорости. Текст до текущего места считается пройденным, как на полке; повторное чтение засчитывается в минуты за день, но не уменьшает непрочитанный объём.',
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.45,

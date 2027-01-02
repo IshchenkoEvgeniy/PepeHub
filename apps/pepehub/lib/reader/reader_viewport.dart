@@ -698,6 +698,24 @@ class _ReaderViewportState extends State<ReaderViewport> {
   void _measureScreen(List<ReaderSlice> list) {
     final controller = widget.controller;
     if (controller == null) return;
+    if (widget.compactFlow) {
+      // Items here are paragraphs: a screen is as many as fill its height.
+      final screens = <int>[];
+      var chars = 0, used = 0.0;
+      for (var i = 0; i < list.length && i < heights.length; i++) {
+        if (screens.length == 400) break;
+        chars += list[i].end - list[i].start;
+        used += heights[i];
+        if (used < viewportExtent) continue;
+        screens.add((chars * viewportExtent / used).round());
+        chars = 0;
+        used = 0;
+      }
+      if (screens.length < 3) return;
+      screens.sort();
+      controller.charsPerScreen.value = screens[screens.length ~/ 2].toDouble();
+      return;
+    }
     final chapterEnds = widget.chapterBreaks.map((at) => at - 2).toSet();
     final lengths = <int>[
       for (var i = 0; i < list.length - 1 && i < 400; i++)

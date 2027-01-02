@@ -54,7 +54,7 @@ Future<(Repository, String, String)> seededBook(Directory dir) async {
           .subtract(const Duration(days: 1))
           .toUtc()
           .toIso8601String(),
-      'speedVersion': 1,
+      'speedVersion': 2,
       'speedMoves': 5,
       'speedActiveMs': 600000,
       'speedChars': 18000,

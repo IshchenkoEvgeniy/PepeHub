@@ -78,7 +78,7 @@ void main() {
     final base = {
       'bookId': 'b',
       'startedAt': '2026-11-01T10:00:00.000Z',
-      'speedVersion': 1,
+      'speedVersion': 2,
       'speedMoves': 3,
     };
     await session('1', {...base, 'speedActiveMs': 60000, 'speedChars': 900});
@@ -180,7 +180,7 @@ void main() {
         jsonEncode({
           'bookId': books['Первая']!.id,
           'startedAt': '2026-11-01T10:00:00.000Z',
-          'speedVersion': 1,
+          'speedVersion': 2,
           'speedMoves': 5,
           'speedActiveMs': 120000,
           'speedChars': 2000,

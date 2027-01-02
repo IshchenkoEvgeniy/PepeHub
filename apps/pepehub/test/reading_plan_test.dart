@@ -22,7 +22,7 @@ import 'support/flutter_fonts.dart';
 Map<String, dynamic> sample({String book = 'b', String hash = 'h'}) => {
   'bookId': book,
   'hash': hash,
-  'speedVersion': 1,
+  'speedVersion': 2,
   'speedActiveMs': 360000,
   'speedChars': 600,
   'speedMoves': 4,

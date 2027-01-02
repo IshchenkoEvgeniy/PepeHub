@@ -149,6 +149,19 @@ class ReadingBookActions {
       (await assets.localBookAssets(id, firstOnly: true)).isNotEmpty;
 
   final _checked = <String, String>{};
+
+  /// A file missing because its drive is disconnected is not a deleted file.
+  Future<void> _checkDrive(String path) async {
+    var folder = p.rootPrefix(path);
+    for (final root in await ReadingRoots(assets).list()) {
+      if (p.isWithin(root.path, path)) folder = root.path;
+    }
+    if (folder.isEmpty || await Directory(folder).exists()) return;
+    throw StateError(
+      'Папка «$folder» недоступна, файл не удалён. Подключите диск или уберите книгу только из PepeHub.',
+    );
+  }
+
   Future<void> _delete(
     ReadingBookSource source, {
     required bool checkOnly,
@@ -172,7 +185,10 @@ class ReadingBookActions {
     }
     final file = File(source.path);
     final type = await FileSystemEntity.type(file.path, followLinks: false);
-    if (type == FileSystemEntityType.notFound) return;
+    if (type == FileSystemEntityType.notFound) {
+      await _checkDrive(source.path);
+      return;
+    }
     if (type != FileSystemEntityType.file ||
         !p.equals(
           await file.resolveSymbolicLinks(),

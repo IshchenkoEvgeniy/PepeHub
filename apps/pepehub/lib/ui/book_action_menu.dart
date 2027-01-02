@@ -4,62 +4,70 @@ import 'package:flutter/material.dart';
 
 import '../data/repository.dart';
 
-enum BookActionGroup {
-  library('Книга и коллекции', Icons.menu_book_outlined),
-  progress('Чтение и прогресс', Icons.auto_stories_outlined),
-  files('Файлы и обмен', Icons.folder_outlined),
-  removal('Скрытие и удаление', Icons.delete_outline);
-
-  final String label;
-  final IconData icon;
-  const BookActionGroup(this.label, this.icon);
-}
-
 class BookMenuAction {
   final String id, label;
-  final BookActionGroup group;
-  const BookMenuAction(this.id, this.label, this.group);
+  final IconData icon;
+  const BookMenuAction(this.id, this.label, this.icon);
 }
 
+/// The quick menu of a shelf book. A text book keeps only the everyday part
+/// here; its file, plan and sessions are in the book card.
 const bookMenuActions = [
-  BookMenuAction('details', 'Карточка книги', BookActionGroup.library),
-  BookMenuAction('obsidian', 'Добавить в библиотеку', BookActionGroup.library),
-  BookMenuAction('favorite', 'В избранное', BookActionGroup.library),
-  BookMenuAction('collections', 'Коллекции книги', BookActionGroup.library),
-  BookMenuAction('reading-plan', 'План чтения', BookActionGroup.progress),
-  BookMenuAction('planned', 'Отметить новой', BookActionGroup.progress),
-  BookMenuAction('active', 'Отметить начатой', BookActionGroup.progress),
-  BookMenuAction('paused', 'Отложить', BookActionGroup.progress),
-  BookMenuAction('abandoned', 'Отметить брошенной', BookActionGroup.progress),
-  BookMenuAction('finished', 'Отметить завершённой', BookActionGroup.progress),
-  BookMenuAction('session', 'Записать сессию', BookActionGroup.progress),
-  BookMenuAction('share', 'Поделиться файлом книги', BookActionGroup.files),
-  BookMenuAction('source', 'Источник и файл', BookActionGroup.files),
-  BookMenuAction('reveal-book', 'Показать папку файла', BookActionGroup.files),
-  BookMenuAction(
-    'metadata',
-    'Обновить сведения из файла',
-    BookActionGroup.files,
-  ),
   BookMenuAction(
     'restore-deleted',
     'Добавить файл заново',
-    BookActionGroup.files,
+    Icons.restore_page_outlined,
   ),
+  BookMenuAction('details', 'Карточка книги', Icons.menu_book_outlined),
+  BookMenuAction('status', 'Статус', Icons.flag_outlined),
+  BookMenuAction('favorite', 'В избранное', Icons.favorite_border),
+  BookMenuAction('collections', 'Коллекции книги', Icons.folder_copy_outlined),
+  BookMenuAction(
+    'obsidian',
+    'Добавить в библиотеку',
+    Icons.library_add_outlined,
+  ),
+  BookMenuAction('session', 'Записать сессию', Icons.more_time),
+  BookMenuAction('share', 'Поделиться файлом книги', Icons.share_outlined),
   BookMenuAction(
     'folder',
     'Переименовать / переместить папку',
-    BookActionGroup.files,
+    Icons.drive_file_rename_outline,
   ),
-  BookMenuAction('reconnect', 'Указать папку заново', BookActionGroup.files),
-  BookMenuAction('hide-book', 'Скрыть с полки', BookActionGroup.removal),
+  BookMenuAction('reconnect', 'Указать папку заново', Icons.folder_open),
+  BookMenuAction('hide-book', 'Скрыть с полки', Icons.visibility_off_outlined),
   BookMenuAction(
     'delete-library-card',
     'Удалить карточку библиотеки…',
-    BookActionGroup.removal,
+    Icons.delete_outline,
   ),
-  BookMenuAction('delete-book', 'Удалить…', BookActionGroup.removal),
+  BookMenuAction('delete-book', 'Удалить…', Icons.delete_outline),
 ];
+
+/// Picks a status; the current one is marked.
+Future<String?> showBookStatusDialog(
+  BuildContext context, {
+  required String current,
+  required Map<String, String> names,
+}) => showDialog<String>(
+  context: context,
+  builder: (context) => SimpleDialog(
+    title: const Text('Статус книги'),
+    children: [
+      for (final MapEntry(:key, :value) in names.entries)
+        SimpleDialogOption(
+          key: ValueKey('book-status:$key'),
+          onPressed: () => Navigator.pop(context, key),
+          child: Row(
+            children: [
+              Expanded(child: Text(value)),
+              if (key == current) const Icon(Icons.check, size: 20),
+            ],
+          ),
+        ),
+    ],
+  ),
+);
 
 const bookMenuHiddenKey = 'book-menu-hidden-actions';
 
@@ -159,13 +167,11 @@ class _BookActionMenuState extends State<_BookActionMenu> {
         .where(
           (action) =>
               widget.available.containsKey(action.id) &&
-              !hidden.contains(action.id),
+              // The card holds everything the short menu leaves out.
+              (action.id == 'details' || !hidden.contains(action.id)),
         )
         .toList();
     final scheme = Theme.of(context).colorScheme;
-    final primaryGroup = widget.available.containsKey('restore-deleted')
-        ? BookActionGroup.files
-        : BookActionGroup.library;
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
       child: ConstrainedBox(
@@ -233,56 +239,32 @@ class _BookActionMenuState extends State<_BookActionMenu> {
                           'Все действия скрыты. Вернуть их можно кнопкой настройки вверху.',
                         ),
                       ),
-                    for (final group in BookActionGroup.values)
-                      if (configuring ||
-                          visible.any((action) => action.group == group))
-                        ExpansionTile(
-                          key: ValueKey(
-                            'book-menu-group:${group.name}:$configuring',
+                    if (configuring)
+                      for (final action in bookMenuActions)
+                        if (action.id != 'details' &&
+                            widget.available.containsKey(action.id))
+                          CheckboxListTile(
+                            key: ValueKey('book-menu-visible:${action.id}'),
+                            value: !hidden.contains(action.id),
+                            title: Text(action.label),
+                            onChanged: saving
+                                ? null
+                                : (value) =>
+                                      _setVisible(action.id, value == true),
                           ),
-                          initiallyExpanded:
-                              configuring ||
-                              visible.length <= 8 ||
-                              group == primaryGroup ||
-                              group == BookActionGroup.removal,
-                          leading: Icon(group.icon),
-                          title: Text(group.label),
-                          children: [
-                            for (final action
-                                in configuring
-                                    ? bookMenuActions.where(
-                                        (a) => a.group == group,
-                                      )
-                                    : visible.where((a) => a.group == group))
-                              if (configuring)
-                                CheckboxListTile(
-                                  key: ValueKey(
-                                    'book-menu-visible:${action.id}',
-                                  ),
-                                  value: !hidden.contains(action.id),
-                                  title: Text(action.label),
-                                  onChanged: saving
-                                      ? null
-                                      : (value) => _setVisible(
-                                          action.id,
-                                          value == true,
-                                        ),
-                                )
-                              else
-                                ListTile(
-                                  key: ValueKey(
-                                    'book-menu-action:${action.id}',
-                                  ),
-                                  title: Text(widget.available[action.id]!),
-                                  textColor:
-                                      (action.id == 'delete-book' ||
-                                          action.id == 'delete-library-card')
-                                      ? scheme.error
-                                      : null,
-                                  onTap: () =>
-                                      Navigator.pop(context, action.id),
-                                ),
-                          ],
+                    if (!configuring)
+                      for (final action in visible)
+                        ListTile(
+                          key: ValueKey('book-menu-action:${action.id}'),
+                          leading: Icon(action.icon),
+                          title: Text(widget.available[action.id]!),
+                          textColor: action.id.startsWith('delete-')
+                              ? scheme.error
+                              : null,
+                          iconColor: action.id.startsWith('delete-')
+                              ? scheme.error
+                              : null,
+                          onTap: () => Navigator.pop(context, action.id),
                         ),
                   ],
                 ),

@@ -434,6 +434,7 @@ class _ReaderPageState extends State<ReaderPage>
         bookId: widget.asset.bookId,
         hash: widget.asset.hash,
         length: parsed.length,
+        screenChars: () => viewportController.charsPerScreen.value,
         export: ReadingLog(widget.repository).export,
         onError: (e) {
           if (mounted) {

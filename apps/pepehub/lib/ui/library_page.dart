@@ -97,6 +97,7 @@ import '../vocabulary/vocabulary_repository.dart';
 import '../reader/reading_collections.dart';
 import '../library/library_service.dart';
 import '../library/personal_library.dart';
+import '../library/models.dart';
 import '../library/library_features.dart';
 import 'library_data_page.dart';
 import 'library_card_actions.dart';
@@ -717,7 +718,7 @@ class _LibraryPageState extends State<LibraryPage> {
                     (r) => AudioRoot(r.key, {
                       'root': r.path,
                       'title': r.title,
-                      'bookIds': r.bookIds,
+                      'bookIds': r.availableIds,
                     }),
                   )
                   .toList(),
@@ -2313,21 +2314,16 @@ class _LibraryPageState extends State<LibraryPage> {
 
   String _status(LibraryRecord book) {
     if (book.payload!['format'] != 'audio') {
-      final manual =
-          (readingPrefs[book.id]?['overrides'] as Map?)?['status'] as String?;
-      if (manual != null) return manual;
+      return textShelfStatus(
+        manual:
+            (readingPrefs[book.id]?['overrides'] as Map?)?['status'] as String?,
+        stored: book.payload!['status'] as String,
+        fraction: _fraction(book),
+      );
     }
     if (statusOverrides.containsKey(book.id)) return statusOverrides[book.id]!;
     final status = book.payload!['status'] as String;
     if (['finished', 'paused', 'abandoned'].contains(status)) return status;
-    if (book.payload!['format'] != 'audio') {
-      final progress = _fraction(book);
-      return progress >= 1
-          ? 'finished'
-          : progress > 0
-          ? 'active'
-          : status;
-    }
     return (audioSummaries[book.id]?.position ?? 0) > 0 ? 'active' : status;
   }
 
@@ -2372,7 +2368,8 @@ class _LibraryPageState extends State<LibraryPage> {
             final result = await store.refresh(root, progress: progress);
             checked++;
             added += result.added;
-            errors += result.warnings.length;
+            missing += result.missing;
+            errors += result.errors;
           } on FolderScanCancelled {
             rethrow;
           } catch (e) {

@@ -5,30 +5,53 @@ import 'dart:math' as math;
 import 'package:drift/drift.dart';
 
 import '../data/repository.dart';
+import '../library/activity_store.dart';
+import '../statistics/portable_history.dart';
 import 'reading_activity.dart';
 import 'reading_library.dart';
 import '../notifications/reminder_scheduler.dart';
 import 'reading_statistics_data.dart' show prepareReadingSessions;
 
-Future<({ReadingForecast forecast, ReadingTotals totals})> analyzeReadingPlan(
-  ReadingPlanData data,
-  String bookId,
-  DateTime now,
-) => Isolate.run(() {
-  final sessions = prepareReadingSessions(data.sessions);
-  return (
-    forecast: forecastReading(
-      plan: data.saved ?? const ReadingPlan(),
-      bookId: bookId,
-      hash: data.hash,
-      length: data.length,
-      coverage: data.coverage,
-      sessions: sessions,
-      now: now,
-    ),
-    totals: readingTotals(sessions, bookId: bookId),
-  );
-});
+Future<
+  ({
+    ReadingForecast forecast,
+    ReadingTotals totals,
+    List<({DateTime start, int ms})> recent,
+  })
+>
+analyzeReadingPlan(ReadingPlanData data, String bookId, DateTime now) =>
+    Isolate.run(() {
+      final sessions = prepareReadingSessions(data.sessions);
+      return (
+        forecast: forecastReading(
+          plan: data.saved ?? const ReadingPlan(),
+          bookId: bookId,
+          hash: data.hash,
+          length: data.length,
+          coverage: data.coverage,
+          position: data.position,
+          sessions: sessions,
+          now: now,
+        ),
+        totals: readingTotals(sessions, bookId: bookId),
+        recent: _recentSessions(sessions),
+      );
+    });
+
+/// The last sessions of one book, newest first, as the statistics list them.
+List<({DateTime start, int ms})> _recentSessions(
+  List<Map<String, dynamic>> sessions,
+) {
+  final result = <({DateTime start, int ms})>[];
+  for (final session in groupReadingSessionsForDisplay(sessions)) {
+    final totals = readingTotals([session]);
+    final start = DateTime.tryParse('${session['startedAt']}');
+    if (totals.sessions == 0 || start == null) continue;
+    result.add((start: start.toLocal(), ms: totals.milliseconds));
+  }
+  result.sort((a, b) => b.start.compareTo(a.start));
+  return result.take(10).toList();
+}
 
 class ReadingPlan {
   final int dailyMinutes, targetPercent;
@@ -81,7 +104,8 @@ class ReadingForecast {
   bool get complete => remainingChars == 0;
 }
 
-/// Coverage, not the current slider position: skipped sections remain unread.
+/// What is behind the current place counts as read, as on the shelf, together
+/// with everything read further on.
 ReadingForecast forecastReading({
   required ReadingPlan plan,
   required String bookId,
@@ -90,6 +114,7 @@ ReadingForecast forecastReading({
   required List<List<int>> coverage,
   required Iterable<Map<String, dynamic>> sessions,
   required DateTime now,
+  int position = 0,
 }) {
   final today = DateTime(now.year, now.month, now.day);
   final rows = sessions
@@ -108,7 +133,9 @@ ReadingForecast forecastReading({
   ).milliseconds;
   int sampleMs = 0, sampleChars = 0, sampleMoves = 0;
   if (hash != null) {
-    for (final s in rows.where((s) => s['speedVersion'] == 1)) {
+    for (final s in rows.where(
+      (s) => s['speedVersion'] == ReadingActivity.speedVersion,
+    )) {
       final ms = (s['speedActiveMs'] as num?)?.toInt() ?? 0;
       final chars = (s['speedChars'] as num?)?.toInt() ?? 0;
       final moves = (s['speedMoves'] as num?)?.toInt() ?? 0;
@@ -126,6 +153,7 @@ ReadingForecast forecastReading({
   final covered = target == null
       ? 0
       : mergeReadingRanges([
+          [0, position.clamp(0, target)],
           for (final r in coverage)
             if (r.length == 2) [r[0].clamp(0, target), r[1].clamp(0, target)],
         ]).fold<int>(0, (sum, r) => sum + r[1] - r[0]);
@@ -189,6 +217,9 @@ class ReadingPlanData {
   final String title;
   final String? hash;
   final int length;
+
+  /// Characters before the place where the book is open.
+  final int position;
   final ReadingPlan? saved;
   final List<List<int>> coverage;
   final List<Map<String, dynamic>> sessions;
@@ -196,6 +227,7 @@ class ReadingPlanData {
     required this.title,
     required this.hash,
     required this.length,
+    this.position = 0,
     required this.saved,
     required this.coverage,
     required this.sessions,
@@ -226,10 +258,15 @@ class ReadingPlans {
     final ranges = hash == null
         ? <String, dynamic>{}
         : await library.value('reading-coverage:$hash');
+    final length = (index['length'] as num?)?.toInt() ?? 0;
+    final place = hash == null
+        ? <String, dynamic>{}
+        : await library.value('reader:$hash');
     return ReadingPlanData(
       title: info['title'] as String? ?? book.title,
       hash: hash,
-      length: (index['length'] as num?)?.toInt() ?? 0,
+      length: length,
+      position: (readingFraction(index, place) * length).round(),
       saved: raw == null
           ? null
           : ReadingPlan.fromJson(jsonDecode(raw) as Map<String, dynamic>),
@@ -237,8 +274,25 @@ class ReadingPlans {
         for (final r in ranges['ranges'] as List? ?? [])
           [(r[0] as num).toInt(), (r[1] as num).toInt()],
       ],
-      sessions: (await library.statisticsSessions(bookId: bookId)).values
-          .toList(),
+      sessions: [
+        ...(await library.statisticsSessions(bookId: bookId)).values,
+        // The same sources as the detailed statistics: other devices, imports
+        // and time written down by hand.
+        for (final s in await ActivityStore.foreignReading(repository))
+          if (s['bookId'] == bookId) s,
+        for (final s in await portableActivity(repository, 'book'))
+          if (s['bookId'] == bookId) portableReadingSession(s),
+        for (final s in await repository.bookSessions(bookId))
+          if (s.payload?['kind'] == 'reading')
+            {
+              'id': s.id,
+              'bookId': bookId,
+              'startedAt': s.payload!['startedAt'],
+              'source': 'manual',
+              'closed': true,
+              'spans': ActivityStore.manualSpans(s.payload!),
+            },
+      ],
     );
   }
 

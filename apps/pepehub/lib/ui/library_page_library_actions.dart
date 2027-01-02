@@ -36,6 +36,14 @@ extension _LibraryPageLibraryActions on _LibraryPageState {
     }
   }
 
+  /// A text book left halfway is offered as paused and without an end date.
+  Map<String, dynamic> _archiveStatus(LibraryRecord book) {
+    final status = book.payload!['format'] == 'audio'
+        ? 'finished'
+        : libraryStatusForShelf(_status(book));
+    return {'status': status, if (status != 'finished') 'endDate': null};
+  }
+
   Future<void> _addToLibrary(LibraryRecord book) async {
     await personalLibrary.loadCached();
     if (!mounted) return;
@@ -56,10 +64,67 @@ extension _LibraryPageLibraryActions on _LibraryPageState {
       );
       return;
     }
+    // A service record of the file is no answer to «which card is this».
+    final free =
+        linked == null ||
+            linked.state == 'removed' ||
+            !isSeriesCatalogItem(linked.item)
+        ? await personalLibrary.linkableCards()
+        : const <LibraryEntry>[];
+    if (!mounted) return;
+    // Link a file to an existing personal card rather than duplicating it.
+    if (free.isNotEmpty) {
+      final choice = await showDialog<String>(
+        context: context,
+        builder: (context) => SimpleDialog(
+          title: const Text('Добавить в библиотеку'),
+          children: [
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 'create'),
+              child: const Text('Создать карточку в библиотеке'),
+            ),
+            SimpleDialogOption(
+              onPressed: () => Navigator.pop(context, 'link'),
+              child: const Text('Связать с существующей карточкой'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || choice == null) return;
+      if (choice == 'link') {
+        final id = await pickLibraryCard(context, [
+          for (final entry in free)
+            (
+              id: entry.item.id,
+              title: entry.item.title,
+              details: [
+                if (entry.item.authors.isNotEmpty) entry.item.authors,
+                entry.item.path,
+              ].join('\n'),
+            ),
+        ]);
+        if (id != null && mounted) {
+          final target = personalLibrary.entries
+              .where((e) => e.item.id == id)
+              .first
+              .item;
+          final preview = await personalLibrary.previewLink(book, target);
+          if (!mounted) return;
+          final policy = await reviewLibraryLink(context, target, preview);
+          if (policy != null) {
+            await personalLibrary.link(id, book.id, policy: policy);
+          }
+        }
+        return;
+      }
+    }
     if (linked != null && linked.state != 'removed') {
       final editableItem = linked.item.withValues({
         ...linked.item.values,
-        'status': 'finished',
+        // A card coming back from the trash keeps its result and its dates.
+        if (!isLibraryDeleted(linked.item) ||
+            !libraryStatusesLocal.containsKey(libraryStatus(linked.item)))
+          ..._archiveStatus(book),
         'pepehub_deleted_at': null,
         'pepehub_recommendation_only': false,
       });
@@ -86,63 +151,18 @@ extension _LibraryPageLibraryActions on _LibraryPageState {
               linked.item.withValues(values),
               book.id,
               original: linked.item.values,
+              reading: _status(book) == 'active',
             ),
           ),
         ),
       );
       return;
     }
-    // Link a file to an existing personal card rather than duplicating it.
-    if (personalLibrary.entries.any(
-      (e) => e.state == 'synced' && e.sourceBookId == null,
-    )) {
-      final choice = await showDialog<String>(
-        context: context,
-        builder: (context) => SimpleDialog(
-          title: const Text('Добавить в библиотеку'),
-          children: [
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, 'create'),
-              child: const Text('Создать карточку в библиотеке'),
-            ),
-            SimpleDialogOption(
-              onPressed: () => Navigator.pop(context, 'link'),
-              child: const Text('Связать с существующей карточкой'),
-            ),
-          ],
-        ),
-      );
-      if (!mounted || choice == null) return;
-      if (choice == 'link') {
-        final id = await pickLibraryCard(context, [
-          for (final entry in personalLibrary.entries)
-            if (entry.state == 'synced' && entry.sourceBookId == null)
-              (
-                id: entry.item.id,
-                title: entry.item.title,
-                details: [
-                  if (entry.item.authors.isNotEmpty) entry.item.authors,
-                  entry.item.path,
-                ].join('\n'),
-              ),
-        ]);
-        if (id != null && mounted) {
-          final target = personalLibrary.entries
-              .where((e) => e.item.id == id)
-              .first
-              .item;
-          final preview = await personalLibrary.previewLink(book, target);
-          if (!mounted) return;
-          final policy = await reviewLibraryLink(context, target, preview);
-          if (policy != null) {
-            await personalLibrary.link(id, book.id, policy: policy);
-          }
-        }
-        return;
-      }
-    }
     final source = await personalLibrary.prepareDraft(book);
-    final draft = source.withValues({...source.values, 'status': 'finished'});
+    final draft = source.withValues({
+      ...source.values,
+      ..._archiveStatus(book),
+    });
     if (!mounted) return;
     await Navigator.push<void>(
       context,
@@ -164,6 +184,7 @@ extension _LibraryPageLibraryActions on _LibraryPageState {
             draft.withValues(values),
             book.id,
             original: draft.values,
+            reading: _status(book) == 'active',
           ),
         ),
       ),

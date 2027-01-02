@@ -669,7 +669,11 @@ class LibraryService extends ChangeNotifier implements LibraryFolderHost {
     LibraryItem item,
     String sourceBookId, {
     Map<String, dynamic>? original,
+    // The book is being read: a card kept as «paused» must not stop that.
+    bool reading = false,
   }) async {
+    final keepShelf =
+        reading && canonicalLibraryStatus(item.value('status')) == 'paused';
     if (!libraryItemStatuses(item)
         .containsKey(canonicalLibraryStatus(item.value('status')))) {
       throw ArgumentError(
@@ -690,6 +694,9 @@ class LibraryService extends ChangeNotifier implements LibraryFolderHost {
       'pepehub_source_only': false,
       'pepehub_deleted_at': null,
       'pepehub_recommendation_only': false,
+      // A service record becomes a card of the library only now.
+      if (existing != null && !isSeriesCatalogItem(existing.item))
+        'pepehub_added_at': DateTime.now().toUtc().toIso8601String(),
       if (isFinishedLibraryItem(item) &&
           '${item.value('endDate') ?? ''}'.isEmpty)
         'endDate': DateTime.now().toIso8601String().substring(0, 10),
@@ -701,6 +708,7 @@ class LibraryService extends ChangeNotifier implements LibraryFolderHost {
         original: isLibraryArchiveItem(existing.item)
             ? original ?? existing.item.values
             : existing.item.values,
+        updateSource: !keepShelf,
       );
     } else {
       if (original != null) await _protectCleared(item.id, values, original);
@@ -709,10 +717,12 @@ class LibraryService extends ChangeNotifier implements LibraryFolderHost {
         sourceBookId.isEmpty ? null : sourceBookId,
       );
       if (sourceBookId.isNotEmpty) {
-        await _sourceStatus(
-          LibraryEntry(item, sourceBookId: sourceBookId),
-          canonicalLibraryStatus(values['status']),
-        );
+        if (!keepShelf) {
+          await _sourceStatus(
+            LibraryEntry(item, sourceBookId: sourceBookId),
+            canonicalLibraryStatus(values['status']),
+          );
+        }
         final excluded = metadataStrings(
           jsonDecode(await local.meta('library-auto-excluded') ?? '[]'),
         );
@@ -854,6 +864,19 @@ class LibraryService extends ChangeNotifier implements LibraryFolderHost {
       target,
     ),
   );
+
+  /// Cards a book can be linked to: without a book, or left by a book that was
+  /// deleted for good.
+  Future<List<LibraryEntry>> linkableCards() async => [
+    for (final e in entries)
+      if (e.state == 'synced' &&
+          isSeriesCatalogItem(e.item) &&
+          !isLibraryDeleted(e.item) &&
+          (e.sourceBookId == null ||
+              (await local.record(e.sourceBookId!))?.deleted == true))
+        e,
+  ];
+
   Future<void> link(
     String itemId,
     String sourceBookId, {
@@ -863,6 +886,15 @@ class LibraryService extends ChangeNotifier implements LibraryFolderHost {
       final entry = data[itemId];
       if (entry == null) {
         throw StateError('Карточка не найдена.');
+      }
+      // A service record gives its book up to the user's own card. It is kept,
+      // only without the book, so nothing attached to it is lost.
+      for (final e in data.entries.toList()) {
+        if (e.key != itemId &&
+            e.value.sourceBookId == sourceBookId &&
+            !isSeriesCatalogItem(e.value.item)) {
+          data[e.key] = LibraryEntry(e.value.item);
+        }
       }
       if (data.values.any(
         (e) => e.sourceBookId == sourceBookId && e.item.id != itemId,
@@ -879,6 +911,7 @@ class LibraryService extends ChangeNotifier implements LibraryFolderHost {
     String id,
     Map<String, dynamic> next, {
     required Map<String, dynamic> original,
+    bool updateSource = true,
   }) async {
     await _protectCleared(id, next, original);
     await repository.mutate((data) async {
@@ -961,7 +994,7 @@ class LibraryService extends ChangeNotifier implements LibraryFolderHost {
         }),
         sourceBookId: entry.sourceBookId,
       );
-      if (changed.containsKey('status')) {
+      if (updateSource && changed.containsKey('status')) {
         await _sourceStatus(entry, changed['status'] as String);
       }
     });

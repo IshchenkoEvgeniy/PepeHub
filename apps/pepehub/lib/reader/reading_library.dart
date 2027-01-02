@@ -18,6 +18,7 @@ import 'book_formats.dart';
 import 'epub.dart' show EpubBook, indexedBookPictures;
 import 'reader_layout.dart';
 import 'reader_rebase.dart';
+import 'reading_activity.dart' show ReadingActivity;
 import 'text_book.dart';
 import 'pdf_support.dart';
 import '../diagnostics/user_message.dart';
@@ -170,7 +171,7 @@ class ReadingLibrary {
           " CAST(json_extract(value,'\$.speedChars') AS INTEGER) AS chars,"
           " CAST(json_extract(value,'\$.speedMoves') AS INTEGER) AS moves"
           " FROM reading_statistics_sessions_v1"
-          " WHERE json_extract(value,'\$.speedVersion')=1"
+          " WHERE json_extract(value,'\$.speedVersion')=${ReadingActivity.speedVersion}"
           " AND COALESCE(json_extract(value,'\$.source'),'')<>'manual')"
           " WHERE book_id IS NOT NULL AND ms>0 AND chars>0 AND moves>0"
           " GROUP BY book_id",
